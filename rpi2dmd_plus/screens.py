@@ -1,0 +1,626 @@
+"""Everything that can be on the panel. Each screen draws one frame at a time:
+frame(ms) -> RGB image, where ms counts from when the screen started."""
+import locale
+import math
+import os
+import random
+import socket
+import time
+
+from PIL import Image, ImageDraw
+
+from . import APP_NAME, VERSION, fonts, gfx, note
+from .fonts import draw_text, text_width
+from .scoreboard import fmt_score
+from .timers import countdown_days, fmt_clock
+
+
+class Screen:
+    name = "screen"
+    length_ms = None          # None = until replaced
+
+    def __init__(self, app):
+        self.app = app
+        self.size = app.size
+        self.W, self.H = self.size
+
+    def blank(self):
+        return Image.new("RGB", self.size)
+
+    def done(self, ms):
+        return self.length_ms is not None and ms >= self.length_ms
+
+    def frame(self, ms):
+        return self.blank()
+
+
+# ---------------- clock and date (old RPI2DMD look: TTF font, pattern fill, background) ----------------
+_locale_set = [None]
+
+
+def set_time_locale(loc):
+    if _locale_set[0] == loc:
+        return
+    _locale_set[0] = loc
+    for cand in (loc + ".UTF-8", loc + ".utf8", loc, "C"):
+        try:
+            locale.setlocale(locale.LC_TIME, cand)
+            return
+        except (locale.Error, ValueError):
+            continue
+
+
+class TextStyleScreen(Screen):
+    """Clock or date, drawn the way the old RPI2DMD app did."""
+
+    def __init__(self, app, kind="clock", length_ms=None):
+        super().__init__(app)
+        s = app.settings
+        self.kind = kind
+        self.name = kind
+        self.length_ms = length_ms
+        p = kind + "_"
+        self.fmt = s[p + "format"]
+        self.font = fonts.truetype(s[p + "font"], s[p + "size"], app.media_dir)
+        self.smooth = bool(s[p + "smooth"])
+        self.align, self.xo, self.yo = int(s[p + "align"]), int(s[p + "x"]) - 1, int(s[p + "y"]) - 1
+        lib = app.library
+        self.fill = None
+        if s[p + "fill"] == "pattern":
+            path = lib.resolve(s[p + "pattern"], "pattern")
+            if path:
+                self.fill = lib.load(path, self.size, fit="tile")
+        bpath = lib.resolve(s[p + "background"], "background")
+        self.bg = lib.load(bpath, self.size, fit="fill") if bpath else None
+        if kind == "date":
+            set_time_locale(s["date_locale"] or "en_GB")
+        self._cache_text = None
+        self._cache_mask = None
+
+    def text(self):
+        t = time.strftime(self.fmt.replace("%-", "%"), time.localtime())
+        t = " ".join(t.split())                # %l pads with a space
+        return t
+
+    def frame(self, ms):
+        img = self.bg.at(ms).copy() if self.bg else self.blank()
+        t = self.text()
+        if t != self._cache_text:
+            self._cache_text = t
+            self._cache_mask = fonts.text_mask(t, self.font, self.smooth)
+        m = self._cache_mask
+        pos = gfx.place(self.W, self.H, m.width, m.height, self.align, self.xo, self.yo)
+        fill = self.fill.at(ms) if self.fill else gfx.colour_fill(self.app.settings, self.size, ms)
+        layer = gfx.fill_through(m, fill, self.size, pos)
+        img.paste(layer, (0, 0), layer)
+        return img
+
+
+# ---------------- GIF animations ----------------
+class GifScreen(Screen):
+    name = "animation"
+
+    def __init__(self, app, path, loops=1, min_ms=0):
+        super().__init__(app)
+        self.path = path
+        self.title = os.path.splitext(os.path.basename(path))[0]
+        self.frames = app.library.load(path, self.size, fit="fit")
+        speed = max(10, int(app.settings["anim_speed_pct"])) / 100.0
+        self.speed = speed
+        if self.frames:
+            self.length_ms = max(min_ms, int(self.frames.total * loops / speed))
+        else:
+            self.length_ms = 0
+
+    def frame(self, ms):
+        if not self.frames:
+            return self.blank()
+        return self.frames.at(int(ms * self.speed))
+
+
+# ---------------- start-up, Wi-Fi setup, progress ----------------
+def local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return ""
+
+
+class StartupScreen(Screen):
+    name = "start-up screen"
+    length_ms = 10000
+
+    def frame(self, ms):
+        img = self.blank()
+        c = gfx.InfoColours(self.app.settings)
+        draw_text(img, APP_NAME + " V" + VERSION, 0, 1, c.head, align=1)
+        ip = self.app.ip or local_ip()
+        draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
+        draw_text(img, (self.app.settings["hostname"] or "rpi2dmd") + ".LOCAL", 0, 23, c.dim_, align=1)
+        return img
+
+
+class IpScreen(StartupScreen):
+    name = "IP address"
+    length_ms = 6000
+
+
+class SetupScreen(Screen):
+    name = "Wi-Fi setup"
+
+    def __init__(self, app, ssid="RPI2DMD-Setup", addr="10.42.0.1"):
+        super().__init__(app)
+        self.ssid, self.addr = ssid, addr
+
+    def frame(self, ms):
+        img = self.blank()
+        on = (ms // 700) % 2 == 0
+        draw_text(img, "WIFI SETUP", 0, 1, gfx.ORANGE if on else gfx.RED, align=1)
+        draw_text(img, "JOIN " + self.ssid, 0, 12, gfx.WHITE, align=1)
+        draw_text(img, "THEN OPEN " + self.addr, 0, 23, gfx.dim(gfx.WHITE, 0.6), align=1)
+        return img
+
+
+class ProgressScreen(Screen):
+    name = "update"
+
+    def __init__(self, app, msg="UPDATING..."):
+        super().__init__(app)
+        self.msg, self.pct = msg, 0
+
+    def frame(self, ms):
+        img = self.blank()
+        d = ImageDraw.Draw(img)
+        draw_text(img, self.msg, 0, 4, gfx.ORANGE, align=1)
+        d.rectangle([4, 18, self.W - 5, 25], outline=gfx.WHITE)
+        d.rectangle([6, 20, 6 + int((self.W - 12) * max(0, min(100, self.pct)) / 100) - 1, 23], fill=gfx.GREEN)
+        return img
+
+
+# ---------------- the Vestaboard Note ----------------
+class NoteScreen(Screen):
+    """Shows a board, playing its flap or reveal frames first."""
+    name = "message"
+
+    def __init__(self, app, frames, step_ms, board):
+        super().__init__(app)
+        s = app.settings
+        self.frames, self.step_ms, self.board = frames, max(20, step_ms), board
+        self.text_rgb = gfx.hex_rgb(gfx.active(s)["note_text_colour"], (255, 240, 200))
+        self.grey, self.hinge = int(s["tile_grey"]), bool(s["hinge"])
+        self._cache = {}
+
+    def board_at(self, ms):
+        k = int(ms // self.step_ms)
+        return (self.frames[k], k) if k < len(self.frames) else (self.board, -1)
+
+    def frame(self, ms):
+        b, k = self.board_at(ms)
+        if k not in self._cache:
+            seams = None
+            if k > 0:
+                prev = self.frames[k - 1]
+                seams = [[b[r][c] != prev[r][c] and b[r][c] != self.board[r][c] for c in range(note.COLS)]
+                         for r in range(note.ROWS)]
+            self._cache = {k: note.render(b, self.size, self.text_rgb, self.grey, self.hinge, seams)}
+        return self._cache[k]
+
+
+class ScrollScreen(Screen):
+    """A message too long for the 3 x 15 grid scrolls across in big letters."""
+    name = "message"
+
+    def __init__(self, app, text, loops=0):
+        super().__init__(app)
+        self.text = fonts.plain(text)
+        self.scale = 2 if self.H >= 20 else 1
+        self.w = text_width(self.text, self.scale)
+        self.loops = loops
+        self.pass_ms = int((self.W + self.w) / 60.0 * 1000)    # 60 pixels a second
+
+    def done(self, ms):
+        return self.loops and ms >= self.pass_ms * self.loops
+
+    def frame(self, ms):
+        img = self.blank()
+        x = self.W - int((ms % self.pass_ms) * 60 / 1000)
+        c = gfx.main_colour(self.app.settings)
+        draw_text(img, self.text, x, (self.H - 7 * self.scale) // 2, c, self.scale)
+        return img
+
+
+# ---------------- live info ----------------
+def weather_icon(kind, size=14, ms=0):
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    s = size
+    sun, cloud, rain, snow = (255, 200, 0), (200, 200, 210), (60, 140, 255), (255, 255, 255)
+    if kind in ("sun", "partsun"):
+        r = s * 0.28
+        cx, cy = (s / 2, s / 2) if kind == "sun" else (s * 0.38, s * 0.38)
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=sun)
+        for i in range(8):
+            a = i * math.pi / 4 + ms / 3000.0
+            d.point((cx + math.cos(a) * r * 1.6, cy + math.sin(a) * r * 1.6), fill=sun)
+    if kind != "sun":
+        y0 = s * 0.35 if kind != "partsun" else s * 0.45
+        d.ellipse([s * 0.1, y0, s * 0.55, y0 + s * 0.4], fill=cloud)
+        d.ellipse([s * 0.35, y0 - s * 0.12, s * 0.9, y0 + s * 0.4], fill=cloud)
+        d.rectangle([s * 0.2, y0 + s * 0.2, s * 0.8, y0 + s * 0.4], fill=cloud)
+    if kind in ("rain", "storm"):
+        off = (ms // 150) % 3
+        for i in range(3):
+            x = int(s * (0.25 + i * 0.22))
+            y = int(s * 0.8) + (off + i) % 3 - 1
+            d.line([x, y, x - 1, y + 2], fill=rain)
+    if kind == "snow":
+        for i in range(3):
+            d.point((int(s * (0.25 + i * 0.22)), int(s * 0.85) + (ms // 300 + i) % 2), fill=snow)
+    if kind == "storm":
+        d.line([s * 0.55, s * 0.55, s * 0.45, s * 0.75, s * 0.6, s * 0.75, s * 0.5, s * 0.98], fill=(255, 230, 0))
+    return img
+
+
+class InfoScreen(Screen):
+    def __init__(self, app, page, length_ms):
+        super().__init__(app)
+        self.page = page
+        self.name = page
+        self.length_ms = length_ms
+        self.c = gfx.InfoColours(app.settings)
+        self.data = app.live.data.get(page)
+
+
+class WeatherScreen(InfoScreen):
+    def frame(self, ms):
+        img = self.blank()
+        w, c, s = self.data, self.c, self.app.settings
+        if not w:
+            return img
+        tc = gfx.hex_rgb(s["weather_text_colour"], c.text) if s["info_colours"] == "mixed" else c.text
+        draw_text(img, s["weather_place"][:12], 0, 0, c.head)
+        icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
+        img.paste(icon, (self.W - 16, 0), icon)
+        temp = "%d°C" % round(w["temp"])
+        draw_text(img, temp, 0, 9, tc, 2)
+        x = text_width(temp, 2) + 4
+        from .live import wmo_text
+        cond = wmo_text(w["code"])
+        draw_text(img, cond[:12], x, 9, c.text)
+        draw_text(img, "HI %d LO %d" % (round(w["hi"]), round(w["lo"])), x, 17, c.head)
+        hours = w.get("hours") or []
+        if ms > self.length_ms / 2 and len(hours) >= 6:
+            # second half: a temperature graph for the next 24 hours
+            img = self.blank()
+            draw_text(img, "NEXT 24H", 0, 0, c.head)
+            draw_text(img, "%d-%d°C" % (round(min(hours)), round(max(hours))), 0, 0, c.text, align=2)
+            lo, hi = min(hours), max(hours)
+            span = max(1.0, hi - lo)
+            d = ImageDraw.Draw(img)
+            n = len(hours)
+            pts = [(int(i * (self.W - 1) / (n - 1)), int(self.H - 2 - (v - lo) / span * (self.H - 11))) for i, v in enumerate(hours)]
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                d.line([x0, y0, x1, y1], fill=gfx.lerp(gfx.BLUE, gfx.ORANGE, ((y0 - 9) / (self.H - 11)) * -1 + 1))
+            return img
+        draw_text(img, "RAIN %d%%  WIND %dMPH" % (w["rain"], round(w["wind"])), 0, 25, c.head, align=1)
+        return img
+
+
+class NewsScreen(InfoScreen):
+    """Headlines scroll across, one after another."""
+
+    def __init__(self, app, page, length_ms, count=2):
+        super().__init__(app, page, length_ms)
+        self.heads = list(self.data or [])
+        self.idx = random.randrange(len(self.heads)) if self.heads else 0
+        self.count = count
+        self.passes = []
+        t = 0
+        for i in range(count):
+            h = fonts.plain(self.heads[(self.idx + i) % len(self.heads)]) if self.heads else ""
+            dur = int((self.W + text_width(h, 2)) / 60.0 * 1000)
+            self.passes.append((t, dur, h, (self.idx + i) % max(1, len(self.heads))))
+            t += dur
+        self.length_ms = max(t, 1)
+
+    def frame(self, ms):
+        img = self.blank()
+        if not self.heads:
+            return img
+        for start, dur, h, k in self.passes:
+            if start <= ms < start + dur or (start + dur >= self.length_ms and ms >= start):
+                draw_text(img, "NEWS", 0, 0, self.c.head)
+                draw_text(img, "%d/%d" % (k + 1, len(self.heads)), 0, 0, self.c.dim_, align=2)
+                x = self.W - int((ms - start) * 60 / 1000)
+                draw_text(img, h, x, 12, self.c.text, 2)
+                break
+        return img
+
+
+class FootballScreen(InfoScreen):
+    def frame(self, ms):
+        img = self.blank()
+        f, c = self.data, self.c
+        if not f:
+            return img
+        y = 0
+        for key, label in (("last", "LAST "), ("next", "NEXT ")):
+            m = f.get(key)
+            if not m:
+                continue
+            live = m["when"] == "LIVE"
+            draw_text(img, "LIVE NOW" if live else label + m["when"], 0, y, c.head)
+            draw_text(img, m["text"], 0, y + 8, c.good if live else c.text, align=1)
+            y += 16
+        return img
+
+
+class TrainsScreen(InfoScreen):
+    def frame(self, ms):
+        img = self.blank()
+        t, c = self.data, self.c
+        if not t:
+            return img
+        draw_text(img, t["station"][:21], 0, 0, c.head)
+        rows = t["trains"]
+        if not rows:
+            draw_text(img, "NO TRAINS", 0, 12, c.warn, align=1)
+            return img
+        per = max(1, (self.H - 8) // 8)
+        # more rows than fit: page through them
+        page = (ms // 4000) % max(1, math.ceil(len(rows) / per))
+        y = 8
+        for tr in rows[page * per:(page + 1) * per]:
+            e = tr["etd"].upper()
+            col = c.text
+            if e == "ON TIME":
+                right = ("P" + tr["plat"]) if tr["plat"] else "OK"
+            elif e == "CANCELLED":
+                right, col = "CANC", c.warn
+            elif e == "DELAYED":
+                right, col = "LATE", c.warn
+            else:
+                right, col = e[:5], c.warn
+            room = 21 - 6 - len(right) - 1
+            draw_text(img, "%s %s" % (tr["std"], tr["dest"][:max(1, room)]), 0, y, c.text)
+            draw_text(img, right, 0, y, col, align=2)
+            y += 8
+        return img
+
+
+class CountdownScreen(InfoScreen):
+    def frame(self, ms):
+        img = self.blank()
+        s, c = self.app.settings, self.c
+        d = countdown_days(s["countdown_date"])
+        draw_text(img, s["countdown_name"][:21], 0, 2, c.head, align=1)
+        big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "%d DAYS" % d
+        draw_text(img, big, 0, 14, c.text, 2 if len(big) <= 10 else 1, align=1)
+        return img
+
+
+INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
+                "trains": TrainsScreen, "countdown": CountdownScreen}
+
+
+# ---------------- scoreboard, timers ----------------
+class ScoreScreen(Screen):
+    name = "scoreboard"
+
+    def frame(self, ms):
+        img = self.blank()
+        st = self.app.scores.state()
+        c = gfx.InfoColours(self.app.settings)
+        if not st.get("players"):
+            return img
+        n = st["players"]
+        head = "GAME OVER" if st["over"] else "BALL %d/%d" % (st["ball"], st["balls"])
+        mach = st["machine"][:21]
+        big = n == 1 and len(fmt_score(st["score"][0])) <= 10
+        if big:
+            draw_text(img, head, 0, 0, gfx.ORANGE)
+            if mach and len(mach) + len(head) < 21:
+                draw_text(img, mach, 0, 0, c.dim_, align=2)
+            col = c.good if st["made"][0] else c.up
+            draw_text(img, fmt_score(st["score"][0]), 0, 12, col, 2, align=1)
+            if st["over"] and st["made"][0]:
+                draw_text(img, "HIGH SCORE!", 0, 25, c.good, align=1)
+            return img
+        y = 0
+        if n < 4:
+            draw_text(img, head, 0, 0, gfx.ORANGE)
+            if mach and len(mach) + len(head) < 20:
+                draw_text(img, mach, 0, 0, c.dim_, align=2)
+            y = 8
+        for p in range(n):
+            up = not st["over"] and p == st["up"]
+            col = (c.good if st["made"][p] else c.other) if st["over"] else (c.up if up else c.other)
+            mark = ">" if up else ("*" if st["over"] and st["made"][p] else " ")
+            draw_text(img, mark + st["ini"][p], 0, y, col)
+            draw_text(img, fmt_score(st["score"][p]), 0, y, col, align=2)
+            y += 8
+        return img
+
+
+class HighScoreScreen(Screen):
+    name = "high scores"
+    length_ms = 10000
+
+    def __init__(self, app, machine):
+        super().__init__(app)
+        self.machine = machine
+
+    def frame(self, ms):
+        img = self.blank()
+        c = gfx.InfoColours(self.app.settings)
+        draw_text(img, self.machine[:21] or "HIGH SCORES", 0, 0, gfx.ORANGE, align=1)
+        rows = self.app.scores.top(self.machine)
+        per = 3
+        page = (ms // 4000) % max(1, math.ceil(len(rows) / per))
+        for i, e in enumerate(rows[page * per:(page + 1) * per]):
+            k = page * per + i
+            draw_text(img, "%d %s" % (k + 1, e["ini"]), 0, 8 + i * 8, c.text)
+            draw_text(img, fmt_score(e["score"]), 0, 8 + i * 8, c.text, align=2)
+        return img
+
+
+class TimerScreen(Screen):
+    name = "timer"
+
+    def frame(self, ms):
+        img = self.blank()
+        t = self.app.timers.current()
+        if not t:
+            return img
+        c = gfx.InfoColours(self.app.settings)
+        secs = int(t.left() + 0.999)
+        txt = fmt_clock(secs)
+        size = 2 if len(txt) > 7 else 3
+        blink_off = t.paused_left is not None and (ms // 500) % 2
+        col = c.warn if secs <= 10 else c.up
+        if not blink_off:
+            y = 0 if t.label else 4
+            draw_text(img, txt, 0, y + (1 if size == 2 else 0), col, size, align=1)
+        # progress ring along the edge
+        d = ImageDraw.Draw(img)
+        frac = t.left() / max(1, t.total)
+        n = int((2 * (self.W + self.H) - 4) * frac)
+        edge = [(x, 0) for x in range(self.W)] + [(self.W - 1, y) for y in range(1, self.H)] + \
+               [(x, self.H - 1) for x in range(self.W - 2, -1, -1)] + [(0, y) for y in range(self.H - 2, 0, -1)]
+        for p in edge[:n]:
+            d.point(p, fill=gfx.dim(col, 0.35))
+        if t.label:
+            draw_text(img, t.label, 0, 24, gfx.ORANGE, align=1)
+        n_more = len(self.app.timers.timers) - 1
+        if n_more > 0:
+            draw_text(img, "+%d" % n_more, 0, 0, c.dim_, align=2)
+        return img
+
+
+class AlarmScreen(Screen):
+    name = "timer alarm"
+
+    def frame(self, ms):
+        img = self.blank()
+        on = (ms // 400) % 2 == 0
+        if on:
+            img.paste(gfx.RED, (0, 0, self.W, self.H))
+        draw_text(img, "TIME'S UP", 0, 4, gfx.BLACK if on else gfx.WHITE, 2, align=1)
+        if self.app.timers.alarm_label:
+            draw_text(img, self.app.timers.alarm_label, 0, 23, gfx.BLACK if on else gfx.ORANGE, align=1)
+        return img
+
+
+# ---------------- tests ----------------
+PANEL_TESTS = [
+    ("red", "All red", "Every dot lit red on all panels.",
+     "Top half dark or patchy: the R1 line. Bottom half: R2. One whole panel dark: the ribbon between the panels."),
+    ("green", "All green", "Every dot lit green.",
+     "Top half dark: G1. Bottom half dark: G2. Another colour showing: the colour order (RGB order on the Display page)."),
+    ("blue", "All blue", "Every dot lit blue.",
+     "Top half dark: B1. Bottom half dark: B2."),
+    ("white", "All white", "Every dot white, the same all over.",
+     "Pink, yellow or cyan areas: one colour line is missing there. Flicker or dimming: the power supply or its wires."),
+    ("halves", "Top red, bottom blue", "The top half red, the bottom half blue.",
+     "Swapped: the R1/B1 and R2/B2 lines are swapped. Both the same: the lower lines are joined to the upper ones."),
+    ("rowA", "Address line A", "Thin stripes: one row on, one row off, all the way down.",
+     "Solid block, or stripes twice as thick: the A line."),
+    ("rowB", "Address line B", "Stripes two rows on, two rows off.", "Wrong stripe width: the B line."),
+    ("rowC", "Address line C", "Stripes four rows on, four rows off.", "Wrong stripe width: the C line."),
+    ("rowD", "Address line D", "Eight rows on, eight rows off.", "Wrong pattern: the D line."),
+    ("rowE", "Address line E (64-row panels)", "On 64-row panels: the top 16 rows of each half on, the next 16 off.",
+     "Only matters for 64-row panels: the E line (and the E jumper on the hat)."),
+    ("cols", "Columns", "Thin vertical lines every 8 dots, straight and evenly spaced.",
+     "Wobbly or smeared lines: CLK or LAT, try a higher GPIO slowdown. Random dots: a ground wire."),
+    ("walk", "Moving dot", "One bright dot travelling along the top row, then down.",
+     "Dot jumps or appears twice: CLK or LAT wiring, or GPIO slowdown too low."),
+    ("bright", "Brightness steps", "8 blocks from very dim to full brightness.",
+     "All blocks the same: the OE line. Flicker: the power supply."),
+    ("gradient", "Colour gradient", "A smooth rainbow left to right, getting darker downwards.",
+     "Banding or missing colours: try more PWM bits on the Display page."),
+    ("sides", "Panel order", "Each panel shows its number, 1 on the left.",
+     "Numbers in the wrong order or upside down: chain order or panel settings on the Display page."),
+]
+
+
+class TestScreen(Screen):
+    name = "test pattern"
+    length_ms = 30000
+
+    def __init__(self, app, key):
+        super().__init__(app)
+        self.key = key
+        self.name = "test: " + key
+
+    def frame(self, ms):
+        W, H, k = self.W, self.H, self.key
+        img = self.blank()
+        if k in ("red", "green", "blue", "white"):
+            img.paste({"red": gfx.RED, "green": (0, 255, 0), "blue": (0, 0, 255), "white": gfx.WHITE}[k], (0, 0, W, H))
+            return img
+        if k == "halves":
+            img.paste(gfx.RED, (0, 0, W, H // 2)); img.paste((0, 0, 255), (0, H // 2, W, H))
+            return img
+        px = img.load()
+        if k.startswith("row"):
+            bit = {"rowA": 1, "rowB": 2, "rowC": 4, "rowD": 8, "rowE": 16}[k]
+            for y in range(H):
+                if not ((y % 32) & bit):
+                    for x in range(W):
+                        px[x, y] = gfx.RED
+            return img
+        if k == "cols":
+            for x in range(0, W, 8):
+                for y in range(H):
+                    px[x, y] = gfx.WHITE
+            return img
+        if k == "walk":
+            p = (ms // 30) % (W * H)
+            px[p % W, p // W] = gfx.WHITE
+            return img
+        if k == "bright":
+            levels = [4, 12, 28, 52, 90, 140, 200, 255]
+            bw = W // 8
+            for i, v in enumerate(levels):
+                img.paste((v, v, v), (i * bw, 4, i * bw + bw - 2, H - 4))
+            return img
+        if k == "gradient":
+            g = gfx.rainbow((W, H), 0)
+            mask = gfx.gradient((W, H), [(255, 255, 255), (0, 0, 0)], vertical=True).convert("L")
+            return Image.composite(g, img, mask)
+        if k == "sides":
+            pw = self.app.settings["panel_cols"]
+            ph = self.app.settings["panel_rows"]
+            n = 0
+            for py in range(0, H, ph):
+                for pxl in range(0, W, pw):
+                    n += 1
+                    ImageDraw.Draw(img).rectangle([pxl, py, pxl + pw - 1, py + ph - 1], outline=gfx.GREEN)
+                    draw_text(img, str(n), pxl, py + (ph - 14) // 2, gfx.WHITE, 2, align=1, width=pw)
+            return img
+        return img
+
+
+class ColourTestScreen(Screen):
+    """Runboard 'Colour test': bands in the current colours for 30 seconds."""
+    name = "colour test"
+    length_ms = 30000
+
+    def frame(self, ms):
+        img = self.blank()
+        s = self.app.settings
+        fill = gfx.colour_fill(s, (self.W, self.H // 2), ms)
+        img.paste(fill, (0, 0))
+        c = gfx.InfoColours(s)
+        bw = self.W // 4
+        for i, col in enumerate((c.text, c.head, c.up, c.warn)):
+            img.paste(col, (i * bw, self.H // 2 + 2, i * bw + bw - 2, self.H))
+        return img
+
+
+class PausedScreen(Screen):
+    name = "paused"

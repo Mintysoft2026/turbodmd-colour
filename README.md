@@ -1,2 +1,52 @@
-# rpi2dmd-plus
-Full-colour LED display app for Raspberry Pi and rpi2DMD board
+# RPI2DMD Plus
+
+Open-source app for a Raspberry Pi 3 driving HUB75 RGB LED panels (2 × 64×32 = 128×32), written
+from scratch in Python as a replacement for the closed RPI2DMD clock. It does everything the
+original did (clock, date, animations by category, hour-by-hour brightness, file upload, pause,
+restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
+
+- **Vestaboard Note Local API** on port 7000 (`/local-api/message`), with flip-flap animation and the real transition styles
+- **Scoreboard** (top 5 per machine, guest mode), **timers and countdowns**
+- **Live info**: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
+- **Home Assistant** via MQTT discovery
+- **Wi-Fi setup hotspot** `RPI2DMD-Setup` when no Wi-Fi is found for 3 minutes
+- **Safe updates** from GitHub releases: 30-day automatic install, hold list, switch back, automatic roll-back
+- **Diagnostics**: panel tests, event log, a report you can email
+
+## Install
+
+On Raspberry Pi OS Lite (64-bit):
+
+```
+curl -sSL https://mintysoft2026.github.io/rpi2dmd-plus/install.sh | sudo bash
+```
+
+Then open `http://rpi2dmd.local` (user `admin`, password `rpi2dmd`: change it on the Wi-Fi page).
+
+To put it next to an old RPI2DMD system on the same card instead, see `deploy/dualboot/add-plus-system.sh`.
+
+## Fonts and animations
+
+None are included. Copy your own `.ttf` fonts into `fonts/` and GIFs into `gif/<Category>/` on the
+card's pictures partition, or drag them onto the **Files** page. Three openly licensed pixel fonts
+(SIL OFL) come built in.
+
+## Developing
+
+```
+pip install pillow paho-mqtt pytest
+python -m pytest -q
+python -m rpi2dmd_plus --simulate --state-dir /tmp/state --media-dir /tmp/media --web-port 8080
+```
+
+Releases: bump `VERSION` in `rpi2dmd_plus/__init__.py`, add `release-notes/vX.Y.Z.md`, merge to
+`main`. List a version in `release-notes/hold.txt` to stop boards installing it on their own.
+`scripts/check_no_secrets.sh` refuses any build containing keys, Wi-Fi passwords, fonts or GIFs.
+
+Optional signing: put an Ed25519 public key in `rpi2dmd_plus/release_key.pem` and the matching
+private key in the repository secret `RELEASE_SIGNING_KEY`.
+
+## Licence
+
+GPL-3.0 (see `LICENSE`). Uses [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix)
+by Henner Zeller (GPL-2.0-or-later), installed at set-up time.

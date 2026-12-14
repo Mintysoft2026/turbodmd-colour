@@ -1,0 +1,83 @@
+import base64
+import socket
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import pytest
+
+from rpi2dmd_plus.app import App
+from rpi2dmd_plus.web.server import WebServer
+
+PAGES = ["/", "/score", "/display", "/features", "/files", "/wifi", "/updates", "/diag", "/info",
+         "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
+
+
+@pytest.fixture(scope="module")
+def web(tmp_path_factory):
+    d = tmp_path_factory.mktemp("state")
+    app = App(str(d), str(d / "media"), simulate=True)
+    app.settings.update({"api_key": "SECRET-API-KEY-1", "trains_key": "SECRET-TRAINS"})
+    s = socket.socket(); s.bind(("", 0)); port = s.getsockname()[1]; s.close()
+    WebServer(app, port).start()
+    time.sleep(0.2)
+    return app, "http://127.0.0.1:%d" % port
+
+
+def get(url, auth=True, data=None, method=None):
+    req = urllib.request.Request(url, data=data, method=method)
+    if auth:
+        req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def test_pages_need_password(web):
+    _, base = web
+    for p in PAGES:
+        assert get(base + p, auth=False)[0] == 401, p
+
+
+def test_pages_load_without_secrets(web):
+    _, base = web
+    for p in PAGES:
+        code, body = get(base + p)
+        assert code == 200, p
+        assert b"SECRET-API-KEY-1" not in body and b"SECRET-TRAINS" not in body, p
+
+
+def test_guest_scoreboard(web):
+    app, base = web
+    app.settings.update({"guest_scoreboard": True})
+    assert get(base + "/score", auth=False)[0] == 200
+    assert get(base + "/display", auth=False)[0] == 401
+
+
+def test_send_message(web):
+    app, base = web
+    data = urllib.parse.urlencode({"a": "message", "text": "HELLO|THERE"}).encode()
+    get(base + "/action", data=data)
+    assert app.engine.note_mode and app.engine.board[0][5] == 8
+
+
+def test_save_display_keeps_secret(web):
+    app, base = web
+    data = urllib.parse.urlencode({"brightness": "55", "api_key": "", "hold_min": "5"}).encode()
+    get(base + "/display", data=data)
+    assert app.settings["brightness"] == 55 and app.settings["hold_min"] == 5
+    assert app.settings["api_key"] == "SECRET-API-KEY-1"
+
+
+def test_upload(web):
+    app, base = web
+    from PIL import Image
+    import io
+    b = io.BytesIO(); Image.new("RGB", (128, 32), (255, 0, 0)).save(b, "GIF")
+    code, _ = get(base + "/files/upload?dir=gif/Test&name=RED.gif", data=b.getvalue(), method="PUT")
+    assert code == 200 and app.library.find("RED")
+    code, _ = get(base + "/files/upload?dir=../../etc&name=x.gif", data=b"x", method="PUT")
+    assert code == 400

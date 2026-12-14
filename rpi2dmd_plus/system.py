@@ -1,0 +1,183 @@
+"""Raspberry Pi system helpers: board ID, temperatures, power warnings, disk space, reboot."""
+import os
+import re
+import shutil
+import socket
+import subprocess
+import time
+
+
+def run(cmd, timeout=20):
+    """Run a command, return (exit code, output). Never raises."""
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, str(e)
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip("\x00").strip()
+    except OSError:
+        return default
+
+
+def serial():
+    s = read("/sys/firmware/devicetree/base/serial-number")
+    if not s:
+        m = re.search(r"^Serial\s*:\s*([0-9a-fA-F]+)", read("/proc/cpuinfo"), re.M)
+        s = m.group(1) if m else ""
+    return s
+
+
+def mac(iface="wlan0"):
+    return read("/sys/class/net/%s/address" % iface) or read("/sys/class/net/eth0/address")
+
+
+def board_id():
+    """'RP-' and the last 6 characters of the Pi's serial number (or MAC address)."""
+    s = re.sub(r"[^0-9A-Fa-f]", "", serial() or mac())
+    return "RP-" + (s[-6:].upper() if s else "000000")
+
+
+def model():
+    return read("/sys/firmware/devicetree/base/model") or "unknown (not a Raspberry Pi?)"
+
+
+def cpu_temp():
+    t = read("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        return int(t) / 1000.0
+    except ValueError:
+        return None
+
+
+THROTTLE_BITS = {
+    0: "under-voltage now", 1: "CPU speed capped now", 2: "slowed down now", 3: "too hot now",
+    16: "under-voltage since start-up", 17: "CPU speed capped since start-up",
+    18: "slowed down since start-up", 19: "too hot since start-up",
+}
+
+
+def throttled():
+    """(raw value, [plain words]) from the firmware's power/heat flags, or (None, [])."""
+    code, out = run(["vcgencmd", "get_throttled"], 5)
+    m = re.search(r"0x([0-9a-fA-F]+)", out) if code == 0 else None
+    if not m:
+        return None, []
+    v = int(m.group(1), 16)
+    return v, [w for b, w in THROTTLE_BITS.items() if v >> b & 1]
+
+
+def disk(path="/"):
+    try:
+        u = shutil.disk_usage(path)
+        return u.free, u.total
+    except OSError:
+        return None, None
+
+
+def memory():
+    info = {}
+    for line in read("/proc/meminfo").splitlines():
+        k, _, v = line.partition(":")
+        try:
+            info[k] = int(v.split()[0]) * 1024
+        except (ValueError, IndexError):
+            pass
+    return info.get("MemAvailable"), info.get("MemTotal")
+
+
+def uptime():
+    try:
+        return float(read("/proc/uptime").split()[0])
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def fmt_secs(s):
+    s = int(s)
+    return "%dd %dh %dm" % (s // 86400, s // 3600 % 24, s // 60 % 60)
+
+
+def service_restarts(unit="rpi2dmd-plus"):
+    code, out = run(["systemctl", "show", unit, "-p", "NRestarts", "--value"], 5)
+    try:
+        return int(out) if code == 0 else None
+    except ValueError:
+        return None
+
+
+def time_synced():
+    code, out = run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], 5)
+    if code == 0:
+        return out.strip() == "yes"
+    return time.time() > 1.7e9
+
+
+def wifi_signal():
+    """(ssid, dBm) of the Wi-Fi connection, or (None, None)."""
+    code, out = run(["iw", "dev", "wlan0", "link"], 5)
+    if code != 0 or "Not connected" in out:
+        return None, None
+    ssid = re.search(r"SSID: (.+)", out)
+    sig = re.search(r"signal: (-?\d+)", out)
+    return (ssid.group(1).strip() if ssid else None), (int(sig.group(1)) if sig else None)
+
+
+def hostname():
+    return socket.gethostname()
+
+
+def set_hostname(name):
+    name = re.sub(r"[^a-z0-9-]", "", name.lower())[:30] or "rpi2dmd"
+    run(["hostnamectl", "set-hostname", name])
+    try:
+        hosts = read("/etc/hosts")
+        hosts = re.sub(r"^127\.0\.1\.1\s+.*$", "127.0.1.1\t" + name, hosts, flags=re.M)
+        if "127.0.1.1" not in hosts:
+            hosts += "\n127.0.1.1\t" + name
+        with open("/etc/hosts", "w") as f:
+            f.write(hosts.strip() + "\n")
+    except OSError:
+        pass
+    return name
+
+
+def set_timezone(tz):
+    if re.fullmatch(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+)*", tz or ""):
+        run(["timedatectl", "set-timezone", tz])
+        os.environ["TZ"] = tz
+        time.tzset()
+
+
+def timezones():
+    code, out = run(["timedatectl", "list-timezones"], 10)
+    return out.splitlines() if code == 0 else ["Europe/London", "Europe/Paris", "UTC"]
+
+
+def reboot():
+    run(["systemctl", "reboot"])
+
+
+def shutdown():
+    run(["systemctl", "poweroff"])
+
+
+SWITCH = "/usr/local/sbin/rpi2dmd-switch"
+
+
+def can_switch_old():
+    """True when the old RPI2DMD system is still on the card next to this one."""
+    return os.path.exists(SWITCH) and os.path.exists("/boot/firmware/config-rpi2dmd.txt")
+
+
+def switch_to_old():
+    """Make the old RPI2DMD start next time, then restart."""
+    return run(["sudo", "-n", SWITCH, "old"] if os.geteuid() else [SWITCH, "old"], timeout=30)
+
+
+def rtc_present():
+    return os.path.exists("/dev/rtc0")
