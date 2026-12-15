@@ -20,8 +20,9 @@
 set -euo pipefail
 
 IMG_URL="${IMG_URL:-https://downloads.raspberrypi.com/raspios_lite_arm64_latest}"
-CHECK=0
+CHECK=0; REDO=0
 [ "${1:-}" = "--check" ] && CHECK=1
+[ "${1:-}" = "--firstrun-only" ] && REDO=1   # new system already written: only redo its first-start set-up
 
 say() { printf '\n\033[1;33m== %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mSTOPPED: %s\033[0m\nNothing more was changed.\n' "$*"; exit 1; }
@@ -96,7 +97,11 @@ if [ $CHECK = 1 ]; then
   exit 0
 fi
 
-if [ $NEW_P4 = 1 ]; then
+if [ $REDO = 1 ]; then
+  [ -f $BOOT/plus/kernel8.img ] || die "the new system isn't on the card yet: run without --firstrun-only"
+  say "Redoing the new system's first-start set-up only"
+fi
+if [ $REDO = 0 ] && [ $NEW_P4 = 1 ]; then
   say "0/5 Making partition 4 in the unused space"
   sfdisk -d $DISK > $BOOT/partition-table-backup.txt
   echo "start=$P4_START, type=83" | sfdisk --append --no-reread $DISK
@@ -106,6 +111,7 @@ if [ $NEW_P4 = 1 ]; then
   [ "$(blkid -o value -s PTUUID $DISK)" = "$DISKID" ] || die "the card's disk ID changed unexpectedly"
 fi
 
+if [ $REDO = 0 ]; then
 mkdir -p $BOOT/plus && touch $BOOT/plus/.rpi2dmd-plus   # marks partition 4 as ours, so a re-run may reuse it
 
 say "1/5 Streaming Raspberry Pi OS Lite (64-bit) into partition 4 (30-60 minutes, depending on your internet)"
@@ -158,6 +164,8 @@ say "4/5 Moving the new system to the start of partition 4"
 dd if=$P4 of=$P4 bs=4M iflag=skip_bytes,count_bytes oflag=seek_bytes skip=$((S2 * 512)) count=$((N2 * 512)) conv=notrunc,fsync status=progress
 sync
 
+fi
+
 say "5/5 Start-up settings for both systems"
 [ -f $BOOT/config-rpi2dmd.txt ] || cp $BOOT/config.txt $BOOT/config-rpi2dmd.txt
 cat > $BOOT/config-plus.txt <<EOF
@@ -194,13 +202,15 @@ mkdir -p /media/rpi2dmd
 resize2fs /dev/mmcblk0p4
 echo rpi2dmd > /etc/hostname
 sed -i 's/^127\.0\.1\.1.*/127.0.1.1\trpi2dmd/' /etc/hosts
-if [ -x /usr/lib/userconf-pi/userconf ] && ! id pi >/dev/null 2>&1; then
-  /usr/lib/userconf-pi/userconf pi '${PIHASH}'
-elif ! id pi >/dev/null 2>&1; then
+# Pi OS images already contain a locked "pi" user (or none): make sure pi exists, then set its password
+if ! id pi >/dev/null 2>&1; then
   G=\$(for g in sudo adm dialout audio video plugdev users input netdev gpio i2c spi; do getent group \$g >/dev/null && printf '%s,' \$g; done)
   useradd -m -s /bin/bash -G "\${G%,}" pi
-  usermod -p '${PIHASH}' pi
 fi
+usermod -p '${PIHASH}' pi
+usermod -U pi 2>/dev/null
+echo 'pi ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/010_pi-nopasswd; chmod 440 /etc/sudoers.d/010_pi-nopasswd
+echo "user pi: \$(getent shadow pi | cut -c1-8)..."
 systemctl disable userconfig 2>/dev/null; systemctl enable ssh
 mkdir -p /etc/NetworkManager/system-connections
 cat > /etc/NetworkManager/system-connections/home-wifi.nmconnection <<NM
