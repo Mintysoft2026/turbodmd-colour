@@ -33,21 +33,34 @@ BOOT=/boot
 
 say "Checking the card"
 grep -q "Raspberry Pi 3" /proc/device-tree/model || die "this is not a Raspberry Pi 3 ($(tr -d '\0' </proc/device-tree/model))"
-[ -b $P4 ] || die "there is no partition 4 on the card"
 mountpoint -q $BOOT || die "$BOOT is not mounted"
 [ "$(findmnt -no SOURCE $BOOT)" = "$P1" ] || die "$BOOT is not partition 1"
-if [ -n "$(blkid -o value -s TYPE $P4 2>/dev/null || true)" ] && [ ! -f $BOOT/plus/.rpi2dmd-plus ]; then
-  die "partition 4 is not empty (it has a $(blkid -o value -s TYPE $P4) file system). Not touching it."
+[ "$(blkid -o value -s PTTYPE $DISK)" = dos ] || die "the card's partition table is not the usual (dos) type"
+NEW_P4=0
+if [ -b $P4 ]; then
+  if [ -n "$(blkid -o value -s TYPE $P4 2>/dev/null || true)" ] && [ ! -f $BOOT/plus/.rpi2dmd-plus ]; then
+    die "partition 4 is not empty (it has a $(blkid -o value -s TYPE $P4) file system). Not touching it."
+  fi
+  grep -q "$P4" /proc/mounts && die "partition 4 is in use"
+  P4_BYTES=$(blockdev --getsize64 $P4)
+else
+  # no 4th partition yet: use the unused space after partition 3
+  [ -b $P3 ] || die "there is no partition 3 on the card"
+  P3_END=$(( $(cat /sys/block/mmcblk0/mmcblk0p3/start) + $(cat /sys/block/mmcblk0/mmcblk0p3/size) ))
+  DISK_SECTORS=$(cat /sys/block/mmcblk0/size)
+  P4_START=$(( (P3_END + 2047) / 2048 * 2048 ))
+  P4_BYTES=$(( (DISK_SECTORS - P4_START) * 512 ))
+  [ "$P4_BYTES" -gt 0 ] || die "there is no unused space after partition 3"
+  NEW_P4=1
+  echo "Partition 4 will be made in the unused space: sector $P4_START to the end of the card"
 fi
-grep -q "$P4" /proc/mounts && die "partition 4 is in use"
-P4_BYTES=$(blockdev --getsize64 $P4)
 [ "$P4_BYTES" -ge $((5 * 1024 * 1024 * 1024)) ] || die "partition 4 is smaller than 5 GB"
 FREE_BOOT=$(df -B1 --output=avail $BOOT | tail -1)
 DISKID=$(blkid -o value -s PTUUID $DISK)
 [ -n "$DISKID" ] || die "can't read the card's disk ID"
 OLDROOT=$(sed -n 's/.*root=\([^ ]*\).*/\1/p' $BOOT/cmdline.txt)
 echo "Card disk ID: $DISKID"
-echo "Partition 4: $((P4_BYTES / 1024 / 1024)) MB, empty"
+echo "Partition 4: $((P4_BYTES / 1024 / 1024)) MB, empty$([ $NEW_P4 = 1 ] && echo ' (to be made)')"
 echo "Start-up partition free: $((FREE_BOOT / 1024 / 1024)) MB"
 echo "Old system starts from: $OLDROOT"
 [ "$FREE_BOOT" -ge $((150 * 1024 * 1024)) ] || die "the start-up partition needs 150 MB free"
@@ -75,6 +88,18 @@ if [ $CHECK = 1 ]; then
   say "Check finished: everything looks right. Run again without --check to go ahead."
   exit 0
 fi
+
+if [ $NEW_P4 = 1 ]; then
+  say "0/5 Making partition 4 in the unused space"
+  sfdisk -d $DISK > $BOOT/partition-table-backup.txt
+  echo "start=$P4_START, type=83" | sfdisk --append --no-reread $DISK
+  partx -a -n 4 $DISK 2>/dev/null || partprobe $DISK 2>/dev/null || true
+  sleep 2
+  [ -b $P4 ] || die "partition 4 was made but this system can't see it yet: restart (sudo reboot) and run this again"
+  [ "$(blkid -o value -s PTUUID $DISK)" = "$DISKID" ] || die "the card's disk ID changed unexpectedly"
+fi
+
+mkdir -p $BOOT/plus && touch $BOOT/plus/.rpi2dmd-plus   # marks partition 4 as ours, so a re-run may reuse it
 
 say "1/5 Streaming Raspberry Pi OS Lite (64-bit) into partition 4 (20-40 minutes)"
 echo "From $IMG_URL"
