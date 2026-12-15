@@ -26,6 +26,7 @@ CHECK=0
 say() { printf '\n\033[1;33m== %s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31mSTOPPED: %s\033[0m\nNothing more was changed.\n' "$*"; exit 1; }
 [ "$(id -u)" = 0 ] || die "please run with sudo"
+trap 'printf "\n\033[1;31mSTOPPED at line %s. Please send this log to Claude.\033[0m\n" "$LINENO"' ERR
 
 DISK=/dev/mmcblk0
 P1=${DISK}p1; P3=${DISK}p3; P4=${DISK}p4
@@ -70,6 +71,12 @@ case "$OLDROOT" in
 esac
 command -v xz >/dev/null || die "xz is missing: run  sudo apt-get install -y xz-utils"
 command -v curl >/dev/null || die "curl is missing"
+DLDIR=$(findmnt -no TARGET $P3 || true)
+[ -n "$DLDIR" ] && touch "$DLDIR/.rpi2dmd-write-test" 2>/dev/null && rm -f "$DLDIR/.rpi2dmd-write-test" || \
+  die "the pictures partition (partition 3) isn't mounted for writing"
+DL_FREE=$(( $(df -B1 --output=avail "$DLDIR" | tail -1) + $(stat -c %s "$DLDIR/plus-os-download.img.xz" 2>/dev/null || echo 0) ))
+echo "Pictures partition free for the download: $((DL_FREE / 1024 / 1024)) MB"
+[ "$DL_FREE" -ge $((700 * 1024 * 1024)) ] || die "the pictures partition needs 700 MB free for the download"
 curl -fsIL --max-time 30 "$IMG_URL" >/dev/null || die "can't reach $IMG_URL (no internet, or old certificates: run  sudo apt-get install -y ca-certificates)"
 echo "Raspberry Pi OS download: reachable"
 
@@ -101,10 +108,26 @@ fi
 
 mkdir -p $BOOT/plus && touch $BOOT/plus/.rpi2dmd-plus   # marks partition 4 as ours, so a re-run may reuse it
 
-say "1/5 Streaming Raspberry Pi OS Lite (64-bit) into partition 4 (20-40 minutes)"
+say "1/5 Streaming Raspberry Pi OS Lite (64-bit) into partition 4 (30-60 minutes, depending on your internet)"
 echo "From $IMG_URL"
-curl -fL --retry 3 "$IMG_URL" | xz -dc | dd of=$P4 bs=4M conv=fsync status=progress
+# Download to the pictures partition first (it resumes if the connection drops), check it, then write it.
+URL=$(curl -fsIL -o /dev/null -w '%{url_effective}' "$IMG_URL")
+echo "Image: $URL"
+DL=$DLDIR/plus-os-download.img.xz
+for try in $(seq 1 30); do
+  curl -fL -C - --retry 5 --retry-delay 15 --speed-limit 1000 --speed-time 120 -o "$DL" "$URL" && break
+  echo "Download interrupted (try $try of 30): carrying on from where it stopped in 20 seconds"
+  sleep 20
+done
+SUM=$(curl -fsSL "$URL.sha256" 2>/dev/null | awk '{print $1}' || true)
+if [ -n "$SUM" ]; then
+  echo "$SUM  $DL" | sha256sum -c - || { rm -f "$DL"; die "the download is damaged (deleted it): please run this again"; }
+else
+  xz -t "$DL" || { rm -f "$DL"; die "the download is damaged (deleted it): please run this again"; }
+fi
+xz -dc "$DL" | dd of=$P4 bs=4M conv=fsync status=progress
 sync
+rm -f "$DL"
 
 say "2/5 Reading the new system's layout"
 # the image's own partition table is now at the start of partition 4
