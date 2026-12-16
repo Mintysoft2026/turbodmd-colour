@@ -207,8 +207,13 @@ if ! id pi >/dev/null 2>&1; then
   G=\$(for g in sudo adm dialout audio video plugdev users input netdev gpio i2c spi; do getent group \$g >/dev/null && printf '%s,' \$g; done)
   useradd -m -s /bin/bash -G "\${G%,}" pi
 fi
+# the image's own pi entry is a placeholder with no shell: make it a normal login user
+usermod -s /bin/bash -d /home/pi pi
+mkdir -p /home/pi && cp -rn /etc/skel/. /home/pi/ && chown -R pi:pi /home/pi
+for g in sudo adm dialout audio video plugdev users input netdev gpio i2c spi; do getent group \$g >/dev/null && usermod -aG \$g pi; done
 usermod -p '${PIHASH}' pi
 usermod -U pi 2>/dev/null
+rm -f /etc/ssh/sshd_config.d/rename_user.conf
 echo 'pi ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/010_pi-nopasswd; chmod 440 /etc/sudoers.d/010_pi-nopasswd
 echo "user pi: \$(getent shadow pi | cut -c1-8)..."
 systemctl disable userconfig 2>/dev/null; systemctl enable ssh
