@@ -135,7 +135,7 @@ class HomeAssistant:
     # ---------------- discovery ----------------
     def _cfgmsg(self, client, comp, obj, extra):
         topic = "homeassistant/%s/%s/%s/config" % (comp, self.dev_id, obj)
-        p = {"~": self.base, "uniq_id": "%s_%s" % (self.dev_id, obj), "obj_id": "rpi2dmd_" + obj,
+        p = {"~": self.base, "uniq_id": "%s_%s" % (self.dev_id, obj), "def_ent_id": "%s.turbodmd_%s" % (comp, obj),
              "avty_t": "~/status",
              "dev": {"ids": [self.dev_id], "name": "TurboDMD Colour", "mf": "Mintysoft", "mdl": APP_NAME,
                      "sw": VERSION, "cu": "http://%s/" % (self.app.ip or "turbodmd.local")}}
@@ -153,7 +153,7 @@ class HomeAssistant:
         self._cfgmsg(c, "select", "colour", dict(st, name="Colour", cmd_t="~/colour/set", val_tpl="{{ value_json.colour }}",
                                                  ops=COLOUR_OPTIONS, icon="mdi:palette"))
         self._cfgmsg(c, "light", "colour_light", dict(st, name="Clock colour", schema="json", cmd_t="~/rgb/set",
-                                                      stat_tpl="", supported_color_modes=["rgb"], brightness=False,
+                                                      supported_color_modes=["rgb"], brightness=False,
                                                       json_attr_t="~/state", icon="mdi:palette",
                                                       stat_t="~/light"))
         self._cfgmsg(c, "select", "display", dict(st, name="Display", cmd_t="~/display/set", val_tpl="{{ value_json.display }}",
