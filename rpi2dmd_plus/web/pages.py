@@ -29,7 +29,7 @@ def page(title, body, active="", refresh=None):
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#0b0c10'>"
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body><header><a class=brand href=/>RPI2DMD Plus</a><nav>%s</nav></header>"
+            "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a><nav>%s</nav></header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s</footer></main></body></html>") % (
         meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()))
 
@@ -139,7 +139,7 @@ def routes(app):
        esc("Running: " + app.timers.text()) if app.timers.running() else "Big countdown digits; the last 10 seconds turn red; TIME'S UP flashes at the end.",
        dl, app.library.total, len(app.library.categories), sw, tests,
        "resume" if paused else "pause", "Resume display" if paused else "Pause display (panel dark)",
-       """<button class=alt name=do value=old onclick="return confirm('Restart into the old RPI2DMD? To come back, SSH in and run: sudo bash /boot/rpi2dmd-switch.sh plus')">Switch to the old RPI2DMD</button>"""
+       """<button class=alt name=do value=old onclick="return confirm('Restart into the old system? To come back, SSH in and run: sudo bash /boot/rpi2dmd-switch.sh plus')">Switch to the old system</button>"""
        if system.can_switch_old() else "")
         return page("Home", body, "/")
 
@@ -184,10 +184,10 @@ def routes(app):
             elif do == "resume":
                 app.engine.set_paused(False)
             elif do == "old" and system.can_switch_old():
-                app.log.add("Switching to the old RPI2DMD from the web page")
+                app.log.add("Switching to the old system from the web page")
                 threading.Timer(1.5, system.switch_to_old).start()
-                return page("Switching", "<p>Restarting into the old RPI2DMD: back in about a minute at the usual address. "
-                            "To come back to RPI2DMD Plus, SSH in and run <code>sudo bash /boot/rpi2dmd-switch.sh plus</code>.</p>")
+                return page("Switching", "<p>Restarting into the old system: back in about a minute at the usual address. "
+                            "To come back to %s, SSH in and run <code>sudo bash /boot/rpi2dmd-switch.sh plus</code>.</p>" % APP_NAME)
             elif do in ("reboot", "shutdown"):
                 app.log.add("%s from the web page" % do.capitalize())
                 threading.Timer(1.5, system.reboot if do == "reboot" else system.shutdown).start()
@@ -309,7 +309,7 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
         body = preview_card() + """<form method=post action=/display>
 <fieldset><legend>Brightness</legend>%s %s %s<br>
 <label>Schedule %s</label>
-<p><small>Hour by hour (as on the old RPI2DMD): 0 = panel off.</small></p>%s
+<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p>%s
 <p><small>Or time periods (up to 6, may cross midnight). The first matching period wins; outside them the brightness above is used.</small></p>
 <table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table>
 <p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; timers, games and tests stay visible)</small></p></fieldset>
@@ -349,7 +349,7 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
             style("clock", "Clock"), style("date", "Date"),
             check("gif_on", s["gif_on"], "GIF animations"),
             text("anim_every_min", s["anim_every_min"], "one every N minutes", 3, "number", "min=0") +
-            " <small>(0 = a GIF between every clock, as on the old RPI2DMD)</small> " +
+            " <small>(0 = a GIF between every clock, as on the old system)</small> " +
             text("anim_speed_pct", s["anim_speed_pct"], "Speed %", 4, "number", "min=10 max=400"),
             select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
             check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather on the Features page)") + " " +
@@ -446,7 +446,7 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
         if a == "colourtest":
             app.engine.run_test("colour")
         elif a == "notetest":
-            app.engine.show_message(note.text_to_board("HELLO FROM|RPI2DMD PLUS|♥"))
+            app.engine.show_message(note.text_to_board("HELLO FROM|TURBODMD|COLOUR ♥"))
         if restart_keys and not app.simulate:
             app.log.add("Panel settings changed (%s): restarting" % ", ".join(restart_keys))
             app.updater.restart()
@@ -583,7 +583,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
             a = req.arg("a")
             if a == "hotspot":
                 threading.Thread(target=app.wifi.open_hotspot, args=(True,), daemon=True).start()
-                return page("Wi-Fi setup", "<p>The setup hotspot <b>RPI2DMD-Setup</b> is opening. This page will stop working: join "
+                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Setup</b> is opening. This page will stop working: join "
                                            "that network on your phone and the setup page opens.</p>")
             if a == "password":
                 p1, p2 = req.arg("p1"), req.arg("p2")
@@ -751,7 +751,7 @@ location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComp
 <a href="https://github.com/Mintysoft2026/rpi2dmd-plus">source code on GitHub</a>.</p>
 <p>Thanks to:</p><ul>
 <li>Henner Zeller's <b>rpi-rgb-led-matrix</b> library (GPL-2.0-or-later), which drives the panels.</li>
-<li>The original <b>RPI2DMD</b> by aje_fr and the RpiTe@m (neo-arcadia.com), whose features and look this app follows with its own code.
+<li>The original DMD clock by aje_fr and the RpiTe@m (neo-arcadia.com), whose features and look this app follows with its own code.
 Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 <li>Fonts: Press Start 2P (CodeMan38), Silkscreen (Jason Kottke), VT323 (Peter Hull), all SIL Open Font Licence.</li>
 <li>Weather data by Open-Meteo.com (CC BY 4.0). Rail data from the Rail Data Marketplace. Football data by football-data.org.</li>

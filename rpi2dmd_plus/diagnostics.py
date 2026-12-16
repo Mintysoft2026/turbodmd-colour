@@ -12,7 +12,7 @@ def problems(app):
     s = app.settings
     ssid, dbm = system.wifi_signal()
     if not app.network_ok():
-        p.append("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the RPI2DMD-Setup hotspot) to set it again.")
+        p.append("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the TurboDMD-Setup hotspot) to set it again.")
     elif dbm is not None and dbm < -80:
         p.append("The Wi-Fi signal is very weak (%d dBm). Move the board or the router closer." % dbm)
     if not system.time_synced():

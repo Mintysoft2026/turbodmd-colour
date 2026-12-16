@@ -1,12 +1,12 @@
 #!/bin/bash
-# RPI2DMD Plus installer for Raspberry Pi OS (Bookworm or newer, Lite is fine).
+# TurboDMD Colour installer for Raspberry Pi OS (Bookworm or newer, Lite is fine).
 #
 #   curl -sSL https://mintysoft2026.github.io/rpi2dmd-plus/install.sh | sudo bash
 #
 # Options (after "sudo bash -s --" when piped, or directly when run from a file):
 #   --local DIR        install from a copy of the source (no download)
 #   --version X.Y.Z    install that release instead of the newest
-#   --keep-hostname    don't rename the Pi to "rpi2dmd"
+#   --keep-hostname    don't rename the Pi to "turbodmd"
 #   --no-reboot        don't offer to restart at the end
 #
 # Safe to run again: it updates what is there and keeps your settings
@@ -60,12 +60,12 @@ if blkid -L RPI2DMDGIF >/dev/null 2>&1; then
     echo "LABEL=RPI2DMDGIF $MEDIA vfat defaults,nofail,uid=0,gid=0,umask=022,shortname=mixed,utf8 0 2" >> /etc/fstab
   systemctl daemon-reload
   mountpoint -q $MEDIA || mount $MEDIA || true
-  echo "Using the old RPI2DMD data partition at $MEDIA"
+  echo "Using the old pictures partition at $MEDIA"
 else
   mkdir -p $MEDIA/gif $MEDIA/fonts
 fi
 
-say "4/8 Getting RPI2DMD Plus"
+say "4/8 Getting TurboDMD Colour"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 if [ -n "$LOCAL" ]; then
@@ -124,8 +124,8 @@ apt-get remove -y -q fake-hwclock >/dev/null 2>&1 || true
 timedatectl set-timezone Europe/London || true
 timedatectl set-ntp true || true
 if [ $KEEP_HOST = 0 ]; then
-  hostnamectl set-hostname rpi2dmd
-  sed -i 's/^127\.0\.1\.1.*/127.0.1.1\trpi2dmd/' /etc/hosts
+  hostnamectl set-hostname turbodmd
+  sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tturbodmd/' /etc/hosts
 fi
 # Raspberry Pi OS security updates install by themselves (separate from app updates)
 echo 'APT::Periodic::Update-Package-Lists "1";
@@ -138,7 +138,7 @@ systemctl restart rpi2dmd-plus
 
 say "8/8 Done"
 IP=$(hostname -I | awk '{print $1}')
-echo "RPI2DMD Plus v$VERSION is installed."
+echo "TurboDMD Colour v$VERSION is installed."
 echo "Web pages: http://$IP/  (or http://$(hostname).local/)  user admin, password rpi2dmd: change it on the Wi-Fi page."
 echo "Mintyserver: http://$IP:7000"
 if [ $REBOOT = 1 ]; then

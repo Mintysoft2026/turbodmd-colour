@@ -1,5 +1,5 @@
 [Unit]
-Description=RPI2DMD Plus LED display
+Description=TurboDMD Colour LED display
 After=network.target time-sync.target
 StartLimitIntervalSec=0
 

@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 from . import VERSION
 
-UA = "RPI2DMD-Plus/" + VERSION
+UA = "TurboDMD-Colour/" + VERSION
 
 def wmo_text(c):
     c = int(c)

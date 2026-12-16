@@ -1,7 +1,7 @@
-"""Wi-Fi with NetworkManager: the RPI2DMD-Setup hotspot, the 3-minute fallback, and Wi-Fi
+"""Wi-Fi with NetworkManager: the TurboDMD-Setup hotspot, the 3-minute fallback, and Wi-Fi
 details from a text file on the card's Windows-readable boot partition.
 
-- No known Wi-Fi (or Wi-Fi missing for 3 minutes): open hotspot "RPI2DMD-Setup"; joining it
+- No known Wi-Fi (or Wi-Fi missing for 3 minutes): open hotspot "TurboDMD-Setup"; joining it
   opens the setup page (all web addresses lead to it). It closes when the Wi-Fi returns.
 - Force it: the Wi-Fi page button, or an empty file called "wifi-setup" (any extension)
   on the boot partition.
@@ -16,7 +16,7 @@ import time
 
 from .system import run
 
-HOTSPOT = "RPI2DMD-Setup"
+HOTSPOT = "TurboDMD-Setup"
 CON_NAME = "rpi2dmd-setup-hotspot"
 AP_ADDR = "10.42.0.1"
 FALLBACK_S = 180

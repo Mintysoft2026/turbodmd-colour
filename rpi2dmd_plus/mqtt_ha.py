@@ -137,8 +137,8 @@ class HomeAssistant:
         topic = "homeassistant/%s/%s/%s/config" % (comp, self.dev_id, obj)
         p = {"~": self.base, "uniq_id": "%s_%s" % (self.dev_id, obj), "obj_id": "rpi2dmd_" + obj,
              "avty_t": "~/status",
-             "dev": {"ids": [self.dev_id], "name": "RPI2DMD", "mf": "Mintysoft", "mdl": APP_NAME,
-                     "sw": VERSION, "cu": "http://%s/" % (self.app.ip or "rpi2dmd.local")}}
+             "dev": {"ids": [self.dev_id], "name": "TurboDMD Colour", "mf": "Mintysoft", "mdl": APP_NAME,
+                     "sw": VERSION, "cu": "http://%s/" % (self.app.ip or "turbodmd.local")}}
         p.update(extra)
         client.publish(topic, json.dumps(p), retain=True)
 

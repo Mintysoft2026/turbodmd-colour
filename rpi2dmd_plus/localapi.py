@@ -19,7 +19,7 @@ from . import note
 
 def make_handler(app):
     class H(BaseHTTPRequestHandler):
-        server_version = "RPI2DMD-Plus"
+        server_version = "TurboDMD-Colour"
         protocol_version = "HTTP/1.1"
 
         def _send(self, code, obj):

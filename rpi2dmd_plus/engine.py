@@ -419,7 +419,7 @@ class Engine:
             sc.t0 = time.time()
             self.startup = sc
 
-    def set_setup(self, on, ssid="RPI2DMD-Setup", addr="10.42.0.1"):
+    def set_setup(self, on, ssid="TurboDMD-Setup", addr="10.42.0.1"):
         with self.lock:
             self.setup = screens.SetupScreen(self.app, ssid, addr) if on else None
 

@@ -1,4 +1,4 @@
-"""Start RPI2DMD Plus:  python3 -m rpi2dmd_plus [--simulate]
+"""Start TurboDMD Colour:  python3 -m rpi2dmd_plus [--simulate]
 
 On the Pi the systemd service runs it as root (the LED library needs the GPIO pins).
 --simulate runs it on any computer without the panel: open http://localhost:8080 to see
@@ -16,7 +16,7 @@ from .app import App
 def main(argv=None):
     p = argparse.ArgumentParser(prog="rpi2dmd_plus", description=APP_NAME)
     p.add_argument("--state-dir", default="/var/lib/rpi2dmd-plus", help="settings, scores and logs")
-    p.add_argument("--media-dir", default="/media/rpi2dmd", help="gif/ and fonts/ folders (the old RPI2DMD data partition)")
+    p.add_argument("--media-dir", default="/media/rpi2dmd", help="gif/ and fonts/ folders (the old data partition)")
     p.add_argument("--root", default="/opt/rpi2dmd-plus", help="where the versions are installed")
     p.add_argument("--simulate", action="store_true", help="no panel, no Wi-Fi changes (for testing on a PC)")
     p.add_argument("--web-port", type=int, default=None)

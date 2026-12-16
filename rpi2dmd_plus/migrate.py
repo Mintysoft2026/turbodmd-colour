@@ -31,7 +31,7 @@ def _i(v, d):
 
 
 def convert(old):
-    """Old config.txt keys -> RPI2DMD Plus settings."""
+    """Old config.txt keys -> TurboDMD Colour settings."""
     s = {}
     if "Panel_XSize" in old:
         s.update(panel_cols=_i(old.get("Panel_XSize"), 64), panel_rows=_i(old.get("Panel_YSize"), 32),
@@ -93,7 +93,7 @@ def import_once(app):
         return False
     try:
         new = convert(parse(p))
-        new.pop("hostname", None)          # keep rpi2dmd: the old card used the same name
+        new.pop("hostname", None)          # the new name is turbodmd, not the old card's name
         app.settings.update(new)
         with open(done, "w") as f:
             f.write(p + "\n")

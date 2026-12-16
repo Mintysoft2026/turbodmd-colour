@@ -34,7 +34,7 @@ class Screen:
         return self.blank()
 
 
-# ---------------- clock and date (old RPI2DMD look: TTF font, pattern fill, background) ----------------
+# ---------------- clock and date (original look: TTF font, pattern fill, background) ----------------
 _locale_set = [None]
 
 
@@ -51,7 +51,7 @@ def set_time_locale(loc):
 
 
 class TextStyleScreen(Screen):
-    """Clock or date, drawn the way the old RPI2DMD app did."""
+    """Clock or date, drawn the way the original app did."""
 
     def __init__(self, app, kind="clock", length_ms=None):
         super().__init__(app)
@@ -130,29 +130,65 @@ def local_ip():
         return ""
 
 
-class StartupScreen(Screen):
-    name = "start-up screen"
-    length_ms = 10000
-
-    def frame(self, ms):
-        img = self.blank()
-        c = gfx.InfoColours(self.app.settings)
-        draw_text(img, APP_NAME + " V" + VERSION, 0, 1, c.head, align=1)
-        ip = self.app.ip or local_ip()
-        draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
-        draw_text(img, (self.app.settings["hostname"] or "rpi2dmd") + ".LOCAL", 0, 23, c.dim_, align=1)
-        return img
+SPLASH = os.path.join(os.path.dirname(__file__), "assets", "splash.png")
 
 
-class IpScreen(StartupScreen):
+def splash_image(size, media_dir=None):
+    """The logo for the panel: splash.png in the media folder if you put one there, else the built-in one."""
+    for p in ([os.path.join(media_dir, "splash.png")] if media_dir else []) + [SPLASH]:
+        try:
+            im = Image.open(p).convert("RGB")
+        except OSError:
+            continue
+        if im.size != tuple(size):
+            im.thumbnail(size, Image.LANCZOS)
+            bg = Image.new("RGB", size)
+            bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
+            im = bg
+        return im
+    return None
+
+
+class IpScreen(Screen):
+    """Name, IP address, version and network name."""
     name = "IP address"
     length_ms = 6000
+
+    def info(self):
+        img = self.blank()
+        c = gfx.InfoColours(self.app.settings)
+        draw_text(img, APP_NAME.upper(), 0, 1, c.head, align=1)
+        ip = self.app.ip or local_ip()
+        draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
+        host = (self.app.settings["hostname"] or "turbodmd").upper() + ".LOCAL"
+        line = "V%s %s" % (VERSION, host)
+        draw_text(img, line if text_width(line) <= self.W else "V" + VERSION, 0, 23, c.dim_, align=1)
+        return img
+
+    def frame(self, ms):
+        return self.info()
+
+
+class StartupScreen(IpScreen):
+    """At power-on: the logo for 5 seconds, then the information for 10 seconds."""
+    name = "start-up screen"
+    SPLASH_MS = 5000
+    length_ms = SPLASH_MS + 10000
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.logo = splash_image(self.size, getattr(app, "media_dir", None))
+
+    def frame(self, ms):
+        if self.logo is not None and ms < self.SPLASH_MS:
+            return self.logo.copy()
+        return self.info()
 
 
 class SetupScreen(Screen):
     name = "Wi-Fi setup"
 
-    def __init__(self, app, ssid="RPI2DMD-Setup", addr="10.42.0.1"):
+    def __init__(self, app, ssid="TurboDMD-Setup", addr="10.42.0.1"):
         super().__init__(app)
         self.ssid, self.addr = ssid, addr
 

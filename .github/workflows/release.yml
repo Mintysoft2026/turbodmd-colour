@@ -1,4 +1,4 @@
-# Tests and publishes RPI2DMD Plus.
+# Tests and publishes TurboDMD Colour.
 #
 # On every push and pull request: runs the tests and the "no secrets" check.
 # On a push to main (or started by hand from the Actions tab):
@@ -89,7 +89,7 @@ jobs:
           if gh release view "v$v" >/dev/null 2>&1; then
             echo "Release v$v already exists, not changing it."
           else
-            gh release create "v$v" out/* --target "$GITHUB_SHA" --title "RPI2DMD Plus v$v" \
+            gh release create "v$v" out/* --target "$GITHUB_SHA" --title "TurboDMD Colour v$v" \
               --notes-file "release-notes/v$v.md" --latest
           fi
 

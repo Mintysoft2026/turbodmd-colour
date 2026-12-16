@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import VERSION, note, system
+from . import APP_NAME, VERSION, note, system
 from .backend import make_backend
 from .brightness import Brightness
 from .engine import Engine
@@ -31,7 +31,7 @@ class App:
         os.makedirs(state_dir, exist_ok=True)
         self.log = EventLog(os.path.join(state_dir, "events.log"))
         self.settings = Settings(os.path.join(state_dir, "settings.json"))
-        self.log.add("%s v%s starting" % ("RPI2DMD Plus", VERSION))
+        self.log.add("%s v%s starting" % (APP_NAME, VERSION))
         self.library = Library(media_dir, self.log)
         import_once(self)
         if not simulate:
@@ -56,6 +56,10 @@ class App:
     # ---------------- start ----------------
     def start(self):
         from .web.server import WebServer
+        if not self.simulate and self.settings["hostname"] == "rpi2dmd":
+            # product renamed to TurboDMD Colour: the network name follows once
+            self.settings.update({"hostname": system.set_hostname("turbodmd") or "turbodmd"})
+            self.log.add("Network name changed to turbodmd.local")
         self.engine.show_startup()
         self.engine.start()
         self.api = LocalApi(self, self.api_port)

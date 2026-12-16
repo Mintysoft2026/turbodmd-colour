@@ -1,4 +1,4 @@
-# RPI2DMD Plus
+# TurboDMD Colour
 
 Open-source app for a Raspberry Pi 3 driving HUB75 RGB LED panels (2 × 64×32 = 128×32), written
 from scratch in Python as a replacement for the closed RPI2DMD clock. It does everything the
@@ -21,7 +21,7 @@ On Raspberry Pi OS Lite (64-bit):
 curl -sSL https://mintysoft2026.github.io/rpi2dmd-plus/install.sh | sudo bash
 ```
 
-Then open `http://rpi2dmd.local` (user `admin`, password `rpi2dmd`: change it on the Wi-Fi page).
+Then open `http://turbodmd.local` (user `admin`, password `rpi2dmd`: change it on the Wi-Fi page).
 
 To put it next to an old RPI2DMD system on the same card instead, see `deploy/dualboot/add-plus-system.sh`.
 

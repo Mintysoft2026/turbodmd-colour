@@ -1,5 +1,5 @@
 #!/bin/bash
-# RPI2DMD Plus start guard (runs before every start of the service).
+# TurboDMD Colour start guard (runs before every start of the service).
 # A newly installed version is "on trial" (/var/lib/rpi2dmd-plus/trial). The app deletes
 # that file once it has run for a minute with the network up. If the service starts again
 # while the trial file is still there, the new version failed: go back to the previous one.

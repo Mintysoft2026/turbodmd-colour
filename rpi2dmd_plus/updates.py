@@ -144,7 +144,7 @@ class Updater:
             self.error = "no update address set"
             return False
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "RPI2DMD-Plus/" + VERSION, "Cache-Control": "no-cache"})
+            req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour/" + VERSION, "Cache-Control": "no-cache"})
             with urllib.request.urlopen(req, timeout=20) as r:
                 d = json.load(r)
             if not isinstance(d.get("version"), str) or not isinstance(d.get("package"), str):
@@ -224,7 +224,7 @@ class Updater:
             self.busy = False
 
     def _download(self, url, dest, progress=True):
-        req = urllib.request.Request(url, headers={"User-Agent": "RPI2DMD-Plus/" + VERSION})
+        req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour/" + VERSION})
         with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             got = 0

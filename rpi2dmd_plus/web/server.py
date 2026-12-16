@@ -40,7 +40,7 @@ def make_handler(app):
     routes = pages.routes(app)
 
     class H(BaseHTTPRequestHandler):
-        server_version = "RPI2DMD-Plus"
+        server_version = "TurboDMD-Colour"
         protocol_version = "HTTP/1.1"
 
         def log_message(self, *a):
@@ -78,7 +78,7 @@ def make_handler(app):
 
         def ask_password(self):
             self.send(401, pages.page("Password needed", "<p>Please sign in as <b>%s</b>.</p>" % pages.esc(app.settings["admin_user"])),
-                      headers={"WWW-Authenticate": 'Basic realm="RPI2DMD Plus", charset="UTF-8"'})
+                      headers={"WWW-Authenticate": 'Basic realm="TurboDMD Colour", charset="UTF-8"'})
 
         # ---- methods ----
         def do_HEAD(self):

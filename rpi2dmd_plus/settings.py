@@ -79,7 +79,7 @@ DEFAULTS = {
     "mqtt_host": "homeassistant.local", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
 
     # --- web / system ---
-    "admin_user": "admin", "admin_password": "rpi2dmd", "hostname": "rpi2dmd",
+    "admin_user": "admin", "admin_password": "rpi2dmd", "hostname": "turbodmd",
     "timezone": "Europe/London",
     "update_url": "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json",
     "auto_update": True, "skip_version": "",

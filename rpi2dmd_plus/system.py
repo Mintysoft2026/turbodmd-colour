@@ -37,9 +37,9 @@ def mac(iface="wlan0"):
 
 
 def board_id():
-    """'RP-' and the last 6 characters of the Pi's serial number (or MAC address)."""
+    """'TD-' and the last 6 characters of the Pi's serial number (or MAC address)."""
     s = re.sub(r"[^0-9A-Fa-f]", "", serial() or mac())
-    return "RP-" + (s[-6:].upper() if s else "000000")
+    return "TD-" + (s[-6:].upper() if s else "000000")
 
 
 def model():
@@ -132,7 +132,7 @@ def hostname():
 
 
 def set_hostname(name):
-    name = re.sub(r"[^a-z0-9-]", "", name.lower())[:30] or "rpi2dmd"
+    name = re.sub(r"[^a-z0-9-]", "", name.lower())[:30] or "turbodmd"
     run(["hostnamectl", "set-hostname", name])
     try:
         hosts = read("/etc/hosts")
@@ -170,12 +170,12 @@ SWITCH = "/usr/local/sbin/rpi2dmd-switch"
 
 
 def can_switch_old():
-    """True when the old RPI2DMD system is still on the card next to this one."""
+    """True when the old system is still on the card next to this one."""
     return os.path.exists(SWITCH) and os.path.exists("/boot/firmware/config-rpi2dmd.txt")
 
 
 def switch_to_old():
-    """Make the old RPI2DMD start next time, then restart."""
+    """Make the old system start next time, then restart."""
     return run(["sudo", "-n", SWITCH, "old"] if os.geteuid() else [SWITCH, "old"], timeout=30)
 
 
