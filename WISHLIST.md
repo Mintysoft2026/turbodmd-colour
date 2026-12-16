@@ -5,8 +5,9 @@ Features Paul has asked for, to go into a future version. Each new version goes 
 
 ## Next version (1.1.0)
 
-- **Show logo button**: a button (Home page, and in Home Assistant) that shows the TurboDMD Colour
-  logo on the panel for 30 seconds, then goes back to what it was showing. (Paul, 16 Dec 2026)
+- **Show logo button**: a "Show logo" button in the Tests section of the Home page (next to Colour
+  test, All red, etc.) that shows the TurboDMD Colour logo on the panel for 30 seconds, then goes back
+  to what it was showing. (Paul, 16 Dec 2026)
 - **Bigger web logo**: the TurboDMD Colour logo centred at the top of every web page, about 80% of
   the screen width (menu below it). (Paul, 16 Dec 2026)
 - **Remove the Scoreboard**: take the Scoreboard page and menu item out of the web pages (and its
