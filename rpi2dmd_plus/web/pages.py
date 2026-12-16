@@ -748,7 +748,7 @@ location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComp
     def info(req):
         body = """<div class=card><p><b>%s v%s</b> · board %s · %s</p>
 <p>Full-colour LED display app for the Raspberry Pi. Free software under the GNU General Public License v3 or later:
-<a href="https://github.com/Mintysoft2026/rpi2dmd-plus">source code on GitHub</a>.</p>
+<a href="https://github.com/Mintysoft2026/turbodmd-colour">source code on GitHub</a>.</p>
 <p>Thanks to:</p><ul>
 <li>Henner Zeller's <b>rpi-rgb-led-matrix</b> library (GPL-2.0-or-later), which drives the panels.</li>
 <li>The original DMD clock by aje_fr and the RpiTe@m (neo-arcadia.com), whose features and look this app follows with its own code.

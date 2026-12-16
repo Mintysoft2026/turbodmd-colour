@@ -1,7 +1,7 @@
 #!/bin/bash
 # TurboDMD Colour installer for Raspberry Pi OS (Bookworm or newer, Lite is fine).
 #
-#   curl -sSL https://mintysoft2026.github.io/rpi2dmd-plus/install.sh | sudo bash
+#   curl -sSL https://mintysoft2026.github.io/turbodmd-colour/install.sh | sudo bash
 #
 # Options (after "sudo bash -s --" when piped, or directly when run from a file):
 #   --local DIR        install from a copy of the source (no download)
@@ -13,7 +13,7 @@
 # (/var/lib/rpi2dmd-plus) and pictures (/media/rpi2dmd).
 set -euo pipefail
 
-SITE="https://mintysoft2026.github.io/rpi2dmd-plus"
+SITE="https://mintysoft2026.github.io/turbodmd-colour"
 ROOT=/opt/rpi2dmd-plus
 STATE=/var/lib/rpi2dmd-plus
 MEDIA=/media/rpi2dmd

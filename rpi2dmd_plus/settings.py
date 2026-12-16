@@ -81,7 +81,7 @@ DEFAULTS = {
     # --- web / system ---
     "admin_user": "admin", "admin_password": "rpi2dmd", "hostname": "turbodmd",
     "timezone": "Europe/London",
-    "update_url": "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json",
+    "update_url": "https://mintysoft2026.github.io/turbodmd-colour/latest.json",
     "auto_update": True, "skip_version": "",
     "show_ip_on_change": True,
 }
@@ -127,6 +127,8 @@ class Settings:
             d["gif_categories"] = []
         if not isinstance(d.get("themes"), dict):
             d["themes"] = {}
+        if d.get("update_url") == "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json":
+            d["update_url"] = DEFAULTS["update_url"]          # the project was renamed TurboDMD Colour
 
     def save(self):
         with self._lock:

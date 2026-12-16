@@ -18,7 +18,7 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 On Raspberry Pi OS Lite (64-bit):
 
 ```
-curl -sSL https://mintysoft2026.github.io/rpi2dmd-plus/install.sh | sudo bash
+curl -sSL https://mintysoft2026.github.io/turbodmd-colour/install.sh | sudo bash
 ```
 
 Then open `http://turbodmd.local` (user `admin`, password `rpi2dmd`: change it on the Wi-Fi page).
