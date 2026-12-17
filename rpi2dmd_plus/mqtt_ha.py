@@ -190,7 +190,7 @@ class HomeAssistant:
                                                      val_tpl="{{ value_json.f_%s }}" % f, ent_cat="config"))
 
     def _anim_options(self):
-        return ["Random animation"] + sorted(set(self.app.library.names()), key=str.lower)
+        return ["Random animation"] + sorted(set(self.app.library.names(self.app.settings["gif_off"])), key=str.lower)
 
     def _anim_select(self, c):
         """A drop-down of the GIFs on the card (sent again whenever the library changes)."""

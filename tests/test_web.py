@@ -58,6 +58,21 @@ def test_scoreboard_removed(web):
     assert not app.settings["feat_scoreboard"]
 
 
+def test_files_folder_switches(web):
+    import os
+    from PIL import Image
+    app, base = web
+    for f in ("Halloween", "Pinball"):
+        os.makedirs(os.path.join(app.media_dir, "gif", f), exist_ok=True)
+        Image.new("RGB", (8, 8)).save(os.path.join(app.media_dir, "gif", f, "A.gif"))
+    app.library.scan()
+    code, _ = get(base + "/files", data=b"a=folders&on=Pinball", method="POST")
+    assert code in (200, 302, 303)
+    assert app.settings["gif_off"] == ["Halloween"]
+    code, body = get(base + "/files")
+    assert b'value="Pinball" checked' in body and b'value="Halloween">' in body
+
+
 def test_send_message(web):
     app, base = web
     data = urllib.parse.urlencode({"a": "message", "text": "HELLO|THERE"}).encode()

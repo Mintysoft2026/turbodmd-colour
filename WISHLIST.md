@@ -11,4 +11,5 @@ Features Paul has asked for, to go into a future version. Each new version goes 
 
 Show logo button; bigger centred web logo; Scoreboard removed; Home Assistant `def_ent_id` fix;
 animation drop-down; "Clock colour" light replaced by a "Panel" light (an off switch can't be
-removed from a Home Assistant light, so off now darkens the panel); Screen text; Picture.
+removed from a Home Assistant light, so off now darkens the panel); Screen text; Picture;
+GIF folders on/off on the Files page (Paul, 17 Dec 2026).

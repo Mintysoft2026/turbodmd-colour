@@ -97,3 +97,37 @@ def test_discovery(app):
     assert "Scoreboard" not in names
     anim = next(p for p in cfgs.values() if p["name"] == "Play animation")
     assert anim["ops"][0] == "Random animation"
+
+
+def _gifs(app, folders):
+    from PIL import Image
+    import os
+    for folder, names in folders.items():
+        d = os.path.join(app.media_dir, "gif", folder)
+        os.makedirs(d, exist_ok=True)
+        for n in names:
+            Image.new("RGB", (8, 8)).save(os.path.join(d, n + ".gif"))
+    app.library.scan()
+
+
+def test_gif_folders_off(app):
+    _gifs(app, {"Halloween": ["PUMPKIN"], "Pinball": ["MM", "AFM"]})
+    app.settings.update({"gif_off": ["Halloween"]})
+    pool = app.library.pool(app.settings["gif_categories"], app.settings["gif_off"])
+    assert len(pool) == 2 and not any("Halloween" in p for p in pool)
+    assert "PUMPKIN" not in app.mqtt._anim_options()
+    app.settings.update({"gif_off": []})
+    assert "PUMPKIN" in app.mqtt._anim_options()
+
+
+def test_old_folder_choice_is_converted(tmp_path):
+    import json, os
+    st = tmp_path / "state"
+    os.makedirs(st)
+    for f in ("Halloween", "Pinball"):
+        os.makedirs(tmp_path / "media" / "gif" / f)
+        from PIL import Image
+        Image.new("RGB", (8, 8)).save(str(tmp_path / "media" / "gif" / f / "A.gif"))
+    (st / "settings.json").write_text(json.dumps({"gif_categories": ["Pinball"]}))
+    a = App(str(st), str(tmp_path / "media"), simulate=True)
+    assert a.settings["gif_categories"] == [] and a.settings["gif_off"] == ["Halloween"]

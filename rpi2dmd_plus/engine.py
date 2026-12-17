@@ -174,7 +174,7 @@ class Engine:
         return not isinstance(self.idle, screens.GifScreen) or self.idle.done((now - self.idle.t0) * 1000)
 
     def _gif(self):
-        pool = self.app.library.pool(self.s["gif_categories"])
+        pool = self.app.library.pool(self.s["gif_categories"], self.s["gif_off"])
         if not pool:
             return None
         if not self.gif_bag:                     # shuffled, every GIF once before repeats

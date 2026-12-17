@@ -32,7 +32,8 @@ DEFAULTS = {
 
     # --- what plays when nothing else is showing (old RPI2DMD loop) ---
     "gif_on": True, "clock_on": True, "date_on": False, "weather_screen_on": False,
-    "gif_categories": [],             # empty = every folder
+    "gif_categories": [],             # old rule (1.0): empty = every folder; replaced by gif_off
+    "gif_off": [],                    # GIF folders turned off on the Files page
     "anim_every_min": 0,              # 0 = a GIF between every clock (old RPI2DMD); N = one every N minutes
     "anim_speed_pct": 100,
     "transition": "cut",              # cut, wipe-left, wipe-right, slide-left, slide-up, fade, dissolve, random
@@ -125,6 +126,8 @@ class Settings:
         d["periods"] = d["periods"][:6]
         if not isinstance(d.get("gif_categories"), list):
             d["gif_categories"] = []
+        if not isinstance(d.get("gif_off"), list):
+            d["gif_off"] = []
         if not isinstance(d.get("themes"), dict):
             d["themes"] = {}
         if d.get("update_url") == "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json":

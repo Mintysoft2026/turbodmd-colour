@@ -51,6 +51,10 @@ class App:
         self.web_ok = False
         self.web_port, self.api_port = web_port, api_port
         self.simulate = simulate
+        if self.settings["gif_categories"]:     # 1.0's "folders to play" becomes "folders turned off"
+            chosen = set(self.settings["gif_categories"])
+            self.settings.update({"gif_categories": [],
+                                  "gif_off": sorted(c for c in self.library.categories if c not in chosen)})
         if self.settings["feat_scoreboard"] or self.settings["guest_scoreboard"]:
             self.settings.update({"feat_scoreboard": False, "guest_scoreboard": False})   # removed in 1.1.0
         self.settings.on_change(self._settings_changed)

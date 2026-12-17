@@ -233,8 +233,6 @@ def routes(app):
 
         quick = "".join('<button type=button class=alt style="background:%s;color:#000" onclick="document.getElementsByName(\'colour\')[0].value=\'%s\'">%s</button>' % (v, v, esc(n)) for n, v in gfx.QUICK_PICKS.items())
         themes = s["themes"]
-        cats = "".join('<label><input type=checkbox name=cat value="%s"%s> %s <small>(%d)</small></label>' % (
-            esc(c), " checked" if c in s["gif_categories"] else "", esc(c), len(f)) for c, f in lib.categories.items())
         body = preview_card() + """<form method=post action=/display>
 <fieldset><legend>Brightness</legend>%s %s %s<br>
 <label>Schedule %s</label>
@@ -251,7 +249,7 @@ def routes(app):
 <button type=submit name=a value=colourtest class=alt>Colour test (30 s)</button></fieldset>
 %s %s
 <fieldset><legend>What plays</legend>%s %s<br><label>Between screens %s</label><br>%s
-<p><small>GIF folders to play (none ticked = all):</small></p><div class=grid>%s</div></fieldset>
+<p><small>To choose which GIF folders play, use the tick boxes on the <a href=/files>Files</a> page.</small></p></fieldset>
 <fieldset><legend>Messages (Vestaboard Note, port 7000)</legend>
 %s %s <small>(0 = stays until the next one)</small><br>%s %s %s %s<br>%s <small>Put the same key in Mintyserver's board list. Blank = any key accepted.</small><br>
 <label>Text colour <input type=color name=note_text_colour value="%s"></label> %s</fieldset>
@@ -283,7 +281,6 @@ def routes(app):
             select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
             check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather on the Features page)") + " " +
             text("info_secs", s["info_secs"], "Live info seconds", 4, "number"),
-            cats or "<small>No GIF folders found in %s/gif.</small>" % esc(app.media_dir),
             text("hold_min", s["hold_min"], "Show a message for minutes", 4, "number", "min=0"), "",
             check("flip_effect", s["flip_effect"], "Flap flips"), text("flap_ms", s["flap_ms"], "ms per flap", 4, "number", "min=20 max=500"),
             text("tile_grey", s["tile_grey"], "Tile grey (0-255)", 4, "number", "min=0 max=255"), check("hinge", s["hinge"], "Hinge lines"),
@@ -350,7 +347,6 @@ def routes(app):
                 c[k] = max(1.0, min(3600.0, float(f.get(k, s[k]))))
             except ValueError:
                 pass
-        c["gif_categories"] = req.formlists.get("cat", [])
         save_secret(req, c, "api_key")
         panel = {}
         for k, lo, hi in (("panel_cols", 8, 256), ("panel_rows", 8, 64), ("panel_chain", 1, 12), ("panel_parallel", 1, 3),
@@ -463,6 +459,11 @@ def routes(app):
         if req.method == "POST":
             if req.arg("a") == "rescan":
                 app.library.scan()
+            elif req.arg("a") == "folders":
+                on = set(req.formlists.get("on", []))
+                s.update({"gif_off": sorted(c for c in app.library.categories if c not in on)})
+                app.engine.refresh()
+                app.changed()
             elif req.arg("a") == "delete":
                 p = os.path.realpath(os.path.join(app.media_dir, req.arg("f")))
                 root = os.path.realpath(app.media_dir)
@@ -474,7 +475,9 @@ def routes(app):
         cats = sorted(app.library.categories)
         folder_opts = "".join(opt("gif/" + c, "GIFs: " + c, "") for c in cats) + opt("fonts", "Fonts and patterns", "") + \
             opt("fonts/Polices", "Fonts (Polices)", "") + opt("fonts/Background", "Backgrounds", "")
-        rows = "".join("<tr><td>%s</td><td>%d</td></tr>" % (esc(c), len(app.library.categories[c])) for c in cats)
+        off = set(s["gif_off"])
+        rows = "".join("<tr><td><label><input type=checkbox name=on value=\"%s\"%s> %s</label></td><td>%d</td></tr>" % (
+            esc(c), "" if c in off else " checked", esc(c), len(app.library.categories[c])) for c in cats)
         fl = fonts.list_fonts(app.media_dir)
         body = """
 <fieldset><legend>Upload</legend>
@@ -483,7 +486,10 @@ def routes(app):
 <input type=file id=pick multiple accept=".gif,.png,.jpg,.jpeg,.ttf,.otf,.zip,.webp,.bmp">
 <div id=drop class=card style="text-align:center;border-style:dashed">Drop files here</div>
 <progress id=prog value=0 max=1 style=width:100%%></progress><div id=msg class=dim></div></fieldset>
-<fieldset><legend>Your GIF folders (%d animations)</legend><table>%s</table>
+<fieldset><legend>Your GIF folders (%d animations)</legend>
+<form method=post action=/files><input type=hidden name=a value=folders>
+<p><small>Ticked folders play. Untick a folder (for example Halloween) and its GIFs never show until you tick it again. New folders start ticked.</small></p>
+<table>%s</table><button>Save</button></form>
 <form method=post action=/files><input type=hidden name=a value=rescan><button class=alt>Look again</button></form>
 <small>Media folder on the Pi: %s</small></fieldset>
 <fieldset><legend>Fonts</legend><small>%s</small><br>

@@ -111,11 +111,13 @@ class Library:
     def total(self):
         return sum(len(v) for v in self.categories.values())
 
-    def pool(self, chosen):
-        """GIFs to play: the chosen categories, or every GIF when none are chosen (old RPI2DMD rule)."""
+    def pool(self, chosen, off=()):
+        """GIFs to play: the chosen categories, or every GIF when none are chosen (old RPI2DMD rule),
+        leaving out the folders turned off on the Files page."""
         chosen = [c for c in (chosen or []) if self.categories.get(c)]
         if not chosen:
             chosen = list(self.categories)
+        chosen = [c for c in chosen if c not in set(off or ())]
         files = []
         for c in chosen:
             files += self.categories.get(c, [])
@@ -139,8 +141,9 @@ class Library:
                 return f
         return None
 
-    def names(self):
-        return [os.path.basename(f)[:-4] for c in sorted(self.categories) for f in self.categories[c]]
+    def names(self, off=()):
+        off = set(off or ())
+        return [os.path.basename(f)[:-4] for c in sorted(self.categories) if c not in off for f in self.categories[c]]
 
     # ---- patterns and backgrounds (in fonts/) ----
     def _fonts_files(self, pattern):
