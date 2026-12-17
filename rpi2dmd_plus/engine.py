@@ -116,7 +116,7 @@ class Engine:
                 return self.anim, False
             self.anim = None
             self.last_anim = now
-        score_on = self.s["feat_scoreboard"] and app.scores.on_screen()
+        score_on = False          # the Scoreboard was removed in 1.1.0
         timer_on = self.s["feat_timers"] and app.timers.running()
         overlay = score_on or timer_on
         if overlay and now < self.popup_until and self.note_screen:
@@ -308,8 +308,11 @@ class Engine:
 
     def show_scroll(self, text):
         """Text too long for the grid: scroll it, held like a message."""
+        self.show_held(screens.ScrollScreen(self.app, text))
+
+    def show_held(self, sc):
+        """Any screen shown like a message: at once, held for the hold time."""
         with self.lock:
-            sc = screens.ScrollScreen(self.app, text)
             sc.t0 = time.time()
             self.note_screen = sc
             self.note_mode = True
@@ -402,7 +405,7 @@ class Engine:
         self.app.changed()
 
     def run_test(self, key):
-        cls = screens.ColourTestScreen if key == "colour" else None
+        cls = {"colour": screens.ColourTestScreen, "logo": screens.LogoScreen}.get(key)
         sc = cls(self.app) if cls else screens.TestScreen(self.app, key)
         with self.lock:
             sc.t0 = time.time()
@@ -482,5 +485,4 @@ class Engine:
         app = self.app
         with self.lock:
             return bool(self.test or self.anim or app.timers.running() or app.timers.alarm_on() or
-                        (app.scores.game and app.scores.game.active) or
                         (self.note_mode and self.hold_until))

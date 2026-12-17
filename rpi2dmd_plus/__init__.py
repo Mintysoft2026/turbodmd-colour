@@ -6,5 +6,5 @@ Copyright (C) 2026 Mintysoft. Released under the GNU General Public License v3
 
 # Every release gets a new, higher version (major.minor.patch) and a
 # release-notes/vX.Y.Z.md file. Shown on the start-up screen and every web page.
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 APP_NAME = "TurboDMD Colour"

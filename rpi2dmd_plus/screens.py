@@ -269,6 +269,94 @@ class ScrollScreen(Screen):
         return img
 
 
+class FreeTextScreen(Screen):
+    """Home Assistant "Screen text": ordinary text on the whole panel, any case, the biggest
+    size that fits (1 big line down to 3 small ones). Scrolls only if it still won't fit.
+    A | or a new line forces a line break."""
+    name = "text"
+    FONT = "builtin:VT323-Regular.ttf"
+    SIZES = (32, 24, 20, 16, 12)
+
+    def __init__(self, app, text):
+        super().__init__(app)
+        self.text = " ".join(fonts.plain(str(text), upper=False).replace("|", "\n").split(" "))
+        self.scroll = None
+        for size in self.SIZES:
+            font = fonts.truetype(self.FONT, size, app.media_dir)
+            lines = _wrap(self.text, font, self.W)
+            if not lines:
+                continue
+            pitch = _line_height(font) + (1 if size <= 16 else 2)
+            if pitch * len(lines) - (pitch - _line_height(font)) <= self.H:
+                self.lines, self.font, self.pitch = lines, font, pitch
+                break
+        else:
+            font = fonts.truetype(self.FONT, 20 if self.H >= 20 else 12, app.media_dir)
+            line = " ".join(self.text.split())
+            self.scroll = fonts.text_mask(line, font)
+            self.pass_ms = int((self.W + self.scroll.width) / 60.0 * 1000)    # 60 pixels a second
+        if self.scroll is None:
+            self.mask = Image.new("L", self.size, 0)
+            top = (self.H - (self.pitch * len(self.lines) - (self.pitch - _line_height(self.font)))) // 2
+            for i, ln in enumerate(self.lines):
+                if not ln:
+                    continue
+                m = fonts.text_mask(ln, self.font)
+                y = top + i * self.pitch + self.font.getbbox(ln)[1] - self.font.getbbox("Ag")[1]
+                self.mask.paste(m, ((self.W - m.width) // 2, max(0, y)))
+
+    def frame(self, ms):
+        fill = gfx.colour_fill(self.app.settings, self.size, ms)
+        img = self.blank()
+        if self.scroll is None:
+            img.paste(fill, (0, 0), self.mask)
+            return img
+        x = self.W - int((ms % self.pass_ms) * 60 / 1000)
+        m = Image.new("L", self.size, 0)
+        m.paste(self.scroll, (x, (self.H - self.scroll.height) // 2))
+        img.paste(fill, (0, 0), m)
+        return img
+
+
+def _line_height(font):
+    b = font.getbbox("Ag")
+    return b[3] - b[1]
+
+
+def _wrap(text, font, width):
+    """Word-wrap to the width, or None if one word alone is too wide."""
+    lines = []
+    for para in text.split("\n"):
+        cur = ""
+        for word in para.split():
+            t = (cur + " " + word).strip()
+            if font.getlength(t) <= width:
+                cur = t
+                continue
+            if font.getlength(word) > width:
+                return None
+            if cur:
+                lines.append(cur)
+            cur = word
+        lines.append(cur)
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines or None
+
+
+class PictureScreen(Screen):
+    """Home Assistant "Picture": a still or animated picture scaled to the panel."""
+    name = "picture"
+
+    def __init__(self, app, frames, title=""):
+        super().__init__(app)
+        self.frames = frames
+        self.title = title
+
+    def frame(self, ms):
+        return self.frames.at(ms) if self.frames else self.blank()
+
+
 # ---------------- live info ----------------
 def weather_icon(kind, size=14, ms=0):
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -581,6 +669,19 @@ PANEL_TESTS = [
     ("sides", "Panel order", "Each panel shows its number, 1 on the left.",
      "Numbers in the wrong order or upside down: chain order or panel settings on the Display page."),
 ]
+
+
+class LogoScreen(Screen):
+    """Tests > Show logo: the TurboDMD Colour logo for 30 seconds."""
+    name = "logo"
+    length_ms = 30000
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.logo = splash_image(self.size, getattr(app, "media_dir", None))
+
+    def frame(self, ms):
+        return self.logo.copy() if self.logo is not None else self.blank()
 
 
 class TestScreen(Screen):

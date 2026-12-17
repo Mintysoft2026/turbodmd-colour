@@ -11,10 +11,9 @@ from .. import APP_NAME, VERSION, diagnostics, fonts, gfx, note, system
 from ..brightness import DAYS, fmt_hhmm, parse_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
-from ..scoreboard import parse_score
 from ..timers import parse_duration
 
-NAV = [("/", "Home"), ("/score", "Scoreboard"), ("/display", "Display"), ("/features", "Features"),
+NAV = [("/", "Home"), ("/display", "Display"), ("/features", "Features"),
        ("/files", "Files"), ("/wifi", "Wi-Fi"), ("/updates", "Updates"), ("/diag", "Diagnostics"), ("/info", "Info")]
 
 
@@ -130,7 +129,7 @@ def routes(app):
 <small>%d animations in %d folders.</small></fieldset>
 <fieldset><legend>Display</legend>%s</fieldset>
 <fieldset><legend>Tests</legend><form method=post action=/action><input type=hidden name=a value=test>
-<button class=alt name=t value=colour>Colour test</button>%s <a class="btn alt" href=/diag>More panel tests</a></form></fieldset>
+<button class=alt name=t value=colour>Colour test</button>%s <button class=alt name=t value=logo>Show logo</button> <a class="btn alt" href=/diag>More panel tests</a></form></fieldset>
 <fieldset><legend>System</legend><form method=post action=/action class=row><input type=hidden name=a value=system>
 <button class=alt name=do value=%s>%s</button>
 <button class=alt name=do value=reboot onclick="return confirm('Restart the Raspberry Pi?')">Reboot</button>
@@ -195,76 +194,6 @@ def routes(app):
                     "Restarting: back in about a minute" if do == "reboot" else "Shutting down: wait 20 seconds before switching off"))
         return ("redirect", back)
 
-    # ---------------- Scoreboard ----------------
-    def score_page(req):
-        machines = "".join("<option value='%s'>" % esc(m) for m in app.scores.machines())
-        body = """
-<div class=card id=setup><h2>New game</h2>
-<label>Machine <input id=mach list=machs size=22 placeholder="e.g. Medieval Madness"></label><datalist id=machs>%s</datalist><br>
-<label>Players <select id=np>%s</select></label> <label>Balls <select id=nb>%s</select></label><br>
-<div id=inis></div><button class=big onclick=start()>Start game</button></div>
-<div class=card id=game style=display:none><h2 id=head></h2><div id=players></div>
-<button class=big onclick="act('next')">Next player</button>
-<button class="big alt" onclick="if(confirm('Game over? Scores are saved.'))act('over')">Game over</button>
-<button class="alt" onclick="if(confirm('Cancel this game without saving?'))act('cancel')">Cancel game</button></div>
-<div class=card><h2>High scores</h2><select id=hsm onchange=loadHs()></select> <button class=alt onclick=showHs()>Show on the panel</button>
-<label><input type=checkbox id=monthly onchange=loadHs()> This month only</label><table id=hs></table></div>
-<script>
-function q(s){return document.querySelector(s)}
-q('#np').onchange=function(){var h='';for(var i=0;i<+this.value;i++)h+='<label>Player '+(i+1)+' <input class=ini size=3 maxlength=3 placeholder=P'+(i+1)+'></label>';q('#inis').innerHTML=h};q('#np').onchange();
-function post(o){return fetch('/score/do',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).then(r=>r.json()).then(draw)}
-function start(){var inis=[].map.call(document.querySelectorAll('.ini'),e=>e.value);post({a:'new',machine:q('#mach').value,players:+q('#np').value,balls:+q('#nb').value,ini:inis})}
-function act(a){post({a:a})}
-function setScore(p){post({a:'score',p:p,score:q('#s'+p).value})}
-function draw(d){if(!d.active&&!d.over){q('#setup').style.display='';q('#game').style.display='none';loadHs();return}
-q('#setup').style.display=d.active?'none':'';q('#game').style.display='';
-q('#head').textContent=(d.over?'Game over':'Ball '+d.ball+' of '+d.balls)+(d.machine?' · '+d.machine:'');
-var h='';for(var p=0;p<d.players;p++){h+='<div class="score-p'+(d.up==p&&d.active?' up':'')+'"><b>'+(d.up==p&&d.active?'&gt; ':'')+d.ini[p]+'</b>'+
-(d.active?'<input id=s'+p+' inputmode=numeric value="'+(d.score[p]||'')+'" onfocus=this.select()><button onclick=setScore('+p+')>Set</button>':' '+d.score[p].toLocaleString()+(d.made[p]?' ★ high score':''))+'</div>'}
-q('#players').innerHTML=h;if(d.over)loadHs()}
-function loadHs(){fetch('/score/state?hs=1&m='+encodeURIComponent(q('#hsm').value||'')+(q('#monthly').checked?'&month=1':'')).then(r=>r.json()).then(d=>{
-var sel=q('#hsm'),cur=sel.value;sel.innerHTML=d.machines.map(m=>'<option'+(m==cur?' selected':'')+'>'+m+'</option>').join('');
-q('#hs').innerHTML=(d.table||[]).map((e,i)=>'<tr><td>'+(i+1)+'</td><td>'+e.ini+'</td><td>'+e.score.toLocaleString()+'</td><td><small>'+new Date(e.when*1000).toLocaleDateString()+'</small></td></tr>').join('')||'<tr><td><small>No scores yet</small></td></tr>'})}
-function showHs(){post({a:'showhs',machine:q('#hsm').value})}
-fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document.activeElement||document.activeElement.tagName!='INPUT')fetch('/score/state').then(r=>r.json()).then(draw)},5000);
-</script>""" % (machines, "".join(opt(i, i, 1) for i in range(1, 5)), "".join(opt(i, i, 3) for i in range(1, 10)))
-        if not s["feat_scoreboard"]:
-            body = "<p>The scoreboard is switched off on the Features page.</p>"
-        return page("Scoreboard", body, "/score")
-
-    def score_state(req):
-        d = app.scores.state()
-        if req.query.get("hs"):
-            ms = app.scores.machines()
-            m = req.query.get("m") or (app.scores.game.machine if app.scores.game else "") or (ms[0] if ms else "")
-            month = time.strftime("%Y-%m") if req.query.get("month") else None
-            d = {"machines": ([m] if m and m not in ms else []) + ms, "table": app.scores.top(m, 10, month)}
-        return d
-
-    def score_do(req):
-        j = req.json or {}
-        a = j.get("a")
-        sc = app.scores
-        if not s["feat_scoreboard"]:
-            return {"active": False}
-        if a == "new":
-            sc.new_game(j.get("players", 1), j.get("balls", 3), j.get("machine", ""), j.get("ini") or [])
-        elif a == "score":
-            sc.set_score(int(j.get("p", 0)), parse_score(j.get("score", "0")))
-        elif a == "next":
-            sc.next_player()
-        elif a == "over":
-            sc.end_game(True)
-        elif a == "cancel":
-            sc.end_game(False)
-        elif a == "showhs":
-            from ..screens import HighScoreScreen
-            h = HighScoreScreen(app, j.get("machine", ""))
-            h.t0 = time.time()
-            app.engine.anim = h
-        app.changed()
-        return sc.state()
-
     # ---------------- Display settings ----------------
     def display(req):
         if req.method == "POST":
@@ -315,7 +244,7 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
 <p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; timers, games and tests stay visible)</small></p></fieldset>
 <fieldset><legend>Colours</legend><label>Mode %s</label>
 <label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
-<p><label>Live info, scoreboard and timers %s</label> <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
+<p><label>Live info and timers %s</label> <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
 <small>Warnings (late trains, the last 10 seconds of a timer) always stay red.</small></p>
 <p><label>Save these colours as a theme %s</label> <label>Use theme %s</label></p>
 <p>%s <label>Night theme %s</label> %s %s</p>
@@ -462,20 +391,20 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
         sw = "".join('<div class=switch><span>%s%s</span>%s</div>' % (
             n, status_tag(L.err.get(k, "")) if k in L.err and s["feat_" + k] else "", check("feat_" + k, s["feat_" + k], ""))
             for k, n in (("weather", "Weather"), ("news", "News"), ("football", "Football"), ("trains", "Trains"),
-                         ("countdown", "Countdown"), ("scoreboard", "Scoreboard"), ("timers", "Timers"), ("mqtt", "Home Assistant")))
+                         ("countdown", "Countdown"), ("timers", "Timers")))
         body = """<form method=post action=/features>
 <fieldset><legend>Feature switches</legend>%s
-<p>%s <br>%s %s</p></fieldset>
+<p>%s %s</p></fieldset>
 <fieldset><legend>Weather</legend>%s %s %s<br>%s <button class=alt name=a value=postcode>Look up</button> <small>UK postcode or district such as RG9: fills in the place for you</small><br>
 %s <small>Optional. Leave blank to use Open-Meteo (free, no key).</small><br>%s</fieldset>
 <fieldset><legend>News</legend>%s <small>Any RSS feed. Default: BBC News.</small></fieldset>
 <fieldset><legend>Football</legend>%s %s <small>Free key from football-data.org. Team number: e.g. 57 Arsenal, 64 Liverpool, 65 Man City, 66 Man Utd, 61 Chelsea, 73 Spurs.</small></fieldset>
 <fieldset><legend>Trains</legend>%s<br>%s %s %s <small>Free key from the Rail Data Marketplace (raildata.org.uk), Live Departure Board. Station codes like PAD or RDG.</small></fieldset>
 <fieldset><legend>Countdown</legend>%s %s</fieldset>
-<fieldset><legend>Home Assistant (MQTT)</legend>%s %s<br>%s %s<br>
-<small>Status: %s. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices as <b>RPI2DMD</b>.</small></fieldset>
+<fieldset><legend>Home Assistant (MQTT)</legend>%s<br>%s %s<br>%s %s<br>
+<small>Status: %s. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small></fieldset>
 <button class=big>Save</button></form>""" % (
-            sw, check("guest_scoreboard", s["guest_scoreboard"], "Scoreboard page works without the password (for guests)"),
+            sw,
             text("info_every_min", s["info_every_min"], "Show a live info screen every", 3, "number", "min=0") + " minutes <small>(0 = only when asked)</small>",
             text("info_secs", s["info_secs"], "for seconds", 3, "number"),
             text("weather_place", s["weather_place"], "Place name", 12), text("weather_lat", s["weather_lat"], "Latitude", 8),
@@ -487,6 +416,7 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
             secret("trains_key", bool(s["trains_key"]), "API key"), text("trains_from", s["trains_from"], "From", 4),
             text("trains_to", s["trains_to"], "To (optional)", 4), text("trains_rows", s["trains_rows"], "Rows", 2, "number", "min=1 max=8"),
             text("countdown_name", s["countdown_name"], "Name", 16), text("countdown_date", s["countdown_date"], "Date", 10, "date"),
+            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to Home Assistant</b>"),
             text("mqtt_host", s["mqtt_host"], "Broker", 22), text("mqtt_port", s["mqtt_port"], "Port", 5, "number"),
             text("mqtt_user", s["mqtt_user"], "Username", 14), secret("mqtt_password", bool(s["mqtt_password"]), "Password", 14),
             esc(app.mqtt.status()))
@@ -495,9 +425,8 @@ fetch('/score/state').then(r=>r.json()).then(draw);setInterval(()=>{if(!document
     def save_features(req):
         f = req.form
         c = {}
-        for k in ("weather", "news", "football", "trains", "countdown", "scoreboard", "timers", "mqtt"):
+        for k in ("weather", "news", "football", "trains", "countdown", "timers", "mqtt"):
             c["feat_" + k] = form_bool(req, "feat_" + k)
-        c["guest_scoreboard"] = form_bool(req, "guest_scoreboard")
         c["info_every_min"] = form_int(req, "info_every_min", 0, 1440, 2)
         try:
             c["info_secs"] = max(3.0, min(600.0, float(f.get("info_secs", 10))))
@@ -770,7 +699,6 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 
     return {
         "/": (home, False), "/action": (do_action, False),
-        "/score": (score_page, "guest"), "/score/state": (score_state, "guest"), "/score/do": (score_do, "guest"),
         "/display": (display, False), "/features": (features, False), "/files": (files, False),
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),

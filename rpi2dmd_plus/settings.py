@@ -64,7 +64,7 @@ DEFAULTS = {
 
     # --- features (each also a Home Assistant switch) ---
     "feat_weather": False, "feat_news": False, "feat_football": False, "feat_trains": False,
-    "feat_countdown": False, "feat_scoreboard": True, "feat_timers": True, "feat_mqtt": False,
+    "feat_countdown": False, "feat_scoreboard": False, "feat_timers": True, "feat_mqtt": False,
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
     # live info settings

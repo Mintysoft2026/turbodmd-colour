@@ -10,7 +10,7 @@ import pytest
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
-PAGES = ["/", "/score", "/display", "/features", "/files", "/wifi", "/updates", "/diag", "/info",
+PAGES = ["/", "/display", "/features", "/files", "/wifi", "/updates", "/diag", "/info",
          "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
 
 
@@ -50,11 +50,12 @@ def test_pages_load_without_secrets(web):
         assert b"SECRET-API-KEY-1" not in body and b"SECRET-TRAINS" not in body, p
 
 
-def test_guest_scoreboard(web):
+def test_scoreboard_removed(web):
     app, base = web
-    app.settings.update({"guest_scoreboard": True})
-    assert get(base + "/score", auth=False)[0] == 200
-    assert get(base + "/display", auth=False)[0] == 401
+    assert get(base + "/score")[0] == 404
+    code, body = get(base + "/")
+    assert b"Scoreboard" not in body and b"Show logo" in body
+    assert not app.settings["feat_scoreboard"]
 
 
 def test_send_message(web):
