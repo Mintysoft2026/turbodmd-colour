@@ -1,4 +1,4 @@
-"""The web pages. Every page shows the version; all but the guest scoreboard and the
+"""The web pages. Every page shows the version; all but the sign-in page and the
 Wi-Fi setup page (only while the setup hotspot is open) need the admin password."""
 import html
 import json
@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from .. import APP_NAME, VERSION, diagnostics, fonts, gfx, note, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, diagnostics, fonts, gfx, note, system
 from ..brightness import DAYS, fmt_hhmm, parse_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
@@ -21,16 +21,45 @@ def esc(s):
     return html.escape(str(s), quote=True)
 
 
-def page(title, body, active="", refresh=None):
-    nav = "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
+SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button></form>"
+
+
+def page(title, body, active="", refresh=None, bare=False):
+    """bare: no menu and no Sign out button (the sign-in and Wi-Fi setup pages, and error pages)."""
+    nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#0b0c10'>"
-            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a><nav>%s</nav></header>"
-            "<main><h1>%s</h1>%s<footer>%s v%s · %s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()))
+            "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
+            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
+            "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
+            "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
+        meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+
+
+SHOW_JS = ("var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
+           "this.textContent=i.type=='password'?'Show':'Hide'")
+
+
+def pw_field(name, label, autocomplete, size=16, placeholder=""):
+    """A password box with a Show button beside it (the "eye")."""
+    return ('<label class=pw>%s <span><input type=password name="%s" size=%d autocomplete=%s placeholder="%s">'
+            '<button type=button class=alt onclick="%s">Show</button></span></label>') % (
+        label, esc(name), size, autocomplete, esc(placeholder), SHOW_JS)
+
+
+def login_page(user, msg="", warn=True):
+    body = ""
+    if msg:
+        body += '<div class="banner%s"><b>%s</b></div>' % (" warn" if warn else "", esc(msg))
+    body += ("<form method=post action=/login class=card>"
+             '<label>User name <input name=username value="%s" autocomplete=username readonly size=12></label><br>'
+             "%s<br>%s<br><button class=big>Sign in</button></form>"
+             "<p><small>Forgotten the password? Put the card in a computer and add an empty file called <b>wifi-setup</b> to its "
+             "boot partition. The board then opens the <b>TurboDMD-Colour-Setup</b> hotspot, where you set the Wi-Fi and a new "
+             "password. Nothing else is lost.</small></p>") % (
+        esc(user), pw_field("password", "Password", "current-password"), check("keep", True, "Keep me signed in on this device"))
+    return page("Sign in", body, bare=True)
 
 
 def opt(value, label, cur):
@@ -57,8 +86,7 @@ def text(name, value, label="", size=20, typ="text", extra=""):
 
 def secret(name, is_set, label, size=24):
     ph = "set: leave blank to keep" if is_set else "not set"
-    return ('<label>%s <input type=password name="%s" value="" size=%d placeholder="%s" autocomplete=new-password></label>'
-            '%s') % (label, esc(name), size, ph, check(name + "__clear", False, "<small>clear</small>") if is_set else "")
+    return pw_field(name, label, "new-password", size, ph) + (check(name + "__clear", False, "<small>clear</small>") if is_set else "")
 
 
 def status_tag(e):
@@ -97,6 +125,21 @@ def routes(app):
                 'document.getElementById("showing").textContent="Showing: "+d.showing+" · brightness "+d.brightness+"%%"})},3000)</script>'
                 ) % esc("Showing: " + app.engine.showing())
 
+    def banners():
+        """Things worth knowing before anything else, shown at the top of Home."""
+        out = ""
+        if s["admin_password"] == DEFAULT_PASSWORD:
+            out += ('<div class="banner warn"><b>Change the password.</b> These pages still use the starting password, '
+                    'which anyone can look up. <a href=/wifi>Change it on the Wi-Fi page</a>.</div>')
+        u = app.updater
+        if u.trial:
+            out += ('<div class=banner><b>Version %s is on trial.</b> If it restarts in its first minute, the board '
+                    'goes back to the previous version by itself.</div>') % VERSION
+        elif u.available():
+            out += ('<div class=banner><b>Version %s is available.</b> <a href=/updates>See what is new and install it '
+                    'on the Updates page</a>.</div>') % esc(u.latest["version"])
+        return out
+
     # ---------------- Home ----------------
     def home(req):
         if req.method == "POST":
@@ -110,7 +153,7 @@ def routes(app):
         dl = "".join("<option value='%s'>" % esc(n) for n in anims[:6000])
         tests = "".join('<button class=alt name=t value="%s">%s</button>' % (k, esc(n)) for k, n, _e, _f in PANEL_TESTS[:5])
         paused = app.engine.paused
-        body = preview_card() + """
+        body = banners() + preview_card() + """
 <fieldset><legend>Send a message</legend><form method=post action=/action>
 <input type=hidden name=a value=message>
 <textarea name=text rows=3 style="width:100%%" maxlength=255 placeholder="Up to 3 lines of 15 letters (use | for a new line). Longer messages scroll."></textarea>
@@ -132,7 +175,7 @@ def routes(app):
 <button class=alt name=t value=colour>Colour test</button>%s <button class=alt name=t value=logo>Show logo</button> <a class="btn alt" href=/diag>More panel tests</a></form></fieldset>
 <fieldset><legend>System</legend><form method=post action=/action class=row><input type=hidden name=a value=system>
 <button class=alt name=do value=%s>%s</button>
-<button class=alt name=do value=reboot onclick="return confirm('Restart the Raspberry Pi?')">Reboot</button>
+<button class=alt name=do value=reboot onclick="return confirm('Restart the Raspberry Pi?')">Restart</button>
 <button class=bad name=do value=shutdown onclick="return confirm('Shut down? You will need to switch the power off and on to start it again.')">Shut down</button>%s</form></fieldset>
 """ % ("%d minutes" % s["hold_min"] if s["hold_min"] else "until you send another or go back to the clock",
        esc("Running: " + app.timers.text()) if app.timers.running() else "Big countdown digits; the last 10 seconds turn red; TIME'S UP flashes at the end.",
@@ -236,9 +279,9 @@ def routes(app):
         body = preview_card() + """<form method=post action=/display>
 <fieldset><legend>Brightness</legend>%s %s %s<br>
 <label>Schedule %s</label>
-<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p>%s
+<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p><div class=scroll>%s</div>
 <p><small>Or time periods (up to 6, may cross midnight). The first matching period wins; outside them the brightness above is used.</small></p>
-<table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table>
+<div class=scroll><table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table></div>
 <p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; timers, games and tests stay visible)</small></p></fieldset>
 <fieldset><legend>Colours</legend><label>Mode %s</label>
 <label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
@@ -518,18 +561,21 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
             a = req.arg("a")
             if a == "hotspot":
                 threading.Thread(target=app.wifi.open_hotspot, args=(True,), daemon=True).start()
-                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Setup</b> is opening. This page will stop working: join "
+                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Colour-Setup</b> is opening. This page will stop working: join "
                                            "that network on your phone and the setup page opens.</p>")
             if a == "password":
                 p1, p2 = req.arg("p1"), req.arg("p2")
-                if len(p1) < 6:
-                    msg = "The password needs at least 6 characters."
+                if p1 != p1.strip():
+                    msg = "NOT changed: the password has a space at the start or the end. Type it again without the space."
+                elif len(p1) < 6:
+                    msg = "NOT changed: the password needs at least 6 characters."
                 elif p1 != p2:
-                    msg = "The two passwords don't match."
+                    msg = "NOT changed: the two passwords don't match."
                 else:
                     s.update({"admin_password": p1})
+                    app.sessions.forget_all()          # every device signs in again
                     app.log.add("Admin password changed")
-                    msg = "Password changed. Your browser will ask for the new one."
+                    return ("redirect", "/login?changed=1")
             if a == "hostname":
                 name = system.set_hostname(req.arg("hostname")) if not app.simulate else req.arg("hostname")
                 s.update({"hostname": name})
@@ -542,14 +588,15 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <button class=alt onclick="return confirm('Open the setup hotspot? This page will stop working until the Wi-Fi is set again.')">Open the Wi-Fi setup hotspot</button></form>
 <small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>rpi2dmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
 <fieldset><legend>Admin password</legend><form method=post action=/wifi><input type=hidden name=a value=password>
-<p>User name: <b>%s</b></p>%s %s <button>Change</button></form></fieldset>
+<p>User name: <b>%s</b></p>%s %s <button>Change</button></form>
+<small>At least 6 characters. Changing it signs out every device.</small></fieldset>
 <fieldset><legend>Name on the network</legend><form method=post action=/wifi><input type=hidden name=a value=hostname>%s <button class=alt>Save</button></form></fieldset>
 <fieldset><legend>Time zone</legend><form method=post action=/wifi><input type=hidden name=a value=timezone>%s <button class=alt>Save</button>
 <p><small>Time comes from the internet and switches between GMT and BST by itself.</small></p></form></fieldset>""" % (
-            "<p class=ok>%s</p>" % esc(msg) if msg else "",
+            "<div class=\"banner%s\"><b>%s</b></div>" % (" warn" if msg.startswith("NOT") else "", esc(msg)) if msg else "",
             ("Wi-Fi <b>%s</b>, signal %s dBm" % (esc(ssid), dbm)) if ssid else ("Connected" if app.network_ok() else "<span class=bad-t>Not connected</span>"),
             esc(app.ip or "-"), esc(s["hostname"]), esc(s["admin_user"]),
-            text("p1", "", "New password", 14, "password"), text("p2", "", "Again", 14, "password"),
+            pw_field("p1", "New password", "new-password", 14), pw_field("p2", "Again", "new-password", 14),
             text("hostname", s["hostname"], "", 16) + ".local",
             select("timezone", system.timezones(), s["timezone"]))
         return page("Wi-Fi", body, "/wifi")
@@ -560,23 +607,29 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
         if req.method == "POST":
             ssid = req.arg("other").strip() or req.arg("ssid")
             pw = req.arg("password")
-            if req.arg("admin") and len(req.arg("admin")) >= 6:
-                s.update({"admin_password": req.arg("admin")})
-            if ssid:
+            admin = req.arg("admin")
+            if not ssid:
+                msg = "Pick a network first."
+            elif admin and (len(admin) < 6 or admin != admin.strip()):
+                msg = "NOT changed: the new admin password needs at least 6 characters and no space at the start or the end."
+            elif admin:
+                s.update({"admin_password": admin})
+                app.sessions.forget_all()
+                app.log.add("Admin password changed on the setup page")
+            if ssid and not msg:
                 threading.Thread(target=app.wifi.join, args=(ssid, pw, req.arg("country", "GB")), daemon=True).start()
                 return page("Joining", "<p>Joining <b>%s</b>. The panel shows its new address in a moment. "
-                                       "If it can't join, the hotspot opens again: try once more.</p>" % esc(ssid))
-            msg = "Pick a network first."
+                                       "If it can't join, the hotspot opens again: try once more.</p>" % esc(ssid), bare=True)
         nets = "".join(opt(n, "%s (%d%%%s)" % (n, sig, "" if sec else ", open"), "") for n, sig, sec in app.wifi.networks)
         body = """%s<form method=post action=/setup class=card>
 <label>Network %s</label><br><label>or type its name <input name=other size=20></label><br>
 %s<br>%s<br>%s <small>(at least 6 characters; user name %s)</small><br>
 <button class=big>Join</button></form>""" % (
-            "<p class=bad-t>%s</p>" % esc(msg) if msg else "",
+            "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
             "<select name=ssid>%s</select>" % (nets or "<option value=''>(no networks found)</option>"),
-            text("password", "", "Wi-Fi password", 20, "password"), text("country", "GB", "Country", 3),
-            text("admin", "", "New admin password", 16, "password"), esc(s["admin_user"]))
-        return page("Wi-Fi setup", body)
+            pw_field("password", "Wi-Fi password", "off", 20), text("country", "GB", "Country", 3),
+            pw_field("admin", "New admin password (leave empty to keep the one you have)", "new-password", 16), esc(s["admin_user"]))
+        return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Updates ----------------
     def updates(req):
@@ -643,7 +696,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <button class=alt name=a value=save>Save</button></form></fieldset>
 <p><small>Raspberry Pi OS security updates are installed separately by the system (unattended upgrades).</small></p>""" % (
             text("url", s["update_url"], "Update address", 50),
-            check("auto", s["auto_update"], "Install updates automatically once a release has been out for 30 days")))
+            check("auto", s["auto_update"], "Install updates automatically (30 days after a release comes out, or sooner once it has been confirmed as good)")))
         return page("Updates", "".join(parts), "/updates")
 
     # ---------------- Diagnostics ----------------
@@ -666,7 +719,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <form method=post action=/diag><button name=t value=stop>Stop the test</button></form></fieldset>
 <fieldset><legend>Status and recent events</legend><textarea id=rep class=mono rows=24 style="width:100%%" readonly>%s</textarea><br>
 <button type=button onclick=sendRep()>Send report by email</button>
-<a class="btn alt" href=/diag.txt download=rpi2dmd-plus-report.txt>Download report</a>
+<a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download report</a>
 <button class=alt type=button onclick="rep.select();document.execCommand('copy')">Copy report</button><br>
 <small>Send report opens your email app addressed to %s with the report filled in. It contains no passwords or keys.</small></fieldset>
 <script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';
@@ -677,7 +730,7 @@ location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComp
 
     def diag_txt(req):
         return ("raw", 200, diagnostics.report(app), "text/plain; charset=utf-8",
-                {"Content-Disposition": "attachment; filename=rpi2dmd-plus-report.txt"})
+                {"Content-Disposition": "attachment; filename=turbodmd-colour-report.txt"})
 
     # ---------------- Info ----------------
     def info(req):

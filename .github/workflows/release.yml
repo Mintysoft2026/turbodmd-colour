@@ -6,8 +6,10 @@
 #    with rpi2dmd-plus-vX.Y.Z.tar.gz, SHA256SUMS.txt and the notes from release-notes/vX.Y.Z.md.
 #  - Signs the package if the repository has a RELEASE_SIGNING_KEY secret (optional).
 #  - Publishes the website (GitHub Pages): install.sh, the packages and latest.json, which the
-#    board's Updates page reads. Versions listed in release-notes/hold.txt are never installed
-#    automatically (manual install still works); others install themselves 30 days after release.
+#    board's Updates page reads. A release installs itself on boards 30 days after it came out,
+#    or as soon as its version is listed in release-notes/confirmed.txt (Paul has tried it and
+#    is happy), whichever comes first. Versions listed in release-notes/hold.txt never install
+#    by themselves (manual install still works). hold.txt wins over confirmed.txt.
 name: Test and release
 
 on:
@@ -45,14 +47,23 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Version $v"
 
+      # 3.13 is what the board runs (Raspberry Pi OS, Debian 13); 3.11 is the oldest supported.
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11" }
+        with: { python-version: "3.13" }
 
-      - name: Run the tests
+      - name: Run the tests (Python 3.13, as on the board)
         run: |
           pip install pillow paho-mqtt pytest
           python -m pytest -q
           bash -n deploy/*.sh deploy/dualboot/*.sh
+
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+
+      - name: Run the tests again (Python 3.11, the oldest supported)
+        run: |
+          pip install pillow paho-mqtt pytest
+          python -m pytest -q
 
   release:
     needs: test
@@ -119,12 +130,14 @@ jobs:
             date=$(gh release view "$t" --json publishedAt -q '.publishedAt[0:10]')
             notes=$(gh api "repos/$GITHUB_REPOSITORY/contents/release-notes/$t.md?ref=$t" -q .content 2>/dev/null | base64 -d 2>/dev/null \
                     || cat "release-notes/$t.md" 2>/dev/null || true)
-            notes=$(printf '%s\n' "$notes" | sed -n '/^[-*] /{s/^[-*] //;p}' | head -5 | paste -sd ';' - | sed 's/;/; /g')
-            # automatic install 30 days after release, unless held
-            if grep -qxF "$pv" release-notes/hold.txt 2>/dev/null; then auto=""; else auto=$(date -u -d "$date + 30 days" +%F); fi
+            notes=$(printf '%s\n' "$notes" | python3 scripts/feed_notes.py)
+            # installs by itself 30 days after release, or from the release date once confirmed; never while held
+            if grep -qxF "$pv" release-notes/hold.txt 2>/dev/null; then auto=""
+            elif grep -qxF "$pv" release-notes/confirmed.txt 2>/dev/null; then auto=$date
+            else auto=$(date -u -d "$date + 30 days" +%F); fi
             jq --arg v "$pv" --arg d "$date" --arg n "$notes" --arg p "$base/packages/$pkg" --arg s "$sum" --arg sig "$sig" \
                --arg auto "$auto" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$t" \
-               '. + [{version:$v, date:$d, notes:$n, package:$p, sha256:$s, sig:(if $sig=="" then null else $sig end),
+               '. + [{product:"turbodmd-colour", version:$v, date:$d, notes:$n, package:$p, sha256:$s, sig:(if $sig=="" then null else $sig end),
                       auto_install_after:(if $auto=="" then null else $auto end), release_url:$url}]' all.json > a.tmp && mv a.tmp all.json
           done
           test "$(jq length all.json)" -gt 0 || { echo "No releases yet"; exit 1; }

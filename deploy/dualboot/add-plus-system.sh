@@ -200,8 +200,8 @@ LABEL=RPI2DMDGIF /media/rpi2dmd vfat defaults,nofail,uid=0,gid=0,umask=022,short
 FST
 mkdir -p /media/rpi2dmd
 resize2fs /dev/mmcblk0p4
-echo rpi2dmd > /etc/hostname
-sed -i 's/^127\.0\.1\.1.*/127.0.1.1\trpi2dmd/' /etc/hosts
+echo turbodmd-colour > /etc/hostname
+sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tturbodmd-colour/' /etc/hosts
 # Pi OS images already contain a locked "pi" user (or none): make sure pi exists, then set its password
 if ! id pi >/dev/null 2>&1; then
   G=\$(for g in sudo adm dialout audio video plugdev users input netdev gpio i2c spi; do getent group \$g >/dev/null && printf '%s,' \$g; done)

@@ -6,5 +6,9 @@ Copyright (C) 2026 Mintysoft. Released under the GNU General Public License v3
 
 # Every release gets a new, higher version (major.minor.patch) and a
 # release-notes/vX.Y.Z.md file. Shown on the start-up screen and every web page.
-VERSION = "1.1.0"
+VERSION = "2.0.0"
 APP_NAME = "TurboDMD Colour"
+# The name the update feed must carry, so a package for the other TurboDMD is refused.
+PRODUCT = "turbodmd-colour"
+DEFAULT_HOSTNAME = "turbodmd-colour"
+DEFAULT_PASSWORD = "rpi2dmd"          # the starting web password: the pages nag until it is changed
