@@ -1,0 +1,335 @@
+"""App updates, the Raspberry Pi way (same rules as the Runboard):
+
+- latest.json on the project's GitHub Pages site says which version is newest, when it may
+  install by itself (auto_install_after: release + 30 days, or null while on hold) and
+  lists every earlier release (previous) for going back.
+- Each version is installed in its own folder, /opt/rpi2dmd-plus/versions/X.Y.Z, and a
+  "current" link points at the one that runs. Switching back = moving the link.
+- Packages are checked against their SHA-256 and their signature before installing, so a
+  tampered file is refused.
+- A new version starts "on trial": if it restarts before it has run for a minute, or can't
+  reach the network within 5 minutes, it goes back to the previous version by itself
+  (guard.sh does the first, this module the second).
+- Settings live in /var/lib/rpi2dmd-plus, outside the version folders, so updates never touch them.
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.request
+
+from . import VERSION
+from .system import run
+
+ROOT = "/opt/rpi2dmd-plus"
+KEY_FILE = os.path.join(os.path.dirname(__file__), "release_key.pem")
+KEEP_VERSIONS = 3          # the running one and the 2 before it
+
+
+def cmp_version(a, b):
+    def parts(v):
+        return [int(x) for x in re.findall(r"\d+", str(v))] or [0]
+    pa, pb = parts(a), parts(b)
+    n = max(len(pa), len(pb))
+    pa += [0] * (n - len(pa))
+    pb += [0] * (n - len(pb))
+    return (pa > pb) - (pa < pb)
+
+
+def days_until(date_str, today=None):
+    """Days until YYYY-MM-DD (0 or less = due), or None if not set (release on hold)."""
+    if not date_str:
+        return None
+    try:
+        d = datetime.date.fromisoformat(str(date_str)[:10])
+    except ValueError:
+        return None
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    return (d - today).days
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_signature(path, sig_path, key_file=KEY_FILE):
+    """Ed25519 signature check with openssl. True if good."""
+    code, out = run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", key_file, "-rawin",
+                     "-in", path, "-sigfile", sig_path], 60)
+    return code == 0 and "Success" in out
+
+
+def safe_extract(tar_path, dest):
+    with tarfile.open(tar_path, "r:gz") as t:
+        for m in t.getmembers():
+            p = os.path.normpath(os.path.join(dest, m.name))
+            if not p.startswith(os.path.normpath(dest) + os.sep) and p != os.path.normpath(dest):
+                raise ValueError("unsafe path in package: " + m.name)
+            if m.issym() or m.islnk():
+                raise ValueError("links are not allowed in packages")
+        t.extractall(dest)
+
+
+class Updater:
+    def __init__(self, app, root=ROOT):
+        self.app = app
+        self.root = root
+        self.state_dir = app.state_dir
+        self.latest = None          # parsed latest.json
+        self.error = ""
+        self.checked_at = 0
+        self.busy = False
+        self.last_auto_try = 0
+        self.trial = self._read_trial()
+        self.previous = self._state().get("previous", "")
+
+    # ---- state files ----
+    def _state_path(self):
+        return os.path.join(self.state_dir, "update-state.json")
+
+    def _state(self):
+        try:
+            with open(self._state_path()) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def _save_state(self, **kw):
+        st = self._state()
+        st.update(kw)
+        with open(self._state_path(), "w") as f:
+            json.dump(st, f)
+
+    def _trial_path(self):
+        return os.path.join(self.state_dir, "trial")
+
+    def _read_trial(self):
+        vals = {}
+        try:
+            with open(self._trial_path()) as f:
+                for line in f:
+                    k, _, v = line.strip().partition("=")
+                    vals[k] = v
+        except OSError:
+            return None
+        return vals if vals.get("version") == VERSION else None
+
+    # ---- installed versions ----
+    def installed(self):
+        try:
+            return sorted(os.listdir(os.path.join(self.root, "versions")), key=lambda v: [int(x) for x in re.findall(r"\d+", v)], reverse=True)
+        except OSError:
+            return []
+
+    def can_switch_back(self):
+        return bool(self.previous and self.previous != VERSION and
+                    os.path.isdir(os.path.join(self.root, "versions", self.previous)) and not self.trial)
+
+    # ---- checking ----
+    def check(self):
+        url = self.app.settings["update_url"]
+        self.error = ""
+        if not url:
+            self.error = "no update address set"
+            return False
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour/" + VERSION, "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                d = json.load(r)
+            if not isinstance(d.get("version"), str) or not isinstance(d.get("package"), str):
+                raise ValueError("not in the expected format")
+            self.latest = d
+            self.checked_at = time.time()
+            self.app.log.add("Update check: latest is v%s" % d["version"])
+            return True
+        except Exception as e:
+            self.error = "could not read %s: %s" % (url, e)
+            self.app.log.add("Update check: " + self.error)
+            return False
+
+    def available(self):
+        return bool(self.latest and cmp_version(self.latest["version"], VERSION) > 0)
+
+    def older_releases(self):
+        if not self.latest:
+            return []
+        return [p for p in self.latest.get("previous") or [] if p.get("version") != VERSION]
+
+    def auto_days(self):
+        return days_until(self.latest.get("auto_install_after")) if self.latest else None
+
+    def auto_due(self):
+        s = self.app.settings
+        if not (s["auto_update"] and self.available()):
+            return False
+        d = self.auto_days()
+        if d is None or d > 0 or self.latest["version"] == s["skip_version"]:
+            return False
+        if not 3 <= time.localtime().tm_hour < 5:
+            return False
+        return not self.app.engine.busy() and not self.busy
+
+    # ---- installing ----
+    def install(self, rel):
+        """rel: {"version", "package", "sha256", "sig"}. Runs in the background; restarts the app."""
+        if self.busy:
+            return False
+        self.busy = True
+        threading.Thread(target=self._install, args=(rel,), name="install", daemon=True).start()
+        return True
+
+    def _progress(self, pct, msg="UPDATING..."):
+        self.app.engine.set_progress(pct, msg)
+
+    def _install(self, rel):
+        v = str(rel.get("version", ""))
+        try:
+            if not re.fullmatch(r"\d+(\.\d+){1,3}", v):
+                raise ValueError("bad version number")
+            self.app.log.add("Installing v%s" % v)
+            self._progress(0)
+            tmp = tempfile.mkdtemp(prefix="rpi2dmd-update-", dir=self.state_dir)
+            pkg = os.path.join(tmp, "pkg.tar.gz")
+            self._download(rel["package"], pkg)
+            if rel.get("sha256") and sha256_file(pkg) != rel["sha256"].lower():
+                raise ValueError("the download is damaged (checksum doesn't match)")
+            if os.path.exists(KEY_FILE):
+                if not rel.get("sig"):
+                    raise ValueError("the release isn't signed")
+                sig = os.path.join(tmp, "pkg.sig")
+                self._download(rel["sig"], sig, progress=False)
+                if not verify_signature(pkg, sig):
+                    raise ValueError("the signature doesn't match: package refused")
+            self._progress(100, "INSTALLING")
+            self.install_package(pkg, v)
+            shutil.rmtree(tmp, ignore_errors=True)
+            self._progress(100, "RESTARTING")
+            time.sleep(1)
+            self.restart()
+        except Exception as e:
+            self.error = "update failed: %s" % e
+            self.app.log.add("Update to v%s failed: %s" % (v, e))
+            self.app.engine.set_progress(None)
+            self.busy = False
+
+    def _download(self, url, dest, progress=True):
+        req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour/" + VERSION})
+        with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            got = 0
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                got += len(chunk)
+                if progress and total:
+                    self._progress(min(99, got * 100 // total))
+
+    def install_package(self, pkg, version):
+        """Unpack into versions/<version>, make it current on trial, keep the old one."""
+        vdir = os.path.join(self.root, "versions")
+        os.makedirs(vdir, exist_ok=True)
+        stage = tempfile.mkdtemp(prefix=".new-", dir=vdir)
+        safe_extract(pkg, stage)
+        inner = [d for d in os.listdir(stage) if os.path.isdir(os.path.join(stage, d))]
+        src = os.path.join(stage, inner[0]) if len(inner) == 1 and not os.path.isdir(os.path.join(stage, "rpi2dmd_plus")) else stage
+        if not os.path.isdir(os.path.join(src, "rpi2dmd_plus")):
+            raise ValueError("package has no app in it")
+        target = os.path.join(vdir, version)
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        os.rename(src, target)
+        shutil.rmtree(stage, ignore_errors=True)
+        hook = os.path.join(target, "deploy", "post-install.sh")
+        if os.path.exists(hook):
+            code, out = run(["bash", hook, target], 1800)
+            if code != 0:
+                raise RuntimeError("post-install step failed: " + out[-200:])
+        self.switch_to(version, trial=True)
+        self.prune()
+
+    def switch_to(self, version, trial=False):
+        cur = os.path.join(self.root, "current")
+        old = os.path.basename(os.path.realpath(cur)) if os.path.exists(cur) else ""
+        link = cur + ".new"
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink(os.path.join("versions", version), link)
+        os.replace(link, cur)
+        guard = os.path.join(self.root, "versions", version, "deploy", "guard.sh")
+        if os.path.exists(guard):
+            shutil.copy(guard, os.path.join(self.root, "guard.sh"))
+            os.chmod(os.path.join(self.root, "guard.sh"), 0o755)
+        if old and old != version:
+            self._save_state(previous=old)
+        if trial and old != version:
+            with open(self._trial_path(), "w") as f:
+                f.write("version=%s\nprevious=%s\nstarts=0\nat=%d\n" % (version, old, time.time()))
+        else:
+            try:
+                os.remove(self._trial_path())
+            except OSError:
+                pass
+
+    def prune(self):
+        keep = set(self.installed()[:KEEP_VERSIONS])
+        cur = os.path.basename(os.path.realpath(os.path.join(self.root, "current")))
+        keep |= {cur, self._state().get("previous", "")}
+        for v in self.installed():
+            if v not in keep:
+                shutil.rmtree(os.path.join(self.root, "versions", v), ignore_errors=True)
+
+    def switch_back(self):
+        if not self.can_switch_back():
+            self.error = "the previous version is no longer on the board"
+            return False
+        self.app.settings.update({"skip_version": VERSION})   # don't auto-install this one again
+        self.switch_to(self.previous, trial=False)
+        self.app.log.add("Switching back to v%s" % self.previous)
+        self.restart()
+        return True
+
+    def restart(self):
+        self.app.log.add("Restarting the app")
+        subprocess.Popen(["systemctl", "--no-block", "restart", "rpi2dmd-plus"])
+
+    # ---- trial and background checks ----
+    def service(self):
+        """Called every few seconds by the app."""
+        if self.trial:
+            up = time.time() - self.app.started
+            healthy = self.app.web_ok and self.app.engine.running and (self.app.network_ok() or self.app.wifi.ap)
+            if up >= 60 and healthy and self.app.network_ok():
+                try:
+                    os.remove(self._trial_path())
+                except OSError:
+                    pass
+                self.trial = None
+                self.app.log.add("New version v%s confirmed" % VERSION)
+            elif up >= 300 and not self.app.network_ok():
+                prev = self.trial.get("previous")
+                self.app.log.add("New version can't reach the network: going back to v%s" % prev)
+                if prev and os.path.isdir(os.path.join(self.root, "versions", prev)):
+                    self.app.settings.update({"skip_version": VERSION})
+                    self.switch_to(prev)
+                    self.restart()
+                self.trial = None
+        if time.time() - self.checked_at > 6 * 3600 and self.app.network_ok() and not self.busy:
+            self.checked_at = time.time()
+            threading.Thread(target=self.check, daemon=True).start()
+        if self.auto_due() and time.time() - self.last_auto_try > 3600:
+            self.last_auto_try = time.time()
+            self.app.log.add("Automatic update to v%s" % self.latest["version"])
+            self.install(self.latest)

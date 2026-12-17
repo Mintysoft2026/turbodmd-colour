@@ -1,0 +1,20 @@
+[Unit]
+Description=TurboDMD Colour LED display
+After=network.target time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# A new version on trial goes back to the previous one if it restarts before it is confirmed.
+ExecStartPre=/opt/rpi2dmd-plus/guard.sh
+WorkingDirectory=/opt/rpi2dmd-plus/current
+Environment=PYTHONPATH=/opt/rpi2dmd-plus/current
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/rpi2dmd-plus/venv/bin/python -m rpi2dmd_plus --state-dir /var/lib/rpi2dmd-plus --media-dir /media/rpi2dmd --root /opt/rpi2dmd-plus
+Restart=always
+RestartSec=5
+# the panel library needs the GPIO pins and real-time priority
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

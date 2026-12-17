@@ -1,0 +1,33 @@
+#!/bin/bash
+# TurboDMD Colour start guard (runs before every start of the service).
+# A newly installed version is "on trial" (/var/lib/rpi2dmd-plus/trial). The app deletes
+# that file once it has run for a minute with the network up. If the service starts again
+# while the trial file is still there, the new version failed: go back to the previous one.
+STATE=/var/lib/rpi2dmd-plus
+ROOT=/opt/rpi2dmd-plus
+TRIAL=$STATE/trial
+LOG=$STATE/events.log
+[ -f "$TRIAL" ] || exit 0
+get() { sed -n "s/^$1=//p" "$TRIAL" | head -1; }
+version=$(get version); previous=$(get previous); starts=$(get starts)
+starts=$(( ${starts:-0} + 1 ))
+if [ "$starts" -ge 2 ] && [ -n "$previous" ] && [ -d "$ROOT/versions/$previous" ]; then
+  ln -sfn "versions/$previous" "$ROOT/current.new" && mv -Tf "$ROOT/current.new" "$ROOT/current"
+  [ -f "$ROOT/versions/$previous/deploy/guard.sh" ] && cp "$ROOT/versions/$previous/deploy/guard.sh" "$ROOT/guard.sh"
+  rm -f "$TRIAL"
+  # don't let automatic updates bring the failed version straight back
+  python3 - "$STATE/settings.json" "$version" <<'PY' 2>/dev/null || true
+import json, sys
+p, v = sys.argv[1], sys.argv[2]
+try:
+    d = json.load(open(p))
+except Exception:
+    d = {}
+d["skip_version"] = v
+json.dump(d, open(p, "w"), indent=1, sort_keys=True)
+PY
+  echo "$(date '+%F %T') Version $version restarted before it was confirmed: went back to $previous" >> "$LOG"
+  exit 0
+fi
+sed -i "s/^starts=.*/starts=$starts/" "$TRIAL"
+exit 0

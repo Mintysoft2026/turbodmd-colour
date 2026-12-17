@@ -1,0 +1,204 @@
+"""Pictures on the card: the GIF library (one folder per category), font patterns and backgrounds.
+
+The media folder has the same layout as the old RPI2DMD data partition, so the old
+partition can be used as it is:
+    gif/<Category>/*.gif      animations
+    fonts/                    TrueType fonts, Pattern*.png/gif fills, Background_*.gif
+    Config/config.txt         old RPI2DMD settings (imported once)
+"""
+import collections
+import fnmatch
+import os
+import random
+import threading
+
+from PIL import Image, ImageSequence
+
+IMG_EXT = (".gif", ".png", ".jpg", ".jpeg", ".bmp", ".webp")
+
+
+class Frames:
+    """A decoded picture: a list of RGB frames sized for the panel and their times in ms."""
+
+    def __init__(self, frames, durations):
+        self.frames = frames or [Image.new("RGB", (1, 1))]
+        self.durations = durations or [100]
+        self.total = max(1, sum(self.durations))
+
+    @property
+    def animated(self):
+        return len(self.frames) > 1
+
+    def at(self, ms):
+        """Frame showing ms after the start (loops)."""
+        if not self.animated:
+            return self.frames[0]
+        t = ms % self.total
+        for f, d in zip(self.frames, self.durations):
+            if t < d:
+                return f
+            t -= d
+        return self.frames[-1]
+
+
+def decode(path, size, fit="fit", max_frames=2000):
+    """Read a still or animated picture. fit: 'fit' (letterbox), 'fill' (crop), 'tile', 'none'."""
+    W, H = size
+    out, durs = [], []
+    with Image.open(path) as im:
+        for i, fr in enumerate(ImageSequence.Iterator(im)):
+            if i >= max_frames:
+                break
+            d = fr.info.get("duration", im.info.get("duration", 100)) or 100
+            rgb = fr.convert("RGBA")
+            out.append(_fit(rgb, W, H, fit))
+            durs.append(max(20, int(d)))
+    return Frames(out, durs)
+
+
+def _fit(img, W, H, fit):
+    canvas = Image.new("RGB", (W, H))
+    if fit == "tile":
+        for y in range(0, H, img.height):
+            for x in range(0, W, img.width):
+                canvas.paste(img, (x, y), img)
+        return canvas
+    if fit == "none" or img.size == (W, H):
+        canvas.paste(img, ((W - img.width) // 2, (H - img.height) // 2), img)
+        return canvas
+    if fit == "fill":
+        s = max(W / img.width, H / img.height)
+    else:
+        s = min(W / img.width, H / img.height)
+    nw, nh = max(1, round(img.width * s)), max(1, round(img.height * s))
+    r = img.resize((nw, nh), Image.NEAREST if s >= 1 else Image.BOX)
+    canvas.paste(r, ((W - nw) // 2, (H - nh) // 2), r)
+    return canvas
+
+
+class Library:
+    """Finds and caches the card's pictures."""
+
+    def __init__(self, media_dir, log=None):
+        self.dir = media_dir
+        self.log = log
+        self._lock = threading.Lock()
+        self._cache = collections.OrderedDict()
+        self.categories = {}       # name -> [paths]
+        self.scan()
+
+    # ---- GIF library ----
+    def scan(self):
+        cats = {}
+        root = os.path.join(self.dir, "gif")
+        try:
+            for name in sorted(os.listdir(root), key=str.lower):
+                p = os.path.join(root, name)
+                if os.path.isdir(p):
+                    files = []
+                    for dirpath, _d, fs in os.walk(p):
+                        files += [os.path.join(dirpath, f) for f in fs if f.lower().endswith(".gif")]
+                    cats[name] = sorted(files)
+            loose = [os.path.join(root, f) for f in os.listdir(root) if f.lower().endswith(".gif")]
+            if loose:
+                cats.setdefault("(no folder)", sorted(loose))
+        except OSError:
+            pass
+        self.categories = cats
+        return cats
+
+    @property
+    def total(self):
+        return sum(len(v) for v in self.categories.values())
+
+    def pool(self, chosen, off=()):
+        """GIFs to play: the chosen categories, or every GIF when none are chosen (old RPI2DMD rule),
+        leaving out the folders turned off on the Files page."""
+        chosen = [c for c in (chosen or []) if self.categories.get(c)]
+        if not chosen:
+            chosen = list(self.categories)
+        chosen = [c for c in chosen if c not in set(off or ())]
+        files = []
+        for c in chosen:
+            files += self.categories.get(c, [])
+        return files
+
+    def find(self, name):
+        """A GIF by name ("MEDIEVAL_MADNESS_012", with or without .gif, any case) or number (1-based)."""
+        allf = [f for c in sorted(self.categories) for f in self.categories[c]]
+        name = str(name).strip()
+        if name.isdigit():
+            i = int(name)
+            return allf[i - 1] if 1 <= i <= len(allf) else None
+        want = name.lower()
+        if not want.endswith(".gif"):
+            want += ".gif"
+        for f in allf:
+            if os.path.basename(f).lower() == want:
+                return f
+        for f in allf:                      # then a part of the name
+            if want[:-4] in os.path.basename(f).lower():
+                return f
+        return None
+
+    def names(self, off=()):
+        off = set(off or ())
+        return [os.path.basename(f)[:-4] for c in sorted(self.categories) if c not in off for f in self.categories[c]]
+
+    # ---- patterns and backgrounds (in fonts/) ----
+    def _fonts_files(self, pattern):
+        root = os.path.join(self.dir, "fonts")
+        out = []
+        for dirpath, _d, fs in os.walk(root):
+            for f in fs:
+                if f.lower().endswith(IMG_EXT) and fnmatch.fnmatch(f.lower(), pattern):
+                    out.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
+        return sorted(out, key=str.lower)
+
+    def patterns(self):
+        return self._fonts_files("pattern*")
+
+    def backgrounds(self):
+        return self._fonts_files("background_*")
+
+    def resolve(self, name, kind="pattern"):
+        """A pattern/background name, a wildcard (Pattern_COLOR_*) or Random -> a file path, or None."""
+        if not name or name in ("None", "none"):
+            return None
+        root = os.path.join(self.dir, "fonts")
+        if name in ("Random", "random"):
+            choices = self.backgrounds() if kind == "background" else self.patterns()
+            return os.path.join(root, random.choice(choices)) if choices else None
+        if any(ch in name for ch in "*?["):
+            choices = [p for p in (self.patterns() + self.backgrounds())
+                       if fnmatch.fnmatch(p.lower(), name.lower()) or fnmatch.fnmatch(os.path.basename(p).lower(), name.lower())]
+            return os.path.join(root, random.choice(choices)) if choices else None
+        p = os.path.normpath(os.path.join(root, name))
+        if not p.startswith(os.path.normpath(root)):
+            return None
+        if os.path.exists(p):
+            return p
+        # the old card's names were case-insensitive (FAT): find it anyway
+        for q in self.patterns() + self.backgrounds():
+            if q.lower() == name.lower() or os.path.basename(q).lower() == name.lower():
+                return os.path.join(root, q)
+        return None
+
+    # ---- decoding with a small cache ----
+    def load(self, path, size, fit="fit"):
+        key = (path, size, fit)
+        with self._lock:
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key]
+        try:
+            fr = decode(path, size, fit)
+        except Exception as e:      # a damaged GIF must not stop the display
+            if self.log:
+                self.log.add("Can't read %s: %s" % (os.path.basename(path), e))
+            return None
+        with self._lock:
+            self._cache[key] = fr
+            while len(self._cache) > 12:
+                self._cache.popitem(last=False)
+        return fr
