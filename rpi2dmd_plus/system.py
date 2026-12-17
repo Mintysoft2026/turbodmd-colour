@@ -37,9 +37,9 @@ def mac(iface="wlan0"):
 
 
 def board_id():
-    """'TD-' and the last 6 characters of the Pi's serial number (or MAC address)."""
+    """'TC-' and the last 6 characters of the Pi's serial number (or MAC address)."""
     s = re.sub(r"[^0-9A-Fa-f]", "", serial() or mac())
-    return "TD-" + (s[-6:].upper() if s else "000000")
+    return "TC-" + (s[-6:].upper() if s else "000000")
 
 
 def model():
@@ -132,7 +132,7 @@ def hostname():
 
 
 def set_hostname(name):
-    name = re.sub(r"[^a-z0-9-]", "", name.lower())[:30] or "turbodmd"
+    name = re.sub(r"[^a-z0-9-]", "", name.lower())[:30] or "turbodmd-colour"
     run(["hostnamectl", "set-hostname", name])
     try:
         hosts = read("/etc/hosts")

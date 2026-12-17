@@ -33,6 +33,8 @@ class App:
         self.log = EventLog(os.path.join(state_dir, "events.log"))
         self.settings = Settings(os.path.join(state_dir, "settings.json"))
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
+        for note_ in self.settings.migrated:
+            self.log.add(note_)
         self.library = Library(media_dir, self.log)
         import_once(self)
         if not simulate:
@@ -63,10 +65,14 @@ class App:
     # ---------------- start ----------------
     def start(self):
         from .web.server import WebServer
-        if not self.simulate and self.settings["hostname"] == "rpi2dmd":
-            # product renamed to TurboDMD Colour: the network name follows once
-            self.settings.update({"hostname": system.set_hostname("turbodmd") or "turbodmd"})
-            self.log.add("Network name changed to turbodmd.local")
+        if self.settings["hostname_apply"]:
+            # the settings were moved to a new network name (see Settings._migrate): tell the
+            # system once. The IP address does not change, only the .local name.
+            name = self.settings["hostname"]
+            if not self.simulate:
+                name = system.set_hostname(name) or name
+            self.settings.update({"hostname": name, "hostname_apply": False})
+            self.log.add("This board is now %s.local (its IP address has not changed)" % name)
         self.engine.show_startup()
         self.engine.start()
         self.api = LocalApi(self, self.api_port)

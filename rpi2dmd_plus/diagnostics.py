@@ -2,7 +2,7 @@
 email link to support."""
 import time
 
-from . import APP_NAME, VERSION, system
+from . import APP_NAME, DEFAULT_PASSWORD, VERSION, system
 
 SUPPORT_EMAIL = "support@mintysoft.com"
 
@@ -12,7 +12,7 @@ def problems(app):
     s = app.settings
     ssid, dbm = system.wifi_signal()
     if not app.network_ok():
-        p.append("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the TurboDMD-Setup hotspot) to set it again.")
+        p.append("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the TurboDMD-Colour-Setup hotspot) to set it again.")
     elif dbm is not None and dbm < -80:
         p.append("The Wi-Fi signal is very weak (%d dBm). Move the board or the router closer." % dbm)
     if not system.time_synced():
@@ -54,7 +54,7 @@ def problems(app):
         p.append("Updates: " + app.updater.error)
     if not s["api_key"]:
         p.append("No Local API key is set, so anyone on your Wi-Fi can send messages. Set one on the Display page.")
-    if s["admin_password"] == "rpi2dmd":
+    if s["admin_password"] == DEFAULT_PASSWORD:
         p.append("The web pages still use the starting password. Change it on the Wi-Fi page.")
     return p
 
@@ -66,6 +66,7 @@ def report(app):
     add("%s diagnostics" % APP_NAME)
     add("Board ID: %s" % system.board_id())
     add("Version: v%s" % VERSION)
+    add("Network name: %s.local" % s["hostname"])
     add("Pi: %s" % system.model())
     add("Time: %s%s" % (time.strftime("%Y-%m-%d %H:%M:%S %Z"), "" if system.time_synced() else " (NOT synced with internet time)"))
     add("Hardware clock chip: %s" % ("found" if system.rtc_present() else "not found"))
@@ -94,14 +95,13 @@ def report(app):
     add("Brightness: %s" % app.bright.status())
     add("Colour: %s %s, info colours %s" % (s["colour_mode"], s["colour"], s["info_colours"]))
     add("GIFs: %d in %d folders (%d in rotation), media folder %s" % (
-        app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"])), app.media_dir))
+        app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"], s["gif_off"])), app.media_dir))
     add("Showing: %s" % app.engine.showing())
     add("Local API key: %s" % ("set" if s["api_key"] else "NOT SET (accepts any key)"))
     add("Home Assistant: %s" % app.mqtt.status())
     for page in ("weather", "news", "football", "trains"):
         add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if s["feat_" + page] else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))
-    add("Scoreboard: %s, %d scores stored" % ("on" if s["feat_scoreboard"] else "off", app.scores.count()))
     add("Updates: %s (automatic %s)" % (s["update_url"], "on" if s["auto_update"] else "off"))
     u = app.updater
     add("Last update check: %s" % (u.error or ("latest is v%s%s" % (u.latest["version"], " (available)" if u.available() else " (up to date)")

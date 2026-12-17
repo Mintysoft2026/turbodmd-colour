@@ -25,12 +25,13 @@ import threading
 import time
 import urllib.request
 
-from . import VERSION
+from . import PRODUCT, VERSION
 from .system import run
 
 ROOT = "/opt/rpi2dmd-plus"
 KEY_FILE = os.path.join(os.path.dirname(__file__), "release_key.pem")
 KEEP_VERSIONS = 3          # the running one and the 2 before it
+TMP_PREFIX = "rpi2dmd-update-"
 
 
 def cmp_version(a, b):
@@ -41,6 +42,12 @@ def cmp_version(a, b):
     pa += [0] * (n - len(pa))
     pb += [0] * (n - len(pb))
     return (pa > pb) - (pa < pb)
+
+
+def product_ok(d):
+    """True if a feed or a release entry is for this product. Feeds made before 2.0.0 carry
+    no product name and are accepted; a feed that names another product is refused."""
+    return not isinstance(d, dict) or d.get("product") in (None, "", PRODUCT)
 
 
 def days_until(date_str, today=None):
@@ -92,6 +99,8 @@ class Updater:
         self.busy = False
         self.last_auto_try = 0
         self.trial = self._read_trial()
+        self.clean_temp()
+        self.clean_stage()
         self.previous = self._state().get("previous", "")
 
     # ---- state files ----
@@ -128,7 +137,7 @@ class Updater:
     # ---- installed versions ----
     def installed(self):
         try:
-            return sorted(os.listdir(os.path.join(self.root, "versions")), key=lambda v: [int(x) for x in re.findall(r"\d+", v)], reverse=True)
+            return sorted((v for v in os.listdir(os.path.join(self.root, "versions")) if re.fullmatch(r"\d+(\.\d+){1,3}", v)), key=lambda v: [int(x) for x in re.findall(r"\d+", v)], reverse=True)
         except OSError:
             return []
 
@@ -149,6 +158,8 @@ class Updater:
                 d = json.load(r)
             if not isinstance(d.get("version"), str) or not isinstance(d.get("package"), str):
                 raise ValueError("not in the expected format")
+            if not product_ok(d):
+                raise ValueError("that address is for a different product (%s), not %s" % (d.get("product"), PRODUCT))
             self.latest = d
             self.checked_at = time.time()
             self.app.log.add("Update check: latest is v%s" % d["version"])
@@ -164,7 +175,7 @@ class Updater:
     def older_releases(self):
         if not self.latest:
             return []
-        return [p for p in self.latest.get("previous") or [] if p.get("version") != VERSION]
+        return [p for p in self.latest.get("previous") or [] if p.get("version") != VERSION and product_ok(p)]
 
     def auto_days(self):
         return days_until(self.latest.get("auto_install_after")) if self.latest else None
@@ -194,12 +205,16 @@ class Updater:
 
     def _install(self, rel):
         v = str(rel.get("version", ""))
+        tmp = None
         try:
             if not re.fullmatch(r"\d+(\.\d+){1,3}", v):
                 raise ValueError("bad version number")
+            if not product_ok(rel):
+                raise ValueError("that package is for a different product (%s)" % rel.get("product"))
             self.app.log.add("Installing v%s" % v)
             self._progress(0)
-            tmp = tempfile.mkdtemp(prefix="rpi2dmd-update-", dir=self.state_dir)
+            self.clean_temp()
+            tmp = tempfile.mkdtemp(prefix=TMP_PREFIX, dir=self.state_dir)
             pkg = os.path.join(tmp, "pkg.tar.gz")
             self._download(rel["package"], pkg)
             if rel.get("sha256") and sha256_file(pkg) != rel["sha256"].lower():
@@ -222,6 +237,30 @@ class Updater:
             self.app.log.add("Update to v%s failed: %s" % (v, e))
             self.app.engine.set_progress(None)
             self.busy = False
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)    # don't leave a half download on the card
+            self.clean_stage()
+
+    def clean_temp(self):
+        """Remove download folders left behind by an update that failed or was cut off."""
+        try:
+            names = os.listdir(self.state_dir)
+        except OSError:
+            return
+        for n in names:
+            if n.startswith(TMP_PREFIX):
+                shutil.rmtree(os.path.join(self.state_dir, n), ignore_errors=True)
+
+    def clean_stage(self):
+        """Remove half-unpacked versions (versions/.new-*)."""
+        vdir = os.path.join(self.root, "versions")
+        try:
+            names = os.listdir(vdir)
+        except OSError:
+            return
+        for n in names:
+            if n.startswith(".new-"):
+                shutil.rmtree(os.path.join(vdir, n), ignore_errors=True)
 
     def _download(self, url, dest, progress=True):
         req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour/" + VERSION})

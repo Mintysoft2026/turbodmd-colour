@@ -5,7 +5,7 @@ vesta_emu.py do, so Mintyserver treats this board as just another Vestaboard Not
                               "step_interval_ms": 60, "step_size": 1}
                               -> 201 {"message":"ok"} | 400 bad json/shape/code | 401 wrong key
   GET  /local-api/message     -> 200 the last 3 x 15 array
-  POST /local-api/enablement  -> 200 {"message":"Local API enabled","apiKey":"..."}
+  POST /local-api/enablement  -> 200 {"message":"Local API enabled"}  (the key is never given out)
   POST /emu/mode              {"mode":"note"|"dmd"|"toggle"} -> 200 {"note_mode": true|false}
   Extras: POST /local-api/animation {"name": ...} or {"index": n}; POST /local-api/text (plain, '|' = new line)
 Key: header X-Vestaboard-Local-Api-Key. An empty key setting accepts any key (testing only).
@@ -68,8 +68,9 @@ def make_handler(app):
                  "toggle": app.engine.toggle_note}.get(mode, lambda: None)()
                 return self._send(200, {"note_mode": app.engine.note_mode})
             if path == "/local-api/enablement":
-                return self._send(200, {"message": "Local API enabled",
-                                        "apiKey": app.settings["api_key"] or "rpi2dmd-emulator"})
+                # A real Vestaboard hands out its key here. This board never does: the key is
+                # chosen on the Display page and typed into Mintyserver by hand.
+                return self._send(200, {"message": "Local API enabled"})
             if path == "/local-api/animation":
                 if not self._authed():
                     return

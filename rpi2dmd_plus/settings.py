@@ -6,7 +6,15 @@ web pages, reports or logs: see SECRET_KEYS and public().
 import copy
 import json
 import os
+import shutil
 import threading
+
+from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD
+
+# The layout number of the settings file. It goes up whenever a new version changes what a
+# saved setting means. Before the first change the old file is copied to
+# settings.before-schema-N.json (N = the new number) so it can be put back by hand.
+SCHEMA = 2
 
 SECRET_KEYS = {
     "admin_password", "api_key", "openweather_key", "football_key", "trains_key",
@@ -80,11 +88,13 @@ DEFAULTS = {
     "mqtt_host": "homeassistant.local", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
 
     # --- web / system ---
-    "admin_user": "admin", "admin_password": "rpi2dmd", "hostname": "turbodmd",
+    "admin_user": "admin", "admin_password": DEFAULT_PASSWORD, "hostname": DEFAULT_HOSTNAME,
+    "hostname_apply": False,          # True = the system's network name still has to be set to "hostname"
     "timezone": "Europe/London",
     "update_url": "https://mintysoft2026.github.io/turbodmd-colour/latest.json",
     "auto_update": True, "skip_version": "",
     "show_ip_on_change": True,
+    "schema": SCHEMA,
 }
 
 
@@ -96,6 +106,7 @@ class Settings:
         self._lock = threading.RLock()
         self._data = copy.deepcopy(DEFAULTS)
         self._listeners = []
+        self.migrated = []            # plain-word notes on what load() changed, for the event log
         self.load()
 
     def load(self):
@@ -106,6 +117,7 @@ class Settings:
                 if isinstance(stored, dict):
                     for k, v in stored.items():
                         self._data[k] = v
+                    self._migrate(stored)
             except FileNotFoundError:
                 pass
             except (OSError, ValueError):
@@ -115,6 +127,35 @@ class Settings:
                 except OSError:
                     pass
             self._fix()
+
+    def _migrate(self, stored):
+        """Bring a settings file written by an older version up to date. The old file is
+        copied aside first, and nothing is written unless something really changed."""
+        try:
+            old = int(stored.get("schema", 1))
+        except (TypeError, ValueError):
+            old = 1
+        if old >= SCHEMA:
+            return
+        backup = "%s.before-schema-%d.json" % (self.path[:-5] if self.path.endswith(".json") else self.path, SCHEMA)
+        try:
+            if not os.path.exists(backup):
+                shutil.copy2(self.path, backup)
+                os.chmod(backup, 0o600)           # it holds the same passwords and keys
+            self.migrated.append("Settings copied to %s before updating them" % os.path.basename(backup))
+        except OSError as e:
+            self.migrated.append("Could not copy the old settings aside (%s)" % e)
+        d = self._data
+        if old < 2:
+            # 2.0.0: the Colour board gets its own network name, so it can never clash
+            # with a TurboDMD (which is turbodmd.local). Only the two old built-in names
+            # move; a name you chose yourself is left alone.
+            if d.get("hostname") in ("turbodmd", "rpi2dmd", "", None):
+                d["hostname"] = DEFAULT_HOSTNAME
+                d["hostname_apply"] = True
+                self.migrated.append("Network name changed to %s.local" % DEFAULT_HOSTNAME)
+        d["schema"] = SCHEMA
+        self.save()
 
     def _fix(self):
         d = self._data

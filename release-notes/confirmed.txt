@@ -1,0 +1,3 @@
+# Versions Paul has tried on his own board and is happy with, one per line (for example 2.0.0).
+# A version listed here may install itself on boards straight away instead of waiting 30 days.
+# Lines starting with # are ignored. release-notes/hold.txt wins over this file.

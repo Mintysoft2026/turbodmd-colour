@@ -65,7 +65,7 @@ def test_errors(api):
 def test_enablement_and_mode(api):
     app, base = api
     code, d = call(base + "/local-api/enablement", "POST", b"")
-    assert code == 200 and d["apiKey"] == "k1"
+    assert code == 200 and d == {"message": "Local API enabled"}      # 2.0.0: the key is never given out
     assert call(base + "/emu/mode", "POST", {"mode": "dmd"}, key=None) == (200, {"note_mode": False})
     assert call(base + "/emu/mode", "POST", {"mode": "note"}, key=None) == (200, {"note_mode": True})
     assert call(base + "/emu/mode", "POST", {"mode": "toggle"}, key=None) == (200, {"note_mode": False})

@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from .. import APP_NAME, VERSION, diagnostics, fonts, gfx, note, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, diagnostics, fonts, gfx, note, system
 from ..brightness import DAYS, fmt_hhmm, parse_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
@@ -26,8 +26,8 @@ def page(title, body, active="", refresh=None):
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
-            "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#0b0c10'>"
-            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/style.css>"
+            "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
+            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
             "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a><nav>%s</nav></header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s</footer></main></body></html>") % (
         meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()))
@@ -97,6 +97,21 @@ def routes(app):
                 'document.getElementById("showing").textContent="Showing: "+d.showing+" · brightness "+d.brightness+"%%"})},3000)</script>'
                 ) % esc("Showing: " + app.engine.showing())
 
+    def banners():
+        """Things worth knowing before anything else, shown at the top of Home."""
+        out = ""
+        if s["admin_password"] == DEFAULT_PASSWORD:
+            out += ('<div class="banner warn"><b>Change the password.</b> These pages still use the starting password, '
+                    'which anyone can look up. <a href=/wifi>Change it on the Wi-Fi page</a>.</div>')
+        u = app.updater
+        if u.trial:
+            out += ('<div class=banner><b>Version %s is on trial.</b> If it restarts in its first minute, the board '
+                    'goes back to the previous version by itself.</div>') % VERSION
+        elif u.available():
+            out += ('<div class=banner><b>Version %s is available.</b> <a href=/updates>See what is new and install it '
+                    'on the Updates page</a>.</div>') % esc(u.latest["version"])
+        return out
+
     # ---------------- Home ----------------
     def home(req):
         if req.method == "POST":
@@ -110,7 +125,7 @@ def routes(app):
         dl = "".join("<option value='%s'>" % esc(n) for n in anims[:6000])
         tests = "".join('<button class=alt name=t value="%s">%s</button>' % (k, esc(n)) for k, n, _e, _f in PANEL_TESTS[:5])
         paused = app.engine.paused
-        body = preview_card() + """
+        body = banners() + preview_card() + """
 <fieldset><legend>Send a message</legend><form method=post action=/action>
 <input type=hidden name=a value=message>
 <textarea name=text rows=3 style="width:100%%" maxlength=255 placeholder="Up to 3 lines of 15 letters (use | for a new line). Longer messages scroll."></textarea>
@@ -236,9 +251,9 @@ def routes(app):
         body = preview_card() + """<form method=post action=/display>
 <fieldset><legend>Brightness</legend>%s %s %s<br>
 <label>Schedule %s</label>
-<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p>%s
+<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p><div class=scroll>%s</div>
 <p><small>Or time periods (up to 6, may cross midnight). The first matching period wins; outside them the brightness above is used.</small></p>
-<table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table>
+<div class=scroll><table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table></div>
 <p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; timers, games and tests stay visible)</small></p></fieldset>
 <fieldset><legend>Colours</legend><label>Mode %s</label>
 <label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
@@ -518,18 +533,20 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
             a = req.arg("a")
             if a == "hotspot":
                 threading.Thread(target=app.wifi.open_hotspot, args=(True,), daemon=True).start()
-                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Setup</b> is opening. This page will stop working: join "
+                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Colour-Setup</b> is opening. This page will stop working: join "
                                            "that network on your phone and the setup page opens.</p>")
             if a == "password":
                 p1, p2 = req.arg("p1"), req.arg("p2")
-                if len(p1) < 6:
-                    msg = "The password needs at least 6 characters."
+                if p1 != p1.strip():
+                    msg = "NOT changed: the password has a space at the start or the end. Type it again without the space."
+                elif len(p1) < 6:
+                    msg = "NOT changed: the password needs at least 6 characters."
                 elif p1 != p2:
-                    msg = "The two passwords don't match."
+                    msg = "NOT changed: the two passwords don't match."
                 else:
                     s.update({"admin_password": p1})
                     app.log.add("Admin password changed")
-                    msg = "Password changed. Your browser will ask for the new one."
+                    msg = "Password changed. Your browser will now ask you to sign in again: user name %s and the new password." % s["admin_user"]
             if a == "hostname":
                 name = system.set_hostname(req.arg("hostname")) if not app.simulate else req.arg("hostname")
                 s.update({"hostname": name})
@@ -546,7 +563,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <fieldset><legend>Name on the network</legend><form method=post action=/wifi><input type=hidden name=a value=hostname>%s <button class=alt>Save</button></form></fieldset>
 <fieldset><legend>Time zone</legend><form method=post action=/wifi><input type=hidden name=a value=timezone>%s <button class=alt>Save</button>
 <p><small>Time comes from the internet and switches between GMT and BST by itself.</small></p></form></fieldset>""" % (
-            "<p class=ok>%s</p>" % esc(msg) if msg else "",
+            "<div class=\"banner%s\"><b>%s</b></div>" % (" warn" if msg.startswith("NOT") else "", esc(msg)) if msg else "",
             ("Wi-Fi <b>%s</b>, signal %s dBm" % (esc(ssid), dbm)) if ssid else ("Connected" if app.network_ok() else "<span class=bad-t>Not connected</span>"),
             esc(app.ip or "-"), esc(s["hostname"]), esc(s["admin_user"]),
             text("p1", "", "New password", 14, "password"), text("p2", "", "Again", 14, "password"),
@@ -560,7 +577,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
         if req.method == "POST":
             ssid = req.arg("other").strip() or req.arg("ssid")
             pw = req.arg("password")
-            if req.arg("admin") and len(req.arg("admin")) >= 6:
+            if len(req.arg("admin").strip()) >= 6 and req.arg("admin") == req.arg("admin").strip():
                 s.update({"admin_password": req.arg("admin")})
             if ssid:
                 threading.Thread(target=app.wifi.join, args=(ssid, pw, req.arg("country", "GB")), daemon=True).start()
@@ -643,7 +660,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <button class=alt name=a value=save>Save</button></form></fieldset>
 <p><small>Raspberry Pi OS security updates are installed separately by the system (unattended upgrades).</small></p>""" % (
             text("url", s["update_url"], "Update address", 50),
-            check("auto", s["auto_update"], "Install updates automatically once a release has been out for 30 days")))
+            check("auto", s["auto_update"], "Install updates automatically (30 days after a release comes out, or sooner once it has been confirmed as good)")))
         return page("Updates", "".join(parts), "/updates")
 
     # ---------------- Diagnostics ----------------
@@ -666,7 +683,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <form method=post action=/diag><button name=t value=stop>Stop the test</button></form></fieldset>
 <fieldset><legend>Status and recent events</legend><textarea id=rep class=mono rows=24 style="width:100%%" readonly>%s</textarea><br>
 <button type=button onclick=sendRep()>Send report by email</button>
-<a class="btn alt" href=/diag.txt download=rpi2dmd-plus-report.txt>Download report</a>
+<a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download report</a>
 <button class=alt type=button onclick="rep.select();document.execCommand('copy')">Copy report</button><br>
 <small>Send report opens your email app addressed to %s with the report filled in. It contains no passwords or keys.</small></fieldset>
 <script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';
@@ -677,7 +694,7 @@ location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComp
 
     def diag_txt(req):
         return ("raw", 200, diagnostics.report(app), "text/plain; charset=utf-8",
-                {"Content-Disposition": "attachment; filename=rpi2dmd-plus-report.txt"})
+                {"Content-Disposition": "attachment; filename=turbodmd-colour-report.txt"})
 
     # ---------------- Info ----------------
     def info(req):

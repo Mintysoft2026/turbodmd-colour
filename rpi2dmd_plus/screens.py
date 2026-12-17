@@ -160,7 +160,7 @@ class IpScreen(Screen):
         draw_text(img, APP_NAME.upper(), 0, 1, c.head, align=1)
         ip = self.app.ip or local_ip()
         draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
-        host = (self.app.settings["hostname"] or "turbodmd").upper() + ".LOCAL"
+        host = (self.app.settings["hostname"] or "turbodmd-colour").upper() + ".LOCAL"
         line = "V%s %s" % (VERSION, host)
         draw_text(img, line if text_width(line) <= self.W else "V" + VERSION, 0, 23, c.dim_, align=1)
         return img
@@ -188,15 +188,18 @@ class StartupScreen(IpScreen):
 class SetupScreen(Screen):
     name = "Wi-Fi setup"
 
-    def __init__(self, app, ssid="TurboDMD-Setup", addr="10.42.0.1"):
+    def __init__(self, app, ssid="TurboDMD-Colour-Setup", addr="10.42.0.1"):
         super().__init__(app)
         self.ssid, self.addr = ssid, addr
 
     def frame(self, ms):
         img = self.blank()
         on = (ms // 700) % 2 == 0
-        draw_text(img, "WIFI SETUP", 0, 1, gfx.ORANGE if on else gfx.RED, align=1)
-        draw_text(img, "JOIN " + self.ssid, 0, 12, gfx.WHITE, align=1)
+        join = "JOIN " + self.ssid
+        fits = text_width(join) <= self.W
+        # a long hotspot name gets the middle line to itself
+        draw_text(img, "WIFI SETUP" if fits else "WIFI SETUP: JOIN", 0, 1, gfx.ORANGE if on else gfx.RED, align=1)
+        draw_text(img, join if fits else self.ssid, 0, 12, gfx.WHITE, align=1)
         draw_text(img, "THEN OPEN " + self.addr, 0, 23, gfx.dim(gfx.WHITE, 0.6), align=1)
         return img
 
