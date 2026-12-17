@@ -14,6 +14,7 @@ from .media import Library
 from .migrate import import_once
 from .mqtt_ha import HomeAssistant
 from .scoreboard import Scoreboard
+from .sessions import Sessions
 from .settings import Settings
 from .timers import Timers, parse_duration
 from .updates import Updater
@@ -32,6 +33,7 @@ class App:
         os.makedirs(state_dir, exist_ok=True)
         self.log = EventLog(os.path.join(state_dir, "events.log"))
         self.settings = Settings(os.path.join(state_dir, "settings.json"))
+        self.sessions = Sessions(os.path.join(state_dir, "sessions.json"))
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
         for note_ in self.settings.migrated:
             self.log.add(note_)

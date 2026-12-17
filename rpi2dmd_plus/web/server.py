@@ -1,4 +1,7 @@
-"""The web pages (port 80): a small threaded HTTP server with password protection."""
+"""The web pages (port 80): a small threaded HTTP server with password protection.
+
+People sign in on the board's own sign-in page and the browser keeps a pass (see sessions.py).
+Programs can still send the user name and password with each request (HTTP Basic)."""
 import base64
 import hmac
 import json
@@ -10,6 +13,7 @@ import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .. import sessions as sessmod
 from .. import wifi as wifimod
 from . import pages
 
@@ -64,8 +68,13 @@ def make_handler(app):
             self.send(303, "", headers={"Location": where})
 
         # ---- password ----
+        def token(self):
+            return sessmod.token_from(self.headers.get("Cookie", ""))
+
         def authed(self):
             s = app.settings
+            if app.sessions.ok(self.token()):
+                return True
             h = self.headers.get("Authorization", "")
             if h.startswith("Basic "):
                 try:
@@ -76,9 +85,37 @@ def make_handler(app):
                     pass
             return False
 
-        def ask_password(self):
-            self.send(401, pages.page("Password needed", "<p>Please sign in as <b>%s</b>.</p>" % pages.esc(app.settings["admin_user"])),
-                      headers={"WWW-Authenticate": 'Basic realm="TurboDMD Colour", charset="UTF-8"'})
+        def ask_password(self, method):
+            # A person opening a page goes to the sign-in page. Anything else (a program, a form
+            # sent after the pass ran out) gets a plain "not signed in" answer. No
+            # WWW-Authenticate header, so the browser's own password box never pops up.
+            if method == "GET" and "text/html" in self.headers.get("Accept", ""):
+                return self.redirect("/login")
+            self.send(401, pages.page("Sign in first", "<p>You are not signed in. <a href=/login>Sign in</a></p>", bare=True))
+
+        def login(self, req):
+            """GET /login shows the sign-in page; POST checks the password and hands out the pass."""
+            s = app.settings
+            if req.method != "POST":
+                if self.authed() and not req.has("changed"):
+                    return self.redirect("/")
+                note = "Password changed. Sign in with the new password." if req.has("changed") else ""
+                return self.send(200, pages.login_page(s["admin_user"], note, False))
+            self.read_form(req)
+            if app.sessions.locked():
+                return self.send(200, pages.login_page(s["admin_user"], "Too many wrong tries. Wait a minute, then try again."))
+            if not hmac.compare_digest(req.arg("password").encode(), str(s["admin_password"]).encode()):
+                app.sessions.wrong()
+                app.log.add("Wrong password on the sign-in page")
+                return self.send(200, pages.login_page(s["admin_user"], "Wrong password. Capital letters matter."))
+            app.sessions.right()
+            tok = app.sessions.new()
+            app.log.add("Signed in on the web pages")
+            self.send(303, "", headers={"Location": "/", "Set-Cookie": sessmod.cookie(tok, req.has("keep"))})
+
+        def logout(self):
+            app.sessions.forget(self.token())
+            self.send(303, "", headers={"Location": "/login", "Set-Cookie": sessmod.clear_cookie()})
 
         # ---- methods ----
         def do_HEAD(self):
@@ -96,8 +133,10 @@ def make_handler(app):
         def handle_req(self, method):
             try:
                 req = Request(self, method)
+                if method in ("POST", "PUT"):
+                    self.close_connection = True      # an answer sent before the form was read must not leave it on the line
                 # captive portal: while the setup hotspot is open, everything leads to /setup
-                if app.wifi.ap and not req.path.startswith(("/setup", "/static/", "/preview.png")):
+                if app.wifi.ap and not req.path.startswith(("/setup", "/static/", "/preview.png", "/login", "/logout")):
                     host = (self.headers.get("Host") or "").split(":")[0]
                     if host not in (wifimod.AP_ADDR,) or req.path in ("/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"):
                         return self.redirect("http://%s/setup" % wifimod.AP_ADDR)
@@ -105,14 +144,18 @@ def make_handler(app):
                     return self.static(req.path[8:])
                 if req.path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"):
                     return self.icon()
+                if req.path == "/login" and method in ("GET", "POST"):
+                    return self.login(req)
+                if req.path == "/logout" and method == "POST":
+                    return self.logout()
                 route = routes.get(req.path)
                 if not route:
-                    return self.send(404, pages.page("Not found", "<p>No page here. <a href=/>Home</a></p>"))
+                    return self.send(404, pages.page("Not found", "<p>No page here. <a href=/>Home</a></p>", bare=True))
                 fn, public = route
                 guest = public == "guest" and app.settings["guest_scoreboard"]
                 setup_open = public == "setup" and app.wifi.ap
                 if not (public is True or guest or setup_open or self.authed()):
-                    return self.ask_password()
+                    return self.ask_password(method)
                 if method == "PUT":
                     return self.upload(req)
                 if method == "POST":
