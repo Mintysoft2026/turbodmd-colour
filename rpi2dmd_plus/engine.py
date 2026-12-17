@@ -220,13 +220,13 @@ class Engine:
 
     def _next_info(self, one=False):
         app = self.app
-        pages = app.live.PAGES
+        pages = app.info_pages()
         if one:
             # the next available page in the rotation
             start = getattr(self, "_info_next", 0)
             for i in range(len(pages)):
                 p = pages[(start + i) % len(pages)]
-                if app.live.available(p):
+                if app.info_available(p):
                     self._info_next = (start + i + 1) % len(pages)
                     self.info = self._info_screen(p)
                     return
@@ -234,7 +234,7 @@ class Engine:
             return
         while self.info_queue:
             p = self.info_queue.pop(0)
-            if app.live.available(p):
+            if app.info_available(p):
                 self.info = self._info_screen(p)
                 return
         self.info = None
@@ -381,7 +381,7 @@ class Engine:
     def show_info_now(self):
         """Run through every available live info page once."""
         with self.lock:
-            pages = [p for p in self.app.live.PAGES if self.app.live.available(p)]
+            pages = [p for p in self.app.info_pages() if self.app.info_available(p)]
             if not pages:
                 return False
             self.exit_note()

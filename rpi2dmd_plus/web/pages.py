@@ -430,7 +430,7 @@ def routes(app):
         sw = "".join('<div class=switch><span>%s%s</span>%s</div>' % (
             n, status_tag(L.err.get(k, "")) if k in L.err and s["feat_" + k] else "", check("feat_" + k, s["feat_" + k], ""))
             for k, n in (("weather", "Weather"), ("news", "News"), ("football", "Football"), ("trains", "Trains"),
-                         ("countdown", "Countdown"), ("timers", "Timers")))
+                         ("countdown", "Countdown"), ("feed", "Data feed"), ("timers", "Timers")))
         body = """<form method=post action=/features>
 <fieldset><legend>Feature switches</legend>%s
 <p>%s %s</p></fieldset>
@@ -440,8 +440,9 @@ def routes(app):
 <fieldset><legend>Football</legend>%s %s <small>Free key from football-data.org. Team number: e.g. 57 Arsenal, 64 Liverpool, 65 Man City, 66 Man Utd, 61 Chelsea, 73 Spurs.</small></fieldset>
 <fieldset><legend>Trains</legend>%s<br>%s %s %s <small>Free key from the Rail Data Marketplace (raildata.org.uk), Live Departure Board. Station codes like PAD or RDG.</small></fieldset>
 <fieldset><legend>Countdown</legend>%s %s</fieldset>
-<fieldset><legend>Home Assistant (MQTT)</legend>%s<br>%s %s<br>%s %s<br>
-<small>Status: %s. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small></fieldset>
+<fieldset><legend>MQTT: Home Assistant and the data feed</legend>%s<br>%s %s<br>%s %s<br>
+<small>Status: %s. This is the MQTT broker the board connects to: Home Assistant's Mosquitto add-on, or Mosquitto on the computer that runs Mintyserver. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small>
+<p>%s<br><small>Data feed: %s. Turn on <b>Data feed</b> in the switches at the top and the board shows the readings sent to this topic (by Mintyserver, or by a Home Assistant automation) as a live info screen. The board only listens: it never asks for a reading.</small></p></fieldset>
 <button class=big>Save</button></form>""" % (
             sw,
             text("info_every_min", s["info_every_min"], "Show a live info screen every", 3, "number", "min=0") + " minutes <small>(0 = only when asked)</small>",
@@ -455,16 +456,17 @@ def routes(app):
             secret("trains_key", bool(s["trains_key"]), "API key"), text("trains_from", s["trains_from"], "From", 4),
             text("trains_to", s["trains_to"], "To (optional)", 4), text("trains_rows", s["trains_rows"], "Rows", 2, "number", "min=1 max=8"),
             text("countdown_name", s["countdown_name"], "Name", 16), text("countdown_date", s["countdown_date"], "Date", 10, "date"),
-            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to Home Assistant</b>"),
+            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to the MQTT broker</b>"),
             text("mqtt_host", s["mqtt_host"], "Broker", 22), text("mqtt_port", s["mqtt_port"], "Port", 5, "number"),
             text("mqtt_user", s["mqtt_user"], "Username", 14), secret("mqtt_password", bool(s["mqtt_password"]), "Password", 14),
-            esc(app.mqtt.status()))
+            esc(app.mqtt.status()),
+            text("feed_prefix", s["feed_prefix"], "Feed topic", 34), esc(app.feed.status()))
         return page("Features", body, "/features")
 
     def save_features(req):
         f = req.form
         c = {}
-        for k in ("weather", "news", "football", "trains", "countdown", "timers", "mqtt"):
+        for k in ("weather", "news", "football", "trains", "countdown", "feed", "timers", "mqtt"):
             c["feat_" + k] = form_bool(req, "feat_" + k)
         c["info_every_min"] = form_int(req, "info_every_min", 0, 1440, 2)
         try:
@@ -479,6 +481,9 @@ def routes(app):
         c["countdown_name"] = c.get("countdown_name", s["countdown_name"]).upper()
         c["trains_from"], c["trains_to"] = c.get("trains_from", "").upper(), c.get("trains_to", "").upper()
         c["mqtt_port"] = form_int(req, "mqtt_port", 1, 65535, 1883)
+        if "feed_prefix" in f:
+            from ..feed import DEFAULT_PREFIX, clean_prefix
+            c["feed_prefix"] = clean_prefix(f["feed_prefix"]) or DEFAULT_PREFIX
         c["trains_rows"] = form_int(req, "trains_rows", 1, 8, 3)
         if "weather_text_colour" in f:
             c["weather_text_colour"] = gfx.rgb_hex(gfx.hex_rgb(f["weather_text_colour"]))

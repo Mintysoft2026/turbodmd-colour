@@ -530,8 +530,57 @@ class CountdownScreen(InfoScreen):
         return img
 
 
+class FeedScreen(InfoScreen):
+    """Data feed pieces (shared-contract.md): the name on the left, the reading on the right,
+    three to a page, lowest "order" first. The reading takes its colour from the piece's level
+    (ok green, warn amber, alert red). A stale piece keeps its colour but is shown dimmer."""
+    PITCH = 11
+    STALE_DIM = 0.35
+
+    def __init__(self, app, page, length_ms):
+        super().__init__(app, page, length_ms)
+        self.name = "data feed"
+        self.pieces = app.feed.list()
+        self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
+        self.cols = max(6, (self.W + 1) // 6)
+        self.pages = max(1, -(-len(self.pieces) // self.rows))
+        self.page_ms = max(1000, int(length_ms or 10000))
+        self.length_ms = self.page_ms * self.pages
+
+    def level_colour(self, level):
+        c = self.c
+        if self.app.settings["info_colours"] == "red":
+            return c.text
+        return {"ok": gfx.GREEN, "warn": gfx.AMBER, "alert": gfx.RED}.get(level, c.text)
+
+    def row_text(self, p):
+        """(name, reading): the full label if it fits beside the reading, otherwise the short one."""
+        text = p["text"][:self.cols]
+        room = self.cols - len(text) - 1
+        name = p["label"] if len(p["label"]) <= room else p["short"]
+        return name[:max(0, room)], text
+
+    def frame(self, ms):
+        img = self.blank()
+        n = min(self.pages - 1, int(ms // self.page_ms))
+        shown = self.pieces[n * self.rows:(n + 1) * self.rows]
+        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + 7)) // 2) if len(shown) < self.rows else \
+            max(0, (self.H - (self.PITCH * (self.rows - 1) + 7)) // 2)
+        now = time.time()
+        for i, p in enumerate(shown):
+            y = top + i * self.PITCH
+            name, text = self.row_text(p)
+            head, col = self.c.head, self.level_colour(p["level"])
+            if self.app.feed.stale(p, now):
+                head, col = gfx.dim(head, self.STALE_DIM), gfx.dim(col, self.STALE_DIM)
+            if name:
+                draw_text(img, name, 0, y, head)
+            draw_text(img, text, 0, y, col, align=2)
+        return img
+
+
 INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
-                "trains": TrainsScreen, "countdown": CountdownScreen}
+                "trains": TrainsScreen, "countdown": CountdownScreen, "feed": FeedScreen}
 
 
 # ---------------- scoreboard, timers ----------------

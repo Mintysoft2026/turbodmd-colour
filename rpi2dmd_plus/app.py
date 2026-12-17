@@ -12,6 +12,7 @@ from .live import Live
 from .localapi import LocalApi
 from .media import Library
 from .migrate import import_once
+from .feed import Feed
 from .mqtt_ha import HomeAssistant
 from .scoreboard import Scoreboard
 from .sessions import Sessions
@@ -48,6 +49,7 @@ class App:
         self.timers = Timers(self.changed)
         self.live = Live(self.settings, self.log)
         self.engine = Engine(self)
+        self.feed = Feed(self)
         self.mqtt = HomeAssistant(self)
         self.wifi = Wifi(self) if not simulate else _NoWifi()
         self.updater = Updater(self, root)
@@ -139,9 +141,18 @@ class App:
             return bool(s["gif_on"])
         if f == "schedule":
             return bool(s["schedule_on"])
-        if f in ("timers", "mqtt", "weather", "news", "football", "trains", "countdown"):
+        if f in ("timers", "mqtt", "weather", "news", "football", "trains", "countdown", "feed"):
             return bool(s["feat_" + f])
         return False
+
+    def info_pages(self):
+        """Live info pages in rotation order (the data feed comes last)."""
+        return list(self.live.PAGES) + ["feed"]
+
+    def info_available(self, page):
+        if page == "feed":
+            return bool(self.settings["feat_feed"]) and self.feed.count() > 0
+        return self.live.available(page)
 
     def set_feature(self, f, on):
         key = {"animations": "gif_on", "schedule": "schedule_on"}.get(f, "feat_" + f)

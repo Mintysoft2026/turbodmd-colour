@@ -74,6 +74,8 @@ DEFAULTS = {
     # --- features (each also a Home Assistant switch) ---
     "feat_weather": False, "feat_news": False, "feat_football": False, "feat_trains": False,
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": True, "feat_mqtt": False,
+    "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
+    "feed_prefix": "mintyserver/feed/turbodmd_colour",
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
     # live info settings

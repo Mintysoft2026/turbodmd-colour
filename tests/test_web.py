@@ -97,3 +97,18 @@ def test_upload(web):
     assert code == 200 and app.library.find("RED")
     code, _ = get(base + "/files/upload?dir=../../etc&name=x.gif", data=b"x", method="PUT")
     assert code == 400
+
+
+def test_features_page_has_the_data_feed(web):
+    app, base = web
+    code, body = get(base + "/features")
+    assert b"Data feed" in body and b"name=feed_prefix" in body.replace(b"'", b"").replace(b'"', b"")
+    assert b"mintyserver/feed/turbodmd_colour" in body
+    form = urllib.parse.urlencode({"feat_feed": "1", "feed_prefix": " home/pieces/ ", "mqtt_port": "1883"}).encode()
+    assert get(base + "/features", data=form)[0] in (200, 303)
+    assert app.settings["feat_feed"] and app.settings["feed_prefix"] == "home/pieces"
+    form = urllib.parse.urlencode({"feed_prefix": "bad/#", "mqtt_port": "1883"}).encode()
+    get(base + "/features", data=form)
+    assert not app.settings["feat_feed"] and app.settings["feed_prefix"] == "mintyserver/feed/turbodmd_colour"
+    code, body = get(base + "/diag.txt")
+    assert b"Data feed: off" in body

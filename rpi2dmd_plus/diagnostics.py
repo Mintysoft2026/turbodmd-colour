@@ -41,7 +41,9 @@ def problems(app):
     if r:
         p.append("The app has restarted by itself %d time(s) since the Pi started (see the event log)." % r)
     if s["feat_mqtt"] and not app.mqtt.connected:
-        p.append("Home Assistant is turned on but not connected: %s. Check the broker address, username and password on the Features page." % app.mqtt.status())
+        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the broker address, username and password on the Features page." % app.mqtt.status())
+    if s["feat_feed"] and not s["feat_mqtt"]:
+        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Turn on \"Connect to the MQTT broker\" on the Features page.")
     for page in ("weather", "news", "football", "trains"):
         e = app.live.err.get(page, "")
         if s["feat_" + page] and e and not e.startswith("ok"):
@@ -99,6 +101,7 @@ def report(app):
     add("Showing: %s" % app.engine.showing())
     add("Local API key: %s" % ("set" if s["api_key"] else "NOT SET (accepts any key)"))
     add("Home Assistant: %s" % app.mqtt.status())
+    add("Data feed: %s" % app.feed.status())
     for page in ("weather", "news", "football", "trains"):
         add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if s["feat_" + page] else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))
