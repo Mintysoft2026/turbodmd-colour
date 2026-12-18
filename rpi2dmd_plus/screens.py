@@ -533,9 +533,11 @@ class CountdownScreen(InfoScreen):
 class FeedScreen(InfoScreen):
     """Data feed pieces (shared-contract.md): the name on the left, the reading on the right,
     three to a page, lowest "order" first. The reading takes its colour from the piece's level
-    (ok green, warn amber, alert red). A stale piece keeps its colour but is shown dimmer."""
+    (ok green, warn amber, alert red). A stale piece keeps its colour but is shown dimmer.
+    A piece with a range (min and max, or a unit of %) gets a thin bar under its row."""
     PITCH = 11
     STALE_DIM = 0.35
+    BAR_BACK = 0.22           # the unfilled part of a bar, as a fraction of its colour
 
     def __init__(self, app, page, length_ms):
         super().__init__(app, page, length_ms)
@@ -560,13 +562,28 @@ class FeedScreen(InfoScreen):
         name = p["label"] if len(p["label"]) <= room else p["short"]
         return name[:max(0, room)], text
 
+    @staticmethod
+    def bar_fraction(p):
+        """How full the piece's bar is (0 to 1), or None if it has no bar: it needs a number
+        and a range, where a unit of % means 0 to 100."""
+        v, lo, hi = p["value"], p["min"], p["max"]
+        if v is None:
+            return None
+        if lo is None and hi is None and p["unit"].strip() == "%":
+            lo, hi = 0, 100
+        if lo is None or hi is None or hi <= lo:
+            return None
+        return max(0.0, min(1.0, (v - lo) / float(hi - lo)))
+
     def frame(self, ms):
         img = self.blank()
         n = min(self.pages - 1, int(ms // self.page_ms))
         shown = self.pieces[n * self.rows:(n + 1) * self.rows]
-        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + 7)) // 2) if len(shown) < self.rows else \
-            max(0, (self.H - (self.PITCH * (self.rows - 1) + 7)) // 2)
+        bars = [self.bar_fraction(p) for p in shown]
+        last = 10 if shown and bars[-1] is not None else 7          # the last row's height, with its bar
+        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + last)) // 2)
         now = time.time()
+        d = ImageDraw.Draw(img)
         for i, p in enumerate(shown):
             y = top + i * self.PITCH
             name, text = self.row_text(p)
@@ -576,6 +593,11 @@ class FeedScreen(InfoScreen):
             if name:
                 draw_text(img, name, 0, y, head)
             draw_text(img, text, 0, y, col, align=2)
+            if bars[i] is not None and y + 9 < self.H:
+                full = int(round(bars[i] * self.W))
+                d.rectangle([0, y + 8, self.W - 1, y + 9], fill=gfx.dim(col, self.BAR_BACK))
+                if full > 0:
+                    d.rectangle([0, y + 8, full - 1, y + 9], fill=col)
         return img
 
 

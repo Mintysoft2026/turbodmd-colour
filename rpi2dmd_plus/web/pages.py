@@ -31,10 +31,39 @@ def page(title, body, active="", refresh=None, bare=False):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
-            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
+            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
+            "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
             "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
         meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+
+
+MANIFEST = {
+    "name": APP_NAME, "short_name": APP_NAME, "start_url": "/", "scope": "/", "display": "standalone",
+    "background_color": "#000000", "theme_color": "#08090c",
+    "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+              {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}],
+}
+
+
+def install_page(version):
+    """Shown while a version installs: a progress bar that follows the board, through the restart."""
+    body = ("""<p id=ust>Installing version %(v)s...</p>
+<progress id=ubar max=100 value=0 style="width:100%%;height:1.6em"></progress>
+<p><small id=uhint>The panel shows the same progress. The board restarts by itself when the new version is in place, and this page then says so. Leave it open.</small></p>
+<noscript><p>Open the <a href=/updates>Updates page</a> again in a minute.</p></noscript>
+<script>(function(){var from="%(now)s",st=document.getElementById("ust"),bar=document.getElementById("ubar"),gone=false,stop=false;
+function end(t,cls){stop=true;st.textContent=t;if(cls)st.className=cls;bar.value=100;setTimeout(function(){location="/updates"},4000)}
+function tick(){if(stop)return;
+fetch("/api/update",{cache:"no-store"}).then(function(r){if(r.status==401){location="/updates";stop=true;throw 0}return r.json()}).then(function(d){
+if(d.version!=from)return end("Version "+d.version+" is installed and running.","ok");
+if(gone&&!d.busy)return end("The board restarted and is still on version "+d.version+". The Updates page says why.","bad-t");
+if(d.busy){bar.value=d.pct||0;st.textContent=d.step=="INSTALLING"?"Installing version %(v)s...":d.step=="RESTARTING"?"Restarting...":"Downloading version %(v)s: "+(d.pct||0)+"%%"}
+else if(d.error){stop=true;st.textContent="The update did not install: "+d.error;st.className="bad-t";bar.value=0;
+document.getElementById("uhint").innerHTML="Nothing has changed on the board. <a href=/updates>Back to Updates</a>"}
+}).catch(function(){if(stop)return;gone=true;bar.removeAttribute("value");st.textContent="Restarting. This takes about half a minute..."})}
+setInterval(tick,1000);tick()})()</script>""") % {"v": esc(version), "now": esc(VERSION)}
+    return page("Installing", body, "/updates")
 
 
 SHOW_JS = ("var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
@@ -647,8 +676,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
                 if s["skip_version"] == u.latest["version"]:
                     s.update({"skip_version": ""})
                 u.install(u.latest)
-                return page("Installing", "<p>Installing version %s. Watch the panel for the progress bar; the app restarts by itself. "
-                                          "This page reloads in a minute.</p>" % esc(u.latest["version"]), refresh="60;url=/updates")
+                return install_page(u.latest["version"])
             elif a == "rollback":
                 if u.switch_back():
                     return page("Switching back", "<p>Switching back and restarting...</p>", refresh="20;url=/updates")
@@ -658,7 +686,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
                         if u.available():
                             s.update({"skip_version": u.latest["version"]})
                         u.install(r)
-                        return page("Installing", "<p>Installing version %s...</p>" % esc(r["version"]), refresh="60;url=/updates")
+                        return install_page(r["version"])
             elif a == "unskip":
                 s.update({"skip_version": ""})
             elif a == "save":
@@ -768,4 +796,5 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),
         "/diag": (diag, False), "/diag.txt": (diag_txt, False), "/info": (info, False),
         "/preview.png": (preview, False), "/api/state": (api_state, False),
+        "/api/update": (lambda req: app.updater.progress_state(), False),
     }

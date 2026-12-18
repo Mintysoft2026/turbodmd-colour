@@ -128,10 +128,10 @@ def lit(img, box):
 def test_page_layout_colours_and_dimmer_when_stale(app):
     app.settings.update({"info_colours": "follow", "colour_mode": "one", "colour": "#0000ff"})
     now = time.time()
-    send(app, "a", piece(order=1, label="LEXUS BATTERY", text="67%", level="ok"))
-    send(app, "b", piece(order=2, label="POWERWALL", text="12%", level="alert"))
-    send(app, "c", piece(order=3, label="FIAT BATTERY", text="40%", level="warn", ts=now - 9 * 3600))
-    send(app, "d", piece(order=4, label="OUTSIDE", text="4C", level=""))
+    send(app, "a", piece(order=1, label="LEXUS BATTERY", text="67%", level="ok", value=None))
+    send(app, "b", piece(order=2, label="POWERWALL", text="12%", level="alert", value=None))
+    send(app, "c", piece(order=3, label="FIAT BATTERY", text="40%", level="warn", ts=now - 9 * 3600, value=None))
+    send(app, "d", piece(order=4, label="OUTSIDE", text="4C", level="", value=None))
     sc = screens.FeedScreen(app, "feed", 5000)
     assert sc.pages == 2 and sc.length_ms == 10000 and sc.name == "data feed"
     img = sc.frame(0)
@@ -141,6 +141,29 @@ def test_page_layout_colours_and_dimmer_when_stale(app):
     assert right(2) == {gfx.dim(gfx.AMBER, sc.STALE_DIM)}                # stale: same colour, dimmer
     assert lit(img, (0, 1, 60, 8)) == {gfx.dim((0, 0, 255), 0.6)}        # the name, in the heading colour
     assert lit(sc.frame(5000), (W - 12, 0, W, 32)) == {(0, 0, 255)}      # page 2: no level = the usual colour
+
+
+def test_bar_under_a_piece_with_a_range(app):
+    f = screens.FeedScreen.bar_fraction
+    base = {"value": 67, "unit": "%", "min": None, "max": None}
+    assert f(base) == 0.67                                               # % means 0 to 100
+    assert f(dict(base, unit="KW")) is None                              # no range: no bar
+    assert f(dict(base, unit="KW", min=0, max=134)) == 0.5
+    assert f(dict(base, value=None)) is None and f(dict(base, min=5, max=5)) is None
+    assert f(dict(base, value=250)) == 1.0 and f(dict(base, value=-3)) == 0.0
+    app.settings.update({"info_colours": "follow", "colour_mode": "one", "colour": "#0000ff"})
+    send(app, "a", piece(order=1, text="50%", value=50, level="ok"))
+    send(app, "b", piece(order=2, text="4C", value=4, unit="C", min=None, max=None, level="ok"))
+    send(app, "c", piece(order=3, text="25%", value=25, level="alert", ts=time.time() - 9 * 3600))
+    sc = screens.FeedScreen(app, "feed", 5000)
+    img = sc.frame(0)
+    W, H = app.size
+    back = gfx.dim(gfx.GREEN, sc.BAR_BACK)
+    assert lit(img, (0, 8, W // 2, 10)) == {gfx.GREEN} and lit(img, (W // 2, 8, W, 10)) == {back}
+    assert lit(img, (0, 19, W, 21)) == set()                             # no range: no bar
+    red = gfx.dim(gfx.RED, sc.STALE_DIM)                                 # stale: the bar is dimmer too
+    assert lit(img, (0, 30, W // 4, 32)) == {red} and lit(img, (W // 4, 30, W, 32)) == {gfx.dim(red, sc.BAR_BACK)}
+    assert lit(img, (W - 17, 22, W, 29)) == {red}                        # all three rows and bars fit on the panel
 
 
 def test_short_name_when_the_label_will_not_fit(app):
@@ -175,7 +198,7 @@ def test_mqtt_subscribes_and_says_what_it_can_do(app):
     body, retained = c.sent[app.mqtt.base + "/capabilities"]
     caps = json.loads(body)
     assert retained and caps["product"] == "turbodmd-colour" and caps["feed"] == 1 and caps["feed_on"] is True
-    assert caps["max_pieces"] == 24 and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
+    assert caps["max_pieces"] == 24 and caps["bars"] is True and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
     app.mqtt._on_message(c, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
     assert app.feed.count() == 1
     app.mqtt._on_message(c, None, Msg(app.mqtt.base + "/message/set", b"HELLO"))     # the remote control still works

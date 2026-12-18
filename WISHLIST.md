@@ -1,11 +1,16 @@
 # TurboDMD Colour wishlist
 
-Features Paul has asked for, to go into a future version. Each new version goes up by 0.1
-(1.0.0, then 1.1.0, 1.2.0 ...).
+Features Paul has asked for, to go into a future version. TurboDMD Colour and TurboDMD share
+the first two numbers of the version (2.1); each has its own third number.
 
-## Next version (1.2.0)
+## Next version
 
 (Nothing yet.)
+
+## Done in 2.1.0 (18 Dec 2026)
+
+Data feed over MQTT (pieces as a live info screen, colour per reading, bars, stale readings
+dimmer); progress bar on the Updates page; new home-screen icons with an Android manifest.
 
 ## Done in 1.1.0 (17 Dec 2026)
 

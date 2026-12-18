@@ -136,7 +136,7 @@ def make_handler(app):
                 if method in ("POST", "PUT"):
                     self.close_connection = True      # an answer sent before the form was read must not leave it on the line
                 # captive portal: while the setup hotspot is open, everything leads to /setup
-                if app.wifi.ap and not req.path.startswith(("/setup", "/static/", "/preview.png", "/login", "/logout")):
+                if app.wifi.ap and not req.path.startswith(("/setup", "/static/", "/preview.png", "/login", "/logout", "/manifest.webmanifest")):
                     host = (self.headers.get("Host") or "").split(":")[0]
                     if host not in (wifimod.AP_ADDR,) or req.path in ("/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"):
                         return self.redirect("http://%s/setup" % wifimod.AP_ADDR)
@@ -144,6 +144,8 @@ def make_handler(app):
                     return self.static(req.path[8:])
                 if req.path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"):
                     return self.icon()
+                if req.path == "/manifest.webmanifest":      # lets Android add the board to the home screen with its icon
+                    return self.send(200, json.dumps(pages.MANIFEST), "application/manifest+json", {"Cache-Control": "max-age=3600"})
                 if req.path == "/login" and method in ("GET", "POST"):
                     return self.login(req)
                 if req.path == "/logout" and method == "POST":

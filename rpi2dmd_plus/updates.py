@@ -97,6 +97,7 @@ class Updater:
         self.error = ""
         self.checked_at = 0
         self.busy = False
+        self.progress = None
         self.last_auto_try = 0
         self.trial = self._read_trial()
         self.clean_temp()
@@ -197,11 +198,21 @@ class Updater:
         if self.busy:
             return False
         self.busy = True
+        self.error = ""
+        self.progress = {"pct": 0, "step": "UPDATING..."}
         threading.Thread(target=self._install, args=(rel,), name="install", daemon=True).start()
         return True
 
     def _progress(self, pct, msg="UPDATING..."):
+        self.progress = {"pct": int(pct), "step": msg}      # for the web page's progress bar
         self.app.engine.set_progress(pct, msg)
+
+    def progress_state(self):
+        """What the Updates page shows while a version installs."""
+        from . import VERSION
+        p = self.progress if self.busy else None
+        return {"version": VERSION, "busy": bool(self.busy), "pct": p["pct"] if p else None,
+                "step": p["step"] if p else "", "error": self.error or ""}
 
     def _install(self, rel):
         v = str(rel.get("version", ""))

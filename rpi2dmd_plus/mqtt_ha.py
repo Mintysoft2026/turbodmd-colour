@@ -57,7 +57,7 @@ class HomeAssistant:
         s = self.app.settings
         return {"product": PRODUCT, "version": VERSION, "feed": 1, "feed_on": bool(self.feed_prefix()),
                 "feed_prefix": feed.clean_prefix(s["feed_prefix"]), "cols": 15, "rows": 3, "scroll": False,
-                "colours": "rgb", "bars": False, "max_pieces": feed.MAX_PIECES}
+                "colours": "rgb", "bars": True, "max_pieces": feed.MAX_PIECES}
 
     def _connect(self):
         try:
