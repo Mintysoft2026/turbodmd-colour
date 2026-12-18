@@ -9,6 +9,7 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 - **Timers and countdowns**
 - **Live info**: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
 - **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)
+- **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown as a live info screen with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
 - **Wi-Fi setup hotspot** `RPI2DMD-Setup` when no Wi-Fi is found for 3 minutes
 - **Safe updates** from GitHub releases: 30-day automatic install, hold list, switch back, automatic roll-back
 - **Diagnostics**: panel tests, event log, a report you can email

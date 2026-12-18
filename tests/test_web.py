@@ -97,3 +97,56 @@ def test_upload(web):
     assert code == 200 and app.library.find("RED")
     code, _ = get(base + "/files/upload?dir=../../etc&name=x.gif", data=b"x", method="PUT")
     assert code == 400
+
+
+def test_features_page_has_the_data_feed(web):
+    app, base = web
+    code, body = get(base + "/features")
+    assert b"Data feed" in body and b"name=feed_prefix" in body.replace(b"'", b"").replace(b'"', b"")
+    assert b"mintyserver/feed/turbodmd_colour" in body
+    form = urllib.parse.urlencode({"feat_feed": "1", "feed_prefix": " home/pieces/ ", "mqtt_port": "1883"}).encode()
+    assert get(base + "/features", data=form)[0] in (200, 303)
+    assert app.settings["feat_feed"] and app.settings["feed_prefix"] == "home/pieces"
+    form = urllib.parse.urlencode({"feed_prefix": "bad/#", "mqtt_port": "1883"}).encode()
+    get(base + "/features", data=form)
+    assert not app.settings["feat_feed"] and app.settings["feed_prefix"] == "mintyserver/feed/turbodmd_colour"
+    code, body = get(base + "/diag.txt")
+    assert b"Data feed: off" in body
+
+
+def test_home_screen_icons_and_manifest(web):
+    import json
+    from PIL import Image
+    import io
+    _, base = web
+    code, body = get(base + "/manifest.webmanifest", auth=False)       # Android fetches it without signing in
+    m = json.loads(body)
+    assert code == 200 and m["name"] == "TurboDMD Colour" and m["display"] == "standalone"
+    for icon in m["icons"]:
+        code, png = get(base + icon["src"], auth=False)
+        assert code == 200 and "%dx%d" % Image.open(io.BytesIO(png)).size == icon["sizes"]
+    code, png = get(base + "/apple-touch-icon.png", auth=False)
+    assert code == 200 and Image.open(io.BytesIO(png)).size == (180, 180)
+    assert b"rel=manifest" in get(base + "/")[1] and b"rel=manifest" in get(base + "/login", auth=False)[1]
+
+
+def test_install_progress(web):
+    import json
+    app, base = web
+    assert get(base + "/api/update", auth=False)[0] == 401
+    d = json.loads(get(base + "/api/update")[1])
+    assert d == {"version": "2.1.0", "busy": False, "pct": None, "step": "", "error": ""}
+    u = app.updater
+    u.busy = True
+    try:
+        u._progress(42)
+        d = json.loads(get(base + "/api/update")[1])
+        assert d["busy"] and d["pct"] == 42 and d["step"] == "UPDATING..."
+        u._progress(100, "INSTALLING")
+        assert json.loads(get(base + "/api/update")[1])["step"] == "INSTALLING"
+    finally:
+        u.busy = False
+        app.engine.set_progress(None)
+    from rpi2dmd_plus.web import pages
+    html = pages.install_page("2.1.1")
+    assert "<progress" in html and "/api/update" in html and "2.1.1" in html and 'from="2.1.0"' in html

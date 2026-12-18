@@ -42,6 +42,16 @@ def board_id():
     return "TC-" + (s[-6:].upper() if s else "000000")
 
 
+def clock_synced():
+    """True once the Pi has the real time (it has no clock chip, so after a power cut it starts
+    with the time it last saw until the internet time arrives)."""
+    if os.path.exists("/run/systemd/timesync/synchronized"):
+        return True
+    if os.path.isdir("/run/systemd/timesync"):
+        return False
+    return time.time() > 1767225600          # another time service, or a PC: any date from 2026 on
+
+
 def model():
     return read("/sys/firmware/devicetree/base/model") or "unknown (not a Raspberry Pi?)"
 

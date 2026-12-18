@@ -1,0 +1,223 @@
+"""The data feed (shared-contract.md v0.3, section 3): pieces over MQTT shown as a Live info page."""
+import json
+import time
+
+import pytest
+
+from rpi2dmd_plus import feed, gfx, screens, system
+from rpi2dmd_plus.app import App
+
+PREFIX = "mintyserver/feed/turbodmd_colour"
+EXAMPLE = {"id": "lexus.battery", "label": "LEXUS BATTERY", "short": "LEX", "text": "67%", "value": 67, "unit": "%",
+           "level": "ok", "order": 10, "min": 0, "max": 100, "ts": 1797540000, "stale_after_s": 28800}
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(system, "clock_synced", lambda: True)
+    a = App(str(tmp_path / "state"), str(tmp_path / "media"), simulate=True)
+    a.settings.update({"feat_feed": True, "feat_mqtt": True})
+    return a
+
+
+def send(app, item, piece, prefix=PREFIX):
+    body = piece if isinstance(piece, bytes) else json.dumps(piece).encode()
+    return app.feed.message("%s/%s" % (prefix, item), body, PREFIX)
+
+
+def piece(**kw):
+    d = dict(EXAMPLE, ts=time.time())
+    d.update(kw)
+    return d
+
+
+def test_contract_example_is_taken(app):
+    assert len(json.dumps(EXAMPLE)) <= feed.MAX_BYTES
+    assert send(app, "lexus.battery", EXAMPLE)
+    (p,) = app.feed.list()
+    assert (p["label"], p["short"], p["text"], p["level"], p["order"]) == ("LEXUS BATTERY", "LEX", "67%", "ok", 10)
+    assert p["ts"] == 1797540000 and p["stale_after_s"] == 28800
+
+
+def test_other_topics_are_not_the_feed(app):
+    assert not app.feed.message("somewhere/else", b"{}", PREFIX)
+    assert send(app, "a/b", piece()) and app.feed.count() == 0          # an item id has no "/"
+    assert not send(app, "x", piece(), prefix="mintyserver/feed/turbodmd") and app.feed.count() == 0
+
+
+def test_empty_message_removes_the_piece(app):
+    send(app, "a", piece())
+    send(app, "b", piece())
+    send(app, "a", b"")
+    assert [p["id"] for p in app.feed.list()] == ["b"]
+
+
+def test_order_lowest_first(app):
+    send(app, "z", piece(order=1))
+    send(app, "a", piece(order=30))
+    send(app, "m", piece(order=2))
+    send(app, "n", {"text": "X"})                                       # no order: last
+    assert [p["id"] for p in app.feed.list()] == ["z", "m", "a", "n"]
+
+
+def test_at_most_24_pieces_but_updates_still_arrive(app):
+    for i in range(30):
+        send(app, "p%02d" % i, piece(order=i))
+    assert app.feed.count() == feed.MAX_PIECES == 24
+    send(app, "p03", piece(order=3, text="NEW"))
+    assert [p for p in app.feed.list() if p["id"] == "p03"][0]["text"] == "NEW"
+
+
+def test_too_big_and_rubbish_are_ignored(app):
+    send(app, "big", piece(label="X" * 400))
+    send(app, "bad", b"not json")
+    send(app, "list", b"[1,2]")
+    assert app.feed.count() == 0 and app.feed.ignored == 3
+
+
+def test_text_is_limited_and_other_characters_are_blank(app):
+    send(app, "t", piece(text="12°c outside and far too long", label="living room temperature", short="LIVING"))
+    (p,) = app.feed.list()
+    assert p["text"] == "12 C OUTSIDE AN" and p["label"] == "LIVING ROOM TEM" and p["short"] == "LIVI"
+    send(app, "u", {"text": None, "value": None})
+    assert [q for q in app.feed.list() if q["id"] == "u"][0]["text"] == "--"
+
+
+def test_stale_comes_from_the_piece_only(app):
+    now = time.time()
+    send(app, "old", piece(ts=now - 7 * 3600, stale_after_s=28800))      # 7 hours old, limit 8: fresh
+    send(app, "older", piece(ts=now - 9 * 3600, stale_after_s=28800))    # 9 hours old: stale
+    send(app, "nolimit", {"text": "1", "ts": now - 10 ** 7})             # no limit given: never stale
+    st = {p["id"]: app.feed.stale(p) for p in app.feed.list()}
+    assert st == {"old": False, "older": True, "nolimit": False}
+
+
+def test_no_stale_mark_until_the_board_has_the_time(app, monkeypatch):
+    send(app, "older", piece(ts=time.time() - 9 * 3600))
+    monkeypatch.setattr(system, "clock_synced", lambda: False)
+    assert not app.feed.stale(app.feed.list()[0])
+
+
+def test_mintyserver_status(app):
+    send(app, "a", piece())
+    p = app.feed.list()[0]
+    assert app.feed.server is None and not app.feed.stale(p)             # never published: ignored
+    app.feed.message("mintyserver/status", b"offline", PREFIX)
+    assert app.feed.stale(p)
+    app.feed.message("mintyserver/status", b"online", PREFIX)
+    assert not app.feed.stale(p)
+
+
+def test_pieces_are_a_live_info_page_not_a_message(app):
+    assert not app.info_available("feed") and "feed" in app.info_pages()
+    board = [list(r) for r in app.engine.board]
+    send(app, "a", piece())
+    assert app.info_available("feed")
+    assert not app.engine.note_mode and app.engine.board == board         # never a message, no hold time
+    assert app.engine.show_info_now()
+    assert isinstance(app.engine.info, screens.FeedScreen)
+    app.settings.update({"feat_feed": False})
+    assert not app.info_available("feed")
+
+
+def lit(img, box):
+    """The set of colours (not black) inside a box."""
+    return {c for _, c in img.crop(box).getcolors(4096) if c != (0, 0, 0)}
+
+
+def test_page_layout_colours_and_dimmer_when_stale(app):
+    app.settings.update({"info_colours": "follow", "colour_mode": "one", "colour": "#0000ff"})
+    now = time.time()
+    send(app, "a", piece(order=1, label="LEXUS BATTERY", text="67%", level="ok", value=None))
+    send(app, "b", piece(order=2, label="POWERWALL", text="12%", level="alert", value=None))
+    send(app, "c", piece(order=3, label="FIAT BATTERY", text="40%", level="warn", ts=now - 9 * 3600, value=None))
+    send(app, "d", piece(order=4, label="OUTSIDE", text="4C", level="", value=None))
+    sc = screens.FeedScreen(app, "feed", 5000)
+    assert sc.pages == 2 and sc.length_ms == 10000 and sc.name == "data feed"
+    img = sc.frame(0)
+    W = app.size[0]
+    right = lambda row: lit(img, (W - 20, 1 + row * 11, W, 8 + row * 11))
+    assert right(0) == {gfx.GREEN} and right(1) == {gfx.RED}
+    assert right(2) == {gfx.dim(gfx.AMBER, sc.STALE_DIM)}                # stale: same colour, dimmer
+    assert lit(img, (0, 1, 60, 8)) == {gfx.dim((0, 0, 255), 0.6)}        # the name, in the heading colour
+    assert lit(sc.frame(5000), (W - 12, 0, W, 32)) == {(0, 0, 255)}      # page 2: no level = the usual colour
+
+
+def test_bar_under_a_piece_with_a_range(app):
+    f = screens.FeedScreen.bar_fraction
+    base = {"value": 67, "unit": "%", "min": None, "max": None}
+    assert f(base) == 0.67                                               # % means 0 to 100
+    assert f(dict(base, unit="KW")) is None                              # no range: no bar
+    assert f(dict(base, unit="KW", min=0, max=134)) == 0.5
+    assert f(dict(base, value=None)) is None and f(dict(base, min=5, max=5)) is None
+    assert f(dict(base, value=250)) == 1.0 and f(dict(base, value=-3)) == 0.0
+    app.settings.update({"info_colours": "follow", "colour_mode": "one", "colour": "#0000ff"})
+    send(app, "a", piece(order=1, text="50%", value=50, level="ok"))
+    send(app, "b", piece(order=2, text="4C", value=4, unit="C", min=None, max=None, level="ok"))
+    send(app, "c", piece(order=3, text="25%", value=25, level="alert", ts=time.time() - 9 * 3600))
+    sc = screens.FeedScreen(app, "feed", 5000)
+    img = sc.frame(0)
+    W, H = app.size
+    back = gfx.dim(gfx.GREEN, sc.BAR_BACK)
+    assert lit(img, (0, 8, W // 2, 10)) == {gfx.GREEN} and lit(img, (W // 2, 8, W, 10)) == {back}
+    assert lit(img, (0, 19, W, 21)) == set()                             # no range: no bar
+    red = gfx.dim(gfx.RED, sc.STALE_DIM)                                 # stale: the bar is dimmer too
+    assert lit(img, (0, 30, W // 4, 32)) == {red} and lit(img, (W // 4, 30, W, 32)) == {gfx.dim(red, sc.BAR_BACK)}
+    assert lit(img, (W - 17, 22, W, 29)) == {red}                        # all three rows and bars fit on the panel
+
+
+def test_short_name_when_the_label_will_not_fit(app):
+    send(app, "a", piece(label="LEXUS BATTERY", short="LEX", text="67% AT HOME NOW"))
+    sc = screens.FeedScreen(app, "feed", 5000)
+    assert sc.row_text(sc.pieces[0]) == ("LEX", "67% AT HOME NOW")
+    send(app, "a", piece(label="LEXUS BATTERY", short="LEX", text="67%"))
+    sc = screens.FeedScreen(app, "feed", 5000)
+    assert sc.row_text(sc.pieces[0]) == ("LEXUS BATTERY", "67%")
+
+
+class FakeClient:
+    def __init__(self):
+        self.sent, self.subs = {}, []
+
+    def publish(self, topic, payload, retain=False, **kw):
+        self.sent[topic] = (payload, retain)
+
+    def subscribe(self, topic, *a, **kw):
+        self.subs.append(topic)
+
+
+class Msg:
+    def __init__(self, topic, payload):
+        self.topic, self.payload = topic, payload
+
+
+def test_mqtt_subscribes_and_says_what_it_can_do(app):
+    c = FakeClient()
+    app.mqtt._on_connect(c, None, None, 0)
+    assert PREFIX + "/+" in c.subs and "mintyserver/status" in c.subs
+    body, retained = c.sent[app.mqtt.base + "/capabilities"]
+    caps = json.loads(body)
+    assert retained and caps["product"] == "turbodmd-colour" and caps["feed"] == 1 and caps["feed_on"] is True
+    assert caps["max_pieces"] == 24 and caps["bars"] is True and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
+    app.mqtt._on_message(c, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
+    assert app.feed.count() == 1
+    app.mqtt._on_message(c, None, Msg(app.mqtt.base + "/message/set", b"HELLO"))     # the remote control still works
+    assert app.engine.note_mode and app.feed.count() == 1
+
+
+def test_feed_off_means_no_subscription(app):
+    app.settings.update({"feat_feed": False})
+    c = FakeClient()
+    app.mqtt._on_connect(c, None, None, 0)
+    assert not [t for t in c.subs if t.startswith("mintyserver/")]
+    assert json.loads(c.sent[app.mqtt.base + "/capabilities"][0])["feed_on"] is False
+    app.mqtt._on_message(c, None, Msg(PREFIX + "/x", json.dumps(piece()).encode()))
+    assert app.feed.count() == 0
+
+
+def test_feed_topic_setting(app):
+    assert feed.clean_prefix(" home/feed/kitchen/ ") == "home/feed/kitchen"
+    assert feed.clean_prefix("mintyserver/#") == "" and feed.clean_prefix("a/+/b") == "" and feed.clean_prefix("") == ""
+    app.settings.update({"feed_prefix": "home/pieces"})
+    assert app.mqtt.feed_prefix() == "home/pieces" and app.mqtt._wanted()[-1] == "home/pieces"
+    assert "home/pieces" in app.feed.status()

@@ -1,13 +1,16 @@
 """Home Assistant over MQTT with discovery: the board appears as a device with no YAML.
-Same entities as the Runboard, plus an RGB light for the colour and a picture of the screen."""
+Same entities as the Runboard, plus an RGB light for the colour and a picture of the screen.
+
+The same connection also carries the data feed (feed.py): the board listens on
+<feed prefix>/+ and mintyserver/status, and says what it can do on <base>/capabilities."""
 import io
 import json
 import threading
 import time
 
-from . import APP_NAME, VERSION, gfx, system
+from . import APP_NAME, PRODUCT, VERSION, feed, gfx, system
 
-FEATURES = ["weather", "news", "football", "trains", "countdown", "timers", "animations", "schedule", "mqtt"]
+FEATURES = ["weather", "news", "football", "trains", "countdown", "feed", "timers", "animations", "schedule", "mqtt"]
 COLOUR_OPTIONS = list(gfx.COLOUR_MODES.values())
 
 
@@ -41,7 +44,20 @@ class HomeAssistant:
     # ---------------- connection ----------------
     def _wanted(self):
         s = self.app.settings
-        return (s["feat_mqtt"], s["mqtt_host"], int(s["mqtt_port"] or 1883), s["mqtt_user"], s["mqtt_password"])
+        return (s["feat_mqtt"], s["mqtt_host"], int(s["mqtt_port"] or 1883), s["mqtt_user"], s["mqtt_password"],
+                self.feed_prefix())
+
+    def feed_prefix(self):
+        """The topic the data feed is read from ("" = feed off or the topic is not usable)."""
+        s = self.app.settings
+        return feed.clean_prefix(s["feed_prefix"]) if s["feat_feed"] else ""
+
+    def capabilities(self):
+        """What this board can do with the data feed (shared-contract.md, "Abilities")."""
+        s = self.app.settings
+        return {"product": PRODUCT, "version": VERSION, "feed": 1, "feed_on": bool(self.feed_prefix()),
+                "feed_prefix": feed.clean_prefix(s["feed_prefix"]), "cols": 15, "rows": 3, "scroll": False,
+                "colours": "rgb", "bars": True, "max_pieces": feed.MAX_PIECES}
 
     def _connect(self):
         try:
@@ -49,7 +65,7 @@ class HomeAssistant:
         except ImportError:
             self.last_error = "paho-mqtt is not installed"
             return
-        on, host, port, user, pw = self._cfg = self._wanted()
+        on, host, port, user, pw, _prefix = self._cfg = self._wanted()
         try:
             c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.dev_id)
         except AttributeError:          # paho-mqtt 1.x
@@ -78,6 +94,7 @@ class HomeAssistant:
             except Exception:
                 pass
         self.connected = False
+        self.app.feed.clear()                    # the broker or the feed topic changed: start again
 
     def _on_connect(self, client, userdata, flags, rc, *a):
         ok = (rc == 0) if isinstance(rc, int) else not getattr(rc, "is_failure", False)
@@ -90,6 +107,12 @@ class HomeAssistant:
         self.app.log.add("Home Assistant: connected to " + self.app.settings["mqtt_host"])
         client.subscribe(self.base + "/+/set")
         client.subscribe(self.base + "/feature/+/set")
+        self._feed_prefix = self.feed_prefix()
+        self.app.feed.clear()                    # the broker sends every retained piece again
+        if self._feed_prefix:
+            client.subscribe(self._feed_prefix + "/+")
+            client.subscribe(feed.STATUS_TOPIC)
+        client.publish(self.base + "/capabilities", json.dumps(self.capabilities()), retain=True)
         self._discovery(client)
         client.publish(self.base + "/status", "online", retain=True)
         self.dirty.set()
@@ -100,6 +123,11 @@ class HomeAssistant:
         self.connected = False
 
     def _on_message(self, client, userdata, msg):
+        if not msg.topic.startswith(self.base + "/"):
+            prefix = getattr(self, "_feed_prefix", "")
+            if prefix:
+                self.app.feed.message(msg.topic, msg.payload, prefix)
+            return
         t = msg.topic[len(self.base) + 1:]
         if not t.endswith("/set"):
             return
@@ -185,7 +213,7 @@ class HomeAssistant:
         for f in FEATURES:
             if f == "mqtt":
                 continue
-            nice = "Brightness schedule" if f == "schedule" else f.capitalize()
+            nice = {"schedule": "Brightness schedule", "feed": "Data feed"}.get(f, f.capitalize())
             self._cfgmsg(c, "switch", "f_" + f, dict(st, name=nice, cmd_t="~/feature/%s/set" % f,
                                                      val_tpl="{{ value_json.f_%s }}" % f, ent_cat="config"))
 

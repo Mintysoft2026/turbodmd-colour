@@ -30,7 +30,7 @@ FAMILY_CSS_SHA256 = "1c4ac405468b937c5c7c38cf22283406a722609c6f2f5868b85cd6422a9
 
 
 def test_names():
-    assert rpi2dmd_plus.VERSION.startswith("2.0.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
+    assert rpi2dmd_plus.VERSION.startswith("2.1.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
     assert system.board_id().startswith("TC-") and len(system.board_id()) == 9
     assert wifi.HOTSPOT == "TurboDMD-Colour-Setup"
     assert os.path.exists(os.path.join(ROOT, "release-notes", "v%s.md" % rpi2dmd_plus.VERSION))
@@ -192,7 +192,7 @@ def test_same_menu_on_every_page(web):
         assert code == 200
         nav = body.split("<nav>")[1].split("</nav>")[0]
         assert re.findall(r">([^<]+)</a>", nav) == want, p
-        assert "/static/family.css" in body and "TurboDMD Colour v2.0." in body and " · TC-" in body, p
+        assert "/static/family.css" in body and "TurboDMD Colour v2.1." in body and " · TC-" in body, p
 
 
 def test_home_warns_until_password_changed_and_shows_updates(web):

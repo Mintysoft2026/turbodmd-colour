@@ -31,10 +31,39 @@ def page(title, body, active="", refresh=None, bare=False):
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
-            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
+            "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
+            "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
             "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
         meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+
+
+MANIFEST = {
+    "name": APP_NAME, "short_name": APP_NAME, "start_url": "/", "scope": "/", "display": "standalone",
+    "background_color": "#000000", "theme_color": "#08090c",
+    "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+              {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"}],
+}
+
+
+def install_page(version):
+    """Shown while a version installs: a progress bar that follows the board, through the restart."""
+    body = ("""<p id=ust>Installing version %(v)s...</p>
+<progress id=ubar max=100 value=0 style="width:100%%;height:1.6em"></progress>
+<p><small id=uhint>The panel shows the same progress. The board restarts by itself when the new version is in place, and this page then says so. Leave it open.</small></p>
+<noscript><p>Open the <a href=/updates>Updates page</a> again in a minute.</p></noscript>
+<script>(function(){var from="%(now)s",st=document.getElementById("ust"),bar=document.getElementById("ubar"),gone=false,stop=false;
+function end(t,cls){stop=true;st.textContent=t;if(cls)st.className=cls;bar.value=100;setTimeout(function(){location="/updates"},4000)}
+function tick(){if(stop)return;
+fetch("/api/update",{cache:"no-store"}).then(function(r){if(r.status==401){location="/updates";stop=true;throw 0}return r.json()}).then(function(d){
+if(d.version!=from)return end("Version "+d.version+" is installed and running.","ok");
+if(gone&&!d.busy)return end("The board restarted and is still on version "+d.version+". The Updates page says why.","bad-t");
+if(d.busy){bar.value=d.pct||0;st.textContent=d.step=="INSTALLING"?"Installing version %(v)s...":d.step=="RESTARTING"?"Restarting...":"Downloading version %(v)s: "+(d.pct||0)+"%%"}
+else if(d.error){stop=true;st.textContent="The update did not install: "+d.error;st.className="bad-t";bar.value=0;
+document.getElementById("uhint").innerHTML="Nothing has changed on the board. <a href=/updates>Back to Updates</a>"}
+}).catch(function(){if(stop)return;gone=true;bar.removeAttribute("value");st.textContent="Restarting. This takes about half a minute..."})}
+setInterval(tick,1000);tick()})()</script>""") % {"v": esc(version), "now": esc(VERSION)}
+    return page("Installing", body, "/updates")
 
 
 SHOW_JS = ("var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
@@ -430,7 +459,7 @@ def routes(app):
         sw = "".join('<div class=switch><span>%s%s</span>%s</div>' % (
             n, status_tag(L.err.get(k, "")) if k in L.err and s["feat_" + k] else "", check("feat_" + k, s["feat_" + k], ""))
             for k, n in (("weather", "Weather"), ("news", "News"), ("football", "Football"), ("trains", "Trains"),
-                         ("countdown", "Countdown"), ("timers", "Timers")))
+                         ("countdown", "Countdown"), ("feed", "Data feed"), ("timers", "Timers")))
         body = """<form method=post action=/features>
 <fieldset><legend>Feature switches</legend>%s
 <p>%s %s</p></fieldset>
@@ -440,8 +469,9 @@ def routes(app):
 <fieldset><legend>Football</legend>%s %s <small>Free key from football-data.org. Team number: e.g. 57 Arsenal, 64 Liverpool, 65 Man City, 66 Man Utd, 61 Chelsea, 73 Spurs.</small></fieldset>
 <fieldset><legend>Trains</legend>%s<br>%s %s %s <small>Free key from the Rail Data Marketplace (raildata.org.uk), Live Departure Board. Station codes like PAD or RDG.</small></fieldset>
 <fieldset><legend>Countdown</legend>%s %s</fieldset>
-<fieldset><legend>Home Assistant (MQTT)</legend>%s<br>%s %s<br>%s %s<br>
-<small>Status: %s. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small></fieldset>
+<fieldset><legend>MQTT: Home Assistant and the data feed</legend>%s<br>%s %s<br>%s %s<br>
+<small>Status: %s. This is the MQTT broker the board connects to: Home Assistant's Mosquitto add-on, or Mosquitto on the computer that runs Mintyserver. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small>
+<p>%s<br><small>Data feed: %s. Turn on <b>Data feed</b> in the switches at the top and the board shows the readings sent to this topic (by Mintyserver, or by a Home Assistant automation) as a live info screen. The board only listens: it never asks for a reading.</small></p></fieldset>
 <button class=big>Save</button></form>""" % (
             sw,
             text("info_every_min", s["info_every_min"], "Show a live info screen every", 3, "number", "min=0") + " minutes <small>(0 = only when asked)</small>",
@@ -455,16 +485,17 @@ def routes(app):
             secret("trains_key", bool(s["trains_key"]), "API key"), text("trains_from", s["trains_from"], "From", 4),
             text("trains_to", s["trains_to"], "To (optional)", 4), text("trains_rows", s["trains_rows"], "Rows", 2, "number", "min=1 max=8"),
             text("countdown_name", s["countdown_name"], "Name", 16), text("countdown_date", s["countdown_date"], "Date", 10, "date"),
-            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to Home Assistant</b>"),
+            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to the MQTT broker</b>"),
             text("mqtt_host", s["mqtt_host"], "Broker", 22), text("mqtt_port", s["mqtt_port"], "Port", 5, "number"),
             text("mqtt_user", s["mqtt_user"], "Username", 14), secret("mqtt_password", bool(s["mqtt_password"]), "Password", 14),
-            esc(app.mqtt.status()))
+            esc(app.mqtt.status()),
+            text("feed_prefix", s["feed_prefix"], "Feed topic", 34), esc(app.feed.status()))
         return page("Features", body, "/features")
 
     def save_features(req):
         f = req.form
         c = {}
-        for k in ("weather", "news", "football", "trains", "countdown", "timers", "mqtt"):
+        for k in ("weather", "news", "football", "trains", "countdown", "feed", "timers", "mqtt"):
             c["feat_" + k] = form_bool(req, "feat_" + k)
         c["info_every_min"] = form_int(req, "info_every_min", 0, 1440, 2)
         try:
@@ -479,6 +510,9 @@ def routes(app):
         c["countdown_name"] = c.get("countdown_name", s["countdown_name"]).upper()
         c["trains_from"], c["trains_to"] = c.get("trains_from", "").upper(), c.get("trains_to", "").upper()
         c["mqtt_port"] = form_int(req, "mqtt_port", 1, 65535, 1883)
+        if "feed_prefix" in f:
+            from ..feed import DEFAULT_PREFIX, clean_prefix
+            c["feed_prefix"] = clean_prefix(f["feed_prefix"]) or DEFAULT_PREFIX
         c["trains_rows"] = form_int(req, "trains_rows", 1, 8, 3)
         if "weather_text_colour" in f:
             c["weather_text_colour"] = gfx.rgb_hex(gfx.hex_rgb(f["weather_text_colour"]))
@@ -642,8 +676,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
                 if s["skip_version"] == u.latest["version"]:
                     s.update({"skip_version": ""})
                 u.install(u.latest)
-                return page("Installing", "<p>Installing version %s. Watch the panel for the progress bar; the app restarts by itself. "
-                                          "This page reloads in a minute.</p>" % esc(u.latest["version"]), refresh="60;url=/updates")
+                return install_page(u.latest["version"])
             elif a == "rollback":
                 if u.switch_back():
                     return page("Switching back", "<p>Switching back and restarting...</p>", refresh="20;url=/updates")
@@ -653,7 +686,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
                         if u.available():
                             s.update({"skip_version": u.latest["version"]})
                         u.install(r)
-                        return page("Installing", "<p>Installing version %s...</p>" % esc(r["version"]), refresh="60;url=/updates")
+                        return install_page(r["version"])
             elif a == "unskip":
                 s.update({"skip_version": ""})
             elif a == "save":
@@ -763,4 +796,5 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),
         "/diag": (diag, False), "/diag.txt": (diag_txt, False), "/info": (info, False),
         "/preview.png": (preview, False), "/api/state": (api_state, False),
+        "/api/update": (lambda req: app.updater.progress_state(), False),
     }
