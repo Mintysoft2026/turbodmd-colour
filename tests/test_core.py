@@ -172,6 +172,12 @@ def test_daily_allowance_then_saved_data_until_tomorrow(tmp_path):
     t += 3600
     n = 0
     for i in range(2000):                      # hammer it for 20 hours, far faster than any setting allows
+        if L.poll("news", t + i * 36):
+            n += 1
+    assert n == L.DAY["news"] and "requests are used" in L.err["news"]        # the gap slowed it, then the day's allowance stopped it
+    L.GAP = dict(L.GAP, trains=1)                                             # and with no gap at all, the day's allowance still holds
+    n = 0
+    for i in range(2000):
         if L.poll("trains", t + i * 36):
             n += 1
     assert n == L.DAY["trains"] and "requests are used" in L.err["trains"] and "trains" in L.data
@@ -191,3 +197,8 @@ def test_only_the_changed_feed_is_asked_again(tmp_path):
     L.next = {p: 999 for p in L.PAGES}
     L.refetch_soon(["news"])
     assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["trains"] == 999
+
+
+def test_trains_are_asked_every_ten_minutes():
+    from rpi2dmd_plus import live
+    assert live.Live.EVERY["trains"] == 10 and live.Live.GAP["trains"] == 600

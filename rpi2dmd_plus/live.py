@@ -170,9 +170,9 @@ class Live:
     # between any two requests (changing a setting asks again, but never sooner than this).
     # DAY: the most requests in one day. When a limit is reached the board keeps showing the
     # data it already has, however old, until the source may be asked again.
-    EVERY = {"weather": 15, "news": 20, "football": 30, "trains": 2}
-    GAP = {"weather": 300, "news": 300, "football": 120, "trains": 60}
-    DAY = {"weather": 150, "news": 100, "football": 80, "trains": 800}
+    EVERY = {"weather": 15, "news": 20, "football": 30, "trains": 10}     # trains every 10 minutes (Paul, 18 Dec 2026)
+    GAP = {"weather": 300, "news": 300, "football": 120, "trains": 600}
+    DAY = {"weather": 150, "news": 100, "football": 80, "trains": 150}
 
     def __init__(self, settings, log, cache_path=None):
         self.s = settings
