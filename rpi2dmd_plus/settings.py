@@ -77,7 +77,7 @@ DEFAULTS = {
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
     "always_clock": True,             # a small red clock at the top right while feeds and animations show
-    "clock_size": "regular",          # regular (3 x 5 digits) or large (5 x 7)
+    "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits) or large (5 x 7)
     "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
     "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single readings: "m:lexus.odometer"
@@ -181,6 +181,10 @@ class Settings:
             d["gif_categories"] = []
         if not isinstance(d.get("gif_off"), list):
             d["gif_off"] = []
+        if not isinstance(d.get("clock_size"), (int, float)) or isinstance(d.get("clock_size"), bool):
+            d["clock_size"] = 16               # 2.2.0 could store a word here; it is the main clock's height
+        if d.get("corner_clock_size") not in ("regular", "large"):
+            d["corner_clock_size"] = "regular"
         if not isinstance(d.get("themes"), dict):
             d["themes"] = {}
         if d.get("update_url") == "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json":

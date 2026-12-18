@@ -277,7 +277,7 @@ def test_install_progress(web):
     app, base = web
     assert get(base + "/api/update", auth=False)[0] == 401
     d = json.loads(get(base + "/api/update")[1])
-    assert d == {"version": "2.2.0", "busy": False, "pct": None, "step": "", "error": ""}
+    assert d == {"version": "2.2.1", "busy": False, "pct": None, "step": "", "error": ""}
     u = app.updater
     u.busy = True
     try:
@@ -290,22 +290,35 @@ def test_install_progress(web):
         u.busy = False
         app.engine.set_progress(None)
     from rpi2dmd_plus.web import pages
-    html = pages.install_page("2.2.1")
-    assert "<progress" in html and "/api/update" in html and "2.2.1" in html and 'from="2.2.0"' in html
+    html = pages.install_page("2.2.2")
+    assert "<progress" in html and "/api/update" in html and "2.2.2" in html and 'from="2.2.1"' in html
 
 
 def test_feeds_setup_page(web):
     app, base = web
-    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})
+    app.settings.update({"always_clock": True, "corner_clock_size": "regular", "info_colours": "follow"})
     body = get(base + "/feeds")[1].decode()
     assert "Feeds setup" in body and "Regular clock always shown" in body
     body = get(base + "/feeds/setup")[1].decode()
     assert "Always show clock" in body and "Clock size" in body and "Colour of the feeds" in body and 'class="oo on"' in body
     post(base, "/feeds/setup", clock_size="large", info_colours="mixed")
-    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    assert app.settings["corner_clock_size"] == "large" and app.settings["clock_size"] == 16 and app.settings["info_colours"] == "mixed"
     post(base, "/feeds/setup", clock_size="huge", info_colours="pink")
-    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    assert app.settings["corner_clock_size"] == "large" and app.settings["clock_size"] == 16 and app.settings["info_colours"] == "mixed"
     post(base, "/feeds/toggle", k="clock", back="/feeds/setup")
     assert app.settings["always_clock"] is False and "Clock not shown" in get(base + "/feeds")[1].decode()
     assert "/feeds/setup" in get(base + "/display")[1].decode()
-    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})
+    app.settings.update({"always_clock": True, "corner_clock_size": "regular", "info_colours": "follow"})
+
+
+def test_feeds_pages_on_a_board_with_stored_settings(tmp_path):
+    """2.2.1: a board upgraded from 2.1.0 has the main clock's height stored as a number."""
+    import json
+    from rpi2dmd_plus.settings import Settings, DEFAULTS
+    assert DEFAULTS["clock_size"] == 16 and DEFAULTS["corner_clock_size"] == "regular"
+    for stored, want in (({"clock_size": 20, "schema": 2}, 20), ({"clock_size": "large", "schema": 3}, 16)):
+        p = tmp_path / ("s%s.json" % want)
+        p.write_text(json.dumps(stored))
+        s = Settings(str(p))
+        s.load()
+        assert s["clock_size"] == want and s["corner_clock_size"] == "regular"

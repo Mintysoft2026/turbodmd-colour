@@ -48,7 +48,7 @@ def _small_width(text):
 def corner_size(app, now=None):
     """(width, height) the clock needs, with a clear line to its left and beneath it."""
     text = corner_clock_text(app, now)
-    if app.settings["clock_size"] == "large":
+    if app.settings["corner_clock_size"] == "large":
         return text_width(text) + 2, 8
     return _small_width(text) + 2, 6
 
@@ -60,7 +60,7 @@ def draw_corner_clock(img, app, now=None):
     W = img.width
     ImageDraw.Draw(img).rectangle([W - w, 0, W - 1, h - 1], fill=(0, 0, 0))
     red = gfx.RED
-    if app.settings["clock_size"] == "large":
+    if app.settings["corner_clock_size"] == "large":
         _draw_text(img, text, W - w + 2, 0, red)
         return img
     x = W - w + 2
