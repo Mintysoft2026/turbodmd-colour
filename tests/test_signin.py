@@ -162,7 +162,7 @@ def test_programs_can_still_send_the_password(board):
 def test_show_buttons_on_every_password_box(board):
     app, port = board
     tok = sign_in(port)[3]
-    for path in ("/wifi", "/features", "/display", "/login?changed=1"):
+    for path in ("/wifi", "/feeds", "/display", "/login?changed=1"):
         body = call(port, "GET", path, cookie=tok)[2]
         assert body.count("type=password") == body.count(">Show</button>"), path
     body = call(port, "GET", "/wifi", cookie=tok)[2]

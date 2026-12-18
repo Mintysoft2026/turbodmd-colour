@@ -47,7 +47,7 @@ class App:
         self.size = self.backend.size
         self.scores = Scoreboard(os.path.join(state_dir, "scores.json"), self.changed)
         self.timers = Timers(self.changed)
-        self.live = Live(self.settings, self.log)
+        self.live = Live(self.settings, self.log, os.path.join(state_dir, "feeds-cache.json"))
         self.engine = Engine(self)
         self.feed = Feed(self)
         self.mqtt = HomeAssistant(self)
@@ -125,8 +125,10 @@ class App:
 
     def _settings_changed(self, changed):
         self.engine.refresh()
-        if any(k.startswith("feat_") or k.startswith(("weather_", "news_", "football_", "trains_")) for k in changed):
-            self.live.refetch_soon()
+        pages = [p for p in self.live.PAGES if any(k == "feat_" + p or k.startswith(p + "_") or
+                                                   (p == "weather" and k == "openweather_key") for k in changed)]
+        if pages:
+            self.live.refetch_soon(pages)
         if "timezone" in changed and not self.simulate:
             system.set_timezone(self.settings["timezone"])
         self.changed()
@@ -141,17 +143,17 @@ class App:
             return bool(s["gif_on"])
         if f == "schedule":
             return bool(s["schedule_on"])
-        if f in ("timers", "mqtt", "weather", "news", "football", "trains", "countdown", "feed"):
+        if f in ("mqtt", "weather", "news", "football", "trains", "countdown", "feed"):
             return bool(s["feat_" + f])
         return False
 
     def info_pages(self):
-        """Live info pages in rotation order (the data feed comes last)."""
+        """Feed pages in the order they are shown (readings sent to the board come last)."""
         return list(self.live.PAGES) + ["feed"]
 
     def info_available(self, page):
         if page == "feed":
-            return bool(self.settings["feat_feed"]) and self.feed.count() > 0
+            return bool(self.feed.shown())
         return self.live.available(page)
 
     def set_feature(self, f, on):
@@ -161,8 +163,6 @@ class App:
         self.settings.update({key: bool(on)})
         if f == "scoreboard" and not on and self.scores.game:
             self.scores.end_game(False)
-        if f == "timers" and not on:
-            self.timers.stop()
 
     # ---------------- commands shared by the web pages and Home Assistant ----------------
     def send_text(self, text):
@@ -184,19 +184,6 @@ class App:
         if what == "message":
             self.send_text(v)
             self.log_message(source)
-        elif what == "timer":
-            if not self.settings["feat_timers"]:
-                return
-            l = v.lower()
-            if l in ("stop", "0", ""):
-                self.timers.stop()
-            elif l == "pause":
-                self.timers.pause()
-            else:
-                label = ""
-                if " " in v:
-                    v, label = v.split(" ", 1)
-                self.timers.start(parse_duration(v), label)
         elif what == "brightness":
             try:
                 b = max(0, min(100, int(float(v))))
@@ -231,7 +218,7 @@ class App:
             elif v == "Last message":
                 self.engine.enter_note()
                 self.engine._arm_hold()
-            elif v == "Live info":
+            elif v in ("Feeds", "Live info"):
                 self.engine.show_info_now()
         elif what == "animation":
             if v.lower() in ("random", "random animation") or not v:

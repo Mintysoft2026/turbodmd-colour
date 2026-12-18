@@ -10,7 +10,7 @@ import time
 
 from . import APP_NAME, PRODUCT, VERSION, feed, gfx, system
 
-FEATURES = ["weather", "news", "football", "trains", "countdown", "feed", "timers", "animations", "schedule", "mqtt"]
+FEATURES = ["weather", "news", "football", "trains", "countdown", "feed", "animations", "schedule", "mqtt"]
 COLOUR_OPTIONS = list(gfx.COLOUR_MODES.values())
 
 
@@ -45,7 +45,7 @@ class HomeAssistant:
     def _wanted(self):
         s = self.app.settings
         return (s["feat_mqtt"], s["mqtt_host"], int(s["mqtt_port"] or 1883), s["mqtt_user"], s["mqtt_password"],
-                self.feed_prefix())
+                self.feed_prefix(), bool(s["use_ha"]))
 
     def feed_prefix(self):
         """The topic the data feed is read from ("" = feed off or the topic is not usable)."""
@@ -65,7 +65,7 @@ class HomeAssistant:
         except ImportError:
             self.last_error = "paho-mqtt is not installed"
             return
-        on, host, port, user, pw, _prefix = self._cfg = self._wanted()
+        on, host, port, user, pw, _prefix, _ha = self._cfg = self._wanted()
         try:
             c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.dev_id)
         except AttributeError:          # paho-mqtt 1.x
@@ -112,6 +112,8 @@ class HomeAssistant:
         if self._feed_prefix:
             client.subscribe(self._feed_prefix + "/+")
             client.subscribe(feed.STATUS_TOPIC)
+        if self.app.settings["use_ha"]:
+            client.subscribe(self.base + "/feed/+")        # readings sent by Home Assistant
         client.publish(self.base + "/capabilities", json.dumps(self.capabilities()), retain=True)
         self._discovery(client)
         client.publish(self.base + "/status", "online", retain=True)
@@ -129,6 +131,11 @@ class HomeAssistant:
                 self.app.feed.message(msg.topic, msg.payload, prefix)
             return
         t = msg.topic[len(self.base) + 1:]
+        if t.startswith("feed/"):
+            item = t[5:]
+            if self.app.settings["use_ha"] and item and "/" not in item and not any(ch.isspace() for ch in item):
+                self.app.feed.update(item, bytes(msg.payload), "h")
+            return
         if not t.endswith("/set"):
             return
         if t == "picture/set":
@@ -155,7 +162,7 @@ class HomeAssistant:
                 if self.connected and self.client:
                     if self._anim_options() != self._anims_sent:
                         self._anim_select(self.client)
-                    every = 5 if self.app.timers.running() else 60
+                    every = 60
                     if self.dirty.is_set() or time.time() - last_pub >= every:
                         if self.dirty.is_set():
                             time.sleep(0.5)       # let the panel switch to the new screen first
@@ -182,8 +189,8 @@ class HomeAssistant:
     def _discovery(self, c):
         st = {"stat_t": "~/state"}
         self._cfgmsg(c, "text", "message", {"name": "Message", "cmd_t": "~/message/set", "max": 255, "icon": "mdi:message-text"})
-        self._cfgmsg(c, "text", "timer", {"name": "Start timer (minutes or m:ss)", "cmd_t": "~/timer/set", "icon": "mdi:timer-outline"})
-        self._cfgmsg(c, "button", "timer_stop", {"name": "Stop timer", "cmd_t": "~/timer/set", "pl_prs": "stop", "icon": "mdi:timer-off"})
+        for old in ("text/%s/timer", "button/%s/timer_stop", "sensor/%s/timer_left", "switch/%s/f_timers"):   # Timers removed in 2.2.0
+            c.publish("homeassistant/%s/config" % (old % self.dev_id), "", retain=True)
         self._cfgmsg(c, "number", "brightness", dict(st, name="Brightness", cmd_t="~/brightness/set",
                                                      val_tpl="{{ value_json.brightness }}", min=0, max=100,
                                                      unit_of_meas="%", icon="mdi:brightness-6"))
@@ -199,13 +206,12 @@ class HomeAssistant:
         self._cfgmsg(c, "text", "picture", {"name": "Picture (link)", "cmd_t": "~/picture/set", "max": 255,
                                             "icon": "mdi:image"})
         self._cfgmsg(c, "select", "display", dict(st, name="Display", cmd_t="~/display/set", val_tpl="{{ value_json.display }}",
-                                                  ops=["Clock", "Last message", "Live info"], icon="mdi:television"))
+                                                  ops=["Clock", "Last message", "Feeds"], icon="mdi:television"))
         self._cfgmsg(c, "button", "random_anim", {"name": "Random animation", "cmd_t": "~/animation/set", "pl_prs": "random", "icon": "mdi:pinball"})
         c.publish("homeassistant/text/%s/animation/config" % self.dev_id, "", retain=True)       # 1.0: was a text box
         self._anim_select(c)
-        self._cfgmsg(c, "button", "info_now", {"name": "Show live info now", "cmd_t": "~/display/set", "pl_prs": "Live info", "icon": "mdi:information"})
+        self._cfgmsg(c, "button", "info_now", {"name": "Show the feeds now", "cmd_t": "~/display/set", "pl_prs": "Feeds", "icon": "mdi:information"})
         self._cfgmsg(c, "sensor", "showing", dict(st, name="Showing", val_tpl="{{ value_json.showing }}", icon="mdi:eye"))
-        self._cfgmsg(c, "sensor", "timer_left", dict(st, name="Timer", val_tpl="{{ value_json.timer }}", icon="mdi:timer"))
         self._cfgmsg(c, "sensor", "last_message", dict(st, name="Last message", val_tpl="{{ value_json.message }}", icon="mdi:message"))
         self._cfgmsg(c, "sensor", "cpu_temp", dict(st, name="CPU temperature", val_tpl="{{ value_json.cpu_temp }}",
                                                    unit_of_meas="°C", dev_cla="temperature", ent_cat="diagnostic"))
@@ -236,7 +242,6 @@ class HomeAssistant:
             "colour": gfx.COLOUR_MODES.get(s["colour_mode"], "One colour"),
             "display": app.engine.display_mode(),
             "showing": app.engine.showing(),
-            "timer": app.timers.text(),
             "message": board_text(app.engine.board)[:250],
             "cpu_temp": system.cpu_temp(),
             "animation": self._anim_state(),

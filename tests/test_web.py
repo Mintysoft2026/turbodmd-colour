@@ -10,7 +10,7 @@ import pytest
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
-PAGES = ["/", "/display", "/features", "/files", "/wifi", "/updates", "/diag", "/info",
+PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/wifi", "/updates", "/diag", "/info",
          "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
 
 
@@ -99,19 +99,161 @@ def test_upload(web):
     assert code == 400
 
 
-def test_features_page_has_the_data_feed(web):
+def post(base, path, **form):
+    return get(base + path, data=urllib.parse.urlencode(form).encode())
+
+
+def test_feeds_menu_rows_follow_the_setup(web):
     app, base = web
-    code, body = get(base + "/features")
-    assert b"Data feed" in body and b"name=feed_prefix" in body.replace(b"'", b"").replace(b'"', b"")
-    assert b"mintyserver/feed/turbodmd_colour" in body
-    form = urllib.parse.urlencode({"feat_feed": "1", "feed_prefix": " home/pieces/ ", "mqtt_port": "1883"}).encode()
-    assert get(base + "/features", data=form)[0] in (200, 303)
-    assert app.settings["feat_feed"] and app.settings["feed_prefix"] == "home/pieces"
-    form = urllib.parse.urlencode({"feed_prefix": "bad/#", "mqtt_port": "1883"}).encode()
-    get(base + "/features", data=form)
-    assert not app.settings["feat_feed"] and app.settings["feed_prefix"] == "mintyserver/feed/turbodmd_colour"
-    code, body = get(base + "/diag.txt")
-    assert b"Data feed: off" in body
+    app.settings.update({"feat_feed": False, "use_ha": False, "feat_mqtt": False})
+    body = get(base + "/feeds")[1].decode()
+    assert "TurboDMD Colour built-in feeds" in body and "Feed display schedule" in body
+    assert "Mintyserver" not in body and "Home Assistant feeds" not in body and ">Home Assistant<" in body and "Not used" in body
+    assert "class=one" in body and "ive info" not in body
+    app.settings.update({"feat_feed": True})
+    body = get(base + "/feeds")[1].decode()
+    assert "Mintyserver feeds" in body and "Mintyserver connection" in body and "Home Assistant feeds" not in body
+    app.settings.update({"feat_feed": False, "use_ha": True})
+    body = get(base + "/feeds")[1].decode()
+    assert "Home Assistant feeds" in body and "Home Assistant setup" in body and "Mintyserver" not in body
+    assert get(base + "/features")[0] == 200                     # the old address still lands on Feeds
+    app.settings.update({"use_ha": False})
+
+
+def test_builtin_feed_buttons(web):
+    app, base = web
+    app.settings.update({"feat_weather": False, "feat_football": False, "football_key": "", "countdown_date": ""})
+    body = get(base + "/feeds/builtin")[1].decode()
+    assert body.count('class="oo off"') >= 1 and "Sport" in body and "Travel" in body and "/feeds/set?f=weather" in body
+    assert 'class="oo na" disabled' in body and "Needs a date" in body              # countdown has no date
+    post(base, "/feeds/toggle", k="b:weather", back="/feeds/builtin")
+    assert app.settings["feat_weather"] is True
+    assert 'class="oo on"' in get(base + "/feeds/builtin")[1].decode()
+    post(base, "/feeds/toggle", k="b:weather", back="/feeds/builtin")
+    assert app.settings["feat_weather"] is False
+    # a feed that needs a key cannot be switched on, whatever is posted
+    body = get(base + "/feeds/group?g=sport")[1].decode()
+    assert "Enter key to enable" in body and 'class="oo na" disabled' in body
+    post(base, "/feeds/toggle", k="b:football", back="/feeds/group?g=sport")
+    assert app.settings["feat_football"] is False
+    post(base, "/feeds/set?f=football", football_key="KEY-ABC", football_team="57")
+    assert app.settings["football_key"] == "KEY-ABC"
+    body = get(base + "/feeds/group?g=sport")[1].decode()
+    assert 'class="oo off"' in body and "KEY-ABC" not in body
+    assert "KEY-ABC" not in get(base + "/feeds/set?f=football")[1].decode()
+    post(base, "/feeds/toggle", k="b:football", back="/feeds/group?g=sport")
+    assert app.settings["feat_football"] is True
+    post(base, "/feeds/set?f=football", football_key__clear="1", football_team="57")     # key removed: off again
+    assert app.settings["feat_football"] is False and app.settings["football_key"] == ""
+    # the toggle never sends the browser anywhere else
+    req = urllib.request.Request(base + "/feeds/toggle", data=b"k=x&back=//evil.example/")
+    req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    try:
+        urllib.request.build_opener(NoRedirect).open(req)
+        loc = ""
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location", "")
+    assert loc == "/feeds"
+
+
+def test_feed_settings_pages_save_and_go_back(web):
+    app, base = web
+    body = get(base + "/feeds/set?f=weather")[1].decode()
+    assert "savebar" in body and "Built-in feeds" in body and "details class=inf" in body
+    post(base, "/feeds/set?f=weather", weather_place="henley", weather_lat="51.53", weather_lon="-0.90", weather_postcode="")
+    assert app.settings["weather_place"] == "HENLEY" and app.settings["weather_lat"] == "51.53"
+    post(base, "/feeds/set?f=countdown", countdown_name="holiday", countdown_date="2099-01-01")
+    assert app.settings["countdown_name"] == "HOLIDAY"
+    assert 'class="oo off"' in get(base + "/feeds/builtin")[1].decode()
+
+
+def test_schedule_page_takes_whole_and_part_seconds(web):
+    app, base = web
+    app.settings.update({"info_secs": 3.5})
+    body = get(base + "/feeds/schedule")[1].decode()
+    assert "Feed display schedule" in body and "step=any" in body and 'value="3.5"' in body and "min=3 max=600" in body
+    post(base, "/feeds/schedule", info_every_min="4", info_secs="20")
+    assert app.settings["info_secs"] == 20 and app.settings["info_every_min"] == 4
+    post(base, "/feeds/schedule", info_every_min="4", info_secs="1000")
+    assert app.settings["info_secs"] == 600
+    assert "step=any" in get(base + "/display")[1].decode()
+
+
+def test_readings_by_group_and_single(web):
+    import json
+    app, base = web
+    app.settings.update({"feat_feed": True, "feed_groups_off": [], "feed_items_off": []})
+    for i, (item, label) in enumerate((("lexus.range", "RANGE"), ("lexus.odometer", "ODOMETER"), ("powerwall.battery", "POWERWALL"))):
+        app.feed.update(item, json.dumps({"label": label, "text": "%d MI" % i, "order": i}).encode())
+    app.feed.update("kitchen.temp", json.dumps({"label": "KITCHEN", "text": "21"}).encode(), "h")
+    body = get(base + "/feeds/source?src=m")[1].decode()
+    assert "Lexus" in body and "Powerwall" in body and "2 of 2 readings shown" in body and "Kitchen" not in body
+    assert len(app.feed.shown()) == 3                              # Home Assistant is off, so its reading is not shown
+    post(base, "/feeds/toggle", k="i:m:lexus.odometer", back="/feeds/readings?src=m&g=lexus")
+    assert [p["id"] for p in app.feed.shown()] == ["lexus.range", "powerwall.battery"]
+    assert "1 of 2 readings shown" in get(base + "/feeds/source?src=m")[1].decode()
+    body = get(base + "/feeds/readings?src=m&g=lexus")[1].decode()
+    assert "Odometer" in body and "1 MI" in body and body.count('class="oo off"') == 1
+    post(base, "/feeds/toggle", k="g:m:lexus", back="/feeds/source?src=m")
+    assert [p["id"] for p in app.feed.shown()] == ["powerwall.battery"]
+    post(base, "/feeds/toggle", k="g:m:lexus", back="/feeds/source?src=m")
+    post(base, "/feeds/toggle", k="i:m:lexus.odometer", back="/feeds")
+    assert len(app.feed.shown()) == 3
+    app.settings.update({"use_ha": True})
+    assert len(app.feed.shown()) == 4 and "Kitchen" in get(base + "/feeds/source?src=h")[1].decode()
+    app.settings.update({"use_ha": False, "feat_feed": False})
+    assert app.feed.shown() == [] and not app.info_available("feed")
+    app.feed.clear()
+
+
+def test_long_lists_are_split_over_pages(web):
+    import json
+    app, base = web
+    app.settings.update({"feat_feed": True})
+    for i in range(20):
+        app.feed.update("house.r%02d" % i, json.dumps({"label": "R%02d" % i, "text": "x", "order": i}).encode())
+    body = get(base + "/feeds/readings?src=m&g=house")[1].decode()
+    assert body.count("class=\"srow\"") + body.count("class=srow") <= 7 and "Page 1 of 4" in body and "R06" not in body
+    assert "R06" in get(base + "/feeds/readings?src=m&g=house&p=1")[1].decode()
+    app.feed.clear()
+    app.settings.update({"feat_feed": False})
+
+
+def test_connection_and_private_mintyserver_page(web):
+    app, base = web
+    app.settings.update({"feat_feed": False, "use_ha": False, "feat_mqtt": False, "mqtt_password": "SECRET-PW"})
+    body = get(base + "/feeds/connection")[1].decode()
+    assert "Do you want to use your TurboDMD Colour with Home Assistant?" in body and "mqtt_host" not in body
+    assert "/mintyserver" not in get(base + "/feeds")[1].decode() and "/mintyserver" not in get(base + "/")[1].decode()
+    body = get(base + "/mintyserver")[1].decode()
+    assert ("Caution - Do not activate MintyServer! Doing so could cause irreparable damage to your screen. "
+            "Don't say you weren't warned!!") in body.replace("&#x27;", "'")
+    post(base, "/feeds/toggle", k="mintyserver", back="/mintyserver")
+    assert app.settings["feat_feed"] is True
+    post(base, "/mintyserver", feed_prefix=" home/pieces/ ")
+    assert app.settings["feed_prefix"] == "home/pieces"
+    post(base, "/mintyserver", feed_prefix="bad/#")
+    assert app.settings["feed_prefix"] == "mintyserver/feed/turbodmd_colour"
+    body = get(base + "/feeds/connection")[1].decode()
+    assert "Mintyserver connection" in body and "mqtt_host" in body and "SECRET-PW" not in body and "pill bad" in body
+    post(base, "/feeds/connection", mqtt_host="192.0.2.9", mqtt_port="1883", mqtt_user="u")
+    assert app.settings["feat_mqtt"] is True and app.settings["mqtt_password"] == "SECRET-PW"
+    post(base, "/feeds/toggle", k="ha", back="/feeds/connection")
+    assert app.settings["use_ha"] is True and "Home Assistant setup" in get(base + "/feeds/connection")[1].decode()
+    app.settings.update({"feat_feed": False, "use_ha": False, "feat_mqtt": False})
+    assert b"Data feed: off" in get(base + "/diag.txt")[1]
+
+
+def test_timers_are_gone(web):
+    app, base = web
+    body = get(base + "/")[1].decode()
+    assert "Timer" not in body and "Show the feeds now" in body and "ive info" not in body
+    app.command("timer", "5")
+    assert not app.timers.running()
 
 
 def test_home_screen_icons_and_manifest(web):
@@ -135,7 +277,7 @@ def test_install_progress(web):
     app, base = web
     assert get(base + "/api/update", auth=False)[0] == 401
     d = json.loads(get(base + "/api/update")[1])
-    assert d == {"version": "2.1.0", "busy": False, "pct": None, "step": "", "error": ""}
+    assert d == {"version": "2.2.0", "busy": False, "pct": None, "step": "", "error": ""}
     u = app.updater
     u.busy = True
     try:
@@ -148,5 +290,22 @@ def test_install_progress(web):
         u.busy = False
         app.engine.set_progress(None)
     from rpi2dmd_plus.web import pages
-    html = pages.install_page("2.1.1")
-    assert "<progress" in html and "/api/update" in html and "2.1.1" in html and 'from="2.1.0"' in html
+    html = pages.install_page("2.2.1")
+    assert "<progress" in html and "/api/update" in html and "2.2.1" in html and 'from="2.2.0"' in html
+
+
+def test_feeds_setup_page(web):
+    app, base = web
+    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})
+    body = get(base + "/feeds")[1].decode()
+    assert "Feeds setup" in body and "Regular clock always shown" in body
+    body = get(base + "/feeds/setup")[1].decode()
+    assert "Always show clock" in body and "Clock size" in body and "Colour of the feeds" in body and 'class="oo on"' in body
+    post(base, "/feeds/setup", clock_size="large", info_colours="mixed")
+    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    post(base, "/feeds/setup", clock_size="huge", info_colours="pink")
+    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    post(base, "/feeds/toggle", k="clock", back="/feeds/setup")
+    assert app.settings["always_clock"] is False and "Clock not shown" in get(base + "/feeds")[1].decode()
+    assert "/feeds/setup" in get(base + "/display")[1].decode()
+    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})

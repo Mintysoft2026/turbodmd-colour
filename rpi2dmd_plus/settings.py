@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 2
+SCHEMA = 3
 
 SECRET_KEYS = {
     "admin_password", "api_key", "openweather_key", "football_key", "trains_key",
@@ -73,12 +73,17 @@ DEFAULTS = {
 
     # --- features (each also a Home Assistant switch) ---
     "feat_weather": False, "feat_news": False, "feat_football": False, "feat_trains": False,
-    "feat_countdown": False, "feat_scoreboard": False, "feat_timers": True, "feat_mqtt": False,
+    "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
+    "always_clock": True,             # a small red clock at the top right while feeds and animations show
+    "clock_size": "regular",          # regular (3 x 5 digits) or large (5 x 7)
+    "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
+    "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
+    "feed_items_off": [],             # and single readings: "m:lexus.odometer"
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
-    # live info settings
+    # feed settings
     "weather_lat": "51.51", "weather_lon": "-0.13", "weather_place": "LONDON",
     "weather_postcode": "", "openweather_key": "", "weather_text_colour": "#ffff00",
     "news_url": "https://feeds.bbci.co.uk/news/rss.xml",
@@ -156,6 +161,11 @@ class Settings:
                 d["hostname"] = DEFAULT_HOSTNAME
                 d["hostname_apply"] = True
                 self.migrated.append("Network name changed to %s.local" % DEFAULT_HOSTNAME)
+        if old < 3:
+            # 2.2.0: the Feeds pages. A board that already talks to a broker without the
+            # Mintyserver feed is taken to be a Home Assistant board. Timers are gone.
+            d["use_ha"] = bool(d.get("feat_mqtt")) and not d.get("feat_feed")
+            d["feat_timers"] = False
         d["schema"] = SCHEMA
         self.save()
 

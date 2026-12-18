@@ -3,7 +3,7 @@
 Who owns the screen, highest first (Runboard rules, plus the RPI2DMD extras):
   update progress > panel test > timer alarm > Wi-Fi setup > start-up screen > paused >
   requested animation > message pop-up over a game/timer > scoreboard > running timer >
-  message (Note) > live info > the normal loop (weather, GIF, clock, date as in the old app).
+  message (Note) > feeds > the normal loop (weather, GIF, clock, date as in the old app).
 """
 import random
 import threading
@@ -140,7 +140,7 @@ class Engine:
         return sc
 
     def _loop(self, now):
-        """Live info when due, else the normal loop."""
+        """The feeds when due, else the normal loop."""
         app = self.app
         if self.info and not self.info.done((now - self.info.t0) * 1000):
             return self.info
@@ -153,8 +153,9 @@ class Engine:
         every = float(self.s["info_every_min"] or 0)
         if every > 0 and now - self.last_info_end >= every * 60 and self.idle_boundary(now):
             self.last_info_end = now
-            self.info_queue = []
-            self._next_info(one=True)
+            # every switched-on feed, one after another
+            self.info_queue = [p for p in app.info_pages() if app.info_available(p)]
+            self._next_info()
             if self.info:
                 return self.info
         # GIF every N minutes (Runboard style)
@@ -268,7 +269,16 @@ class Engine:
                     owner.t0 = now
             sc = self.current
         ms = (now - sc.t0) * 1000
-        img = sc.frame(ms)
+        # the always-on clock: feeds keep the corner clear for it, an animation has it laid on top
+        corner = bool(self.s["always_clock"]) and isinstance(sc, (screens.InfoScreen, screens.GifScreen))
+        if corner and isinstance(sc, screens.InfoScreen):
+            screens.CORNER[:] = screens.corner_size(self.app, now)
+        try:
+            img = sc.frame(ms)
+        finally:
+            screens.CORNER[:] = [0, 0]
+        if corner:
+            img = screens.draw_corner_clock(img.copy().convert("RGB"), self.app, now)
         if self.trans_from is not None:
             t = (now - self.trans_start) * 1000 / TRANSITION_MS
             if t >= 1:
@@ -379,7 +389,7 @@ class Engine:
         return True
 
     def show_info_now(self):
-        """Run through every available live info page once."""
+        """Run through every switched-on feed once."""
         with self.lock:
             pages = [p for p in self.app.info_pages() if self.app.info_available(p)]
             if not pages:
@@ -474,7 +484,7 @@ class Engine:
     def display_mode(self):
         with self.lock:
             if self.info:
-                return "Live info"
+                return "Feeds"
             if self.note_mode:
                 return "Last message"
             return "Clock"

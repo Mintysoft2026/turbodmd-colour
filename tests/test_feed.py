@@ -1,4 +1,4 @@
-"""The data feed (shared-contract.md v0.3, section 3): pieces over MQTT shown as a Live info page."""
+"""The data feed (shared-contract.md v0.3, section 3): pieces over MQTT shown with the other feeds."""
 import json
 import time
 
@@ -219,5 +219,123 @@ def test_feed_topic_setting(app):
     assert feed.clean_prefix(" home/feed/kitchen/ ") == "home/feed/kitchen"
     assert feed.clean_prefix("mintyserver/#") == "" and feed.clean_prefix("a/+/b") == "" and feed.clean_prefix("") == ""
     app.settings.update({"feed_prefix": "home/pieces"})
-    assert app.mqtt.feed_prefix() == "home/pieces" and app.mqtt._wanted()[-1] == "home/pieces"
+    assert app.mqtt.feed_prefix() == "home/pieces" and app.mqtt._wanted()[5] == "home/pieces"
     assert "home/pieces" in app.feed.status()
+
+
+# ---------------- 2.2.0: the Feeds pages ----------------
+def test_every_switched_on_feed_is_shown_each_time(app):
+    """Not one feed per turn: when the feeds are due they all run, one after another."""
+    app.live.data["news"] = ["HEADLINE ONE"]
+    app.settings.update({"feat_news": True, "feat_countdown": True, "countdown_date": "2099-01-01", "info_every_min": 1})
+    send(app, "lexus.battery", piece())
+    eng = app.engine
+    eng.last_info_end = time.time() - 120
+    seen = []
+    eng.info_queue = [p for p in app.info_pages() if app.info_available(p)]
+    assert eng.info_queue == ["news", "countdown", "feed"]
+    eng.show_info_now()
+    while eng.info:
+        seen.append(eng.info.name)
+        eng.info = None
+        eng._next_info()
+    assert seen == ["news", "countdown", "data feed"]
+
+
+def test_home_assistant_readings_use_their_own_topic(app):
+    app.settings.update({"use_ha": True})
+
+    class Msg:
+        def __init__(self, topic, payload):
+            self.topic, self.payload = topic, payload
+    base = app.mqtt.base
+    app.mqtt._feed_prefix = PREFIX
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", json.dumps(piece(label="KITCHEN", text="21")).encode()))
+    app.mqtt._on_message(None, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
+    assert sorted(p["key"] for p in app.feed.list()) == ["h:kitchen.temp", "m:lexus.battery"]
+    assert [g[1] for g in app.feed.groups("h")] == ["Kitchen"] and [g[1] for g in app.feed.groups("m")] == ["Lexus"]
+    app.settings.update({"use_ha": False})
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.hum", json.dumps(piece()).encode()))
+    assert app.feed.count("h") == 1 and [p["src"] for p in app.feed.shown()] == ["m"]
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", b""))      # (ignored while Home Assistant is off)
+    assert app.mqtt._wanted()[-1] is False
+
+
+def test_each_source_has_room_for_24(app):
+    for i in range(30):
+        send(app, "a.r%d" % i, piece())
+        app.feed.update("b.r%d" % i, json.dumps(piece()).encode(), "h")
+    assert app.feed.count("m") == 24 and app.feed.count("h") == 24
+
+
+def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
+    from rpi2dmd_plus.settings import Settings
+    for stored, want in (({"feat_mqtt": True, "feat_feed": True}, False), ({"feat_mqtt": True, "feat_feed": False}, True),
+                         ({"feat_mqtt": False}, False)):
+        p = tmp_path / ("s%d.json" % len(str(stored)))
+        p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
+        s = Settings(str(p))
+        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 3
+
+
+# ---------------- 2.2.0: the always-on clock ----------------
+AFTERNOON = time.mktime((2026, 12, 18, 15, 54, 0, 0, 0, -1))
+MORNING = time.mktime((2026, 12, 18, 9, 5, 0, 0, 0, -1))
+
+
+def test_corner_clock_text_follows_the_clock_setting(app):
+    app.settings.update({"clock_format": "%H:%M"})
+    assert screens.corner_clock_text(app, AFTERNOON) == "15:54" and screens.corner_clock_text(app, MORNING) == "09:05"
+    app.settings.update({"clock_format": "%l:%M %p"})
+    assert screens.corner_clock_text(app, AFTERNOON) == "3:54PM" and screens.corner_clock_text(app, MORNING) == "9:05AM"
+    app.settings.update({"clock_size": "regular"})
+    assert screens.corner_size(app, AFTERNOON) == (23, 6)
+    app.settings.update({"clock_size": "large", "clock_format": "%H:%M"})
+    w, h = screens.corner_size(app, AFTERNOON)
+    assert h == 8 and 28 <= w <= 32
+
+
+def corner_pixels(img, w, h):
+    return {img.getpixel((x, y))[:3] for x in range(img.width - w, img.width) for y in range(h)}
+
+
+@pytest.mark.parametrize("size,fmt", [("regular", "%H:%M"), ("regular", "%l:%M %p"), ("large", "%H:%M"), ("large", "%l:%M %p")])
+def test_clock_stays_clear_while_a_feed_shows(app, size, fmt):
+    app.settings.update({"clock_size": size, "clock_format": fmt, "always_clock": True, "info_colours": "mixed"})
+    for i in range(3):
+        send(app, "car.r%d" % i, piece(label="LEXUS BATTERY", short="LEX", text="67%", order=i))
+    eng = app.engine
+    eng.show_info_now()
+    assert isinstance(eng.info, screens.FeedScreen)
+    img, _ = eng.render()
+    w, h = screens.corner_size(app)
+    assert corner_pixels(img, w, h) == {(0, 0, 0), gfx.RED[:3]}                      # only the red clock on black
+    # nothing of the feed was cut off by it: the same rows drawn with the corner kept clear have no lights there
+    screens.CORNER[:] = [w, h]
+    try:
+        plain = eng.info.frame(0)
+    finally:
+        screens.CORNER[:] = [0, 0]
+    assert corner_pixels(plain, w, h) == {(0, 0, 0)}
+    assert plain.crop((0, 0, plain.width - w, 7)).getbbox() is not None                # the first row is still there, to the left
+    # switched off: the feed has the whole panel again
+    app.settings.update({"always_clock": False})
+    img, _ = eng.render()
+    assert gfx.RED[:3] not in corner_pixels(img, w, h) and corner_pixels(img, w, h) != {(0, 0, 0)}
+
+
+def test_clock_is_laid_over_an_animation_and_never_over_a_message(app):
+    from PIL import Image
+    app.settings.update({"clock_size": "regular", "clock_format": "%H:%M"})
+    pic = Image.new("RGB", (128, 32), (255, 255, 255))
+    out = screens.draw_corner_clock(pic.copy(), app, AFTERNOON)
+    w, h = screens.corner_size(app, AFTERNOON)
+    assert corner_pixels(out, w, h) == {(0, 0, 0), gfx.RED[:3]}
+    assert out.crop((0, 0, 128 - w, 32)).tobytes() == pic.crop((0, 0, 128 - w, 32)).tobytes()      # the rest is untouched
+    assert out.crop((0, h, 128, 32)).tobytes() == pic.crop((0, h, 128, 32)).tobytes()
+    assert issubclass(screens.FeedScreen, screens.InfoScreen) and issubclass(screens.WeatherScreen, screens.InfoScreen)
+    for cls in (screens.TextStyleScreen, screens.FreeTextScreen):
+        assert not issubclass(cls, (screens.InfoScreen, screens.GifScreen))
+    board = [[0] * 15 for _ in range(3)]
+    app.engine.show_message(board)
+    assert not isinstance(app.engine._owner(time.time())[0], (screens.InfoScreen, screens.GifScreen))
