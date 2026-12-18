@@ -288,9 +288,9 @@ def test_corner_clock_text_follows_the_clock_setting(app):
     assert screens.corner_clock_text(app, AFTERNOON) == "15:54" and screens.corner_clock_text(app, MORNING) == "09:05"
     app.settings.update({"clock_format": "%l:%M %p"})
     assert screens.corner_clock_text(app, AFTERNOON) == "3:54PM" and screens.corner_clock_text(app, MORNING) == "9:05AM"
-    app.settings.update({"clock_size": "regular"})
+    app.settings.update({"corner_clock_size": "regular"})
     assert screens.corner_size(app, AFTERNOON) == (23, 6)
-    app.settings.update({"clock_size": "large", "clock_format": "%H:%M"})
+    app.settings.update({"corner_clock_size": "large", "clock_format": "%H:%M"})
     w, h = screens.corner_size(app, AFTERNOON)
     assert h == 8 and 28 <= w <= 32
 
@@ -301,7 +301,7 @@ def corner_pixels(img, w, h):
 
 @pytest.mark.parametrize("size,fmt", [("regular", "%H:%M"), ("regular", "%l:%M %p"), ("large", "%H:%M"), ("large", "%l:%M %p")])
 def test_clock_stays_clear_while_a_feed_shows(app, size, fmt):
-    app.settings.update({"clock_size": size, "clock_format": fmt, "always_clock": True, "info_colours": "mixed"})
+    app.settings.update({"corner_clock_size": size, "clock_format": fmt, "always_clock": True, "info_colours": "mixed"})
     for i in range(3):
         send(app, "car.r%d" % i, piece(label="LEXUS BATTERY", short="LEX", text="67%", order=i))
     eng = app.engine
@@ -326,7 +326,7 @@ def test_clock_stays_clear_while_a_feed_shows(app, size, fmt):
 
 def test_clock_is_laid_over_an_animation_and_never_over_a_message(app):
     from PIL import Image
-    app.settings.update({"clock_size": "regular", "clock_format": "%H:%M"})
+    app.settings.update({"corner_clock_size": "regular", "clock_format": "%H:%M"})
     pic = Image.new("RGB", (128, 32), (255, 255, 255))
     out = screens.draw_corner_clock(pic.copy(), app, AFTERNOON)
     w, h = screens.corner_size(app, AFTERNOON)

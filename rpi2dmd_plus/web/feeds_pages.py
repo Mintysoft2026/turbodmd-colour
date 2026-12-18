@@ -245,7 +245,7 @@ def routes(app, page, esc):
             " · %g seconds each" % float(s["info_secs"])
         rows += nav_row("clock", "Feed display schedule", sched, "/feeds/schedule")
         colours = {"follow": "Clock colour", "mixed": "Mixed colours", "red": "Red only"}.get(s["info_colours"], "Clock colour")
-        rows += nav_row("cog", "Feeds setup", "%s · %s" % (colours, "%s clock always shown" % s["clock_size"].capitalize()
+        rows += nav_row("cog", "Feeds setup", "%s · %s" % (colours, "%s clock always shown" % s["corner_clock_size"].capitalize()
                                                          if s["always_clock"] else "Clock not shown"), "/feeds/setup")
         cs = conn_status()
         rows += nav_row("link", conn_title(), cs[0], "/feeds/connection", cs[1])
@@ -460,14 +460,14 @@ def routes(app, page, esc):
             if req.form.get("info_colours") in ("follow", "mixed", "red"):
                 c["info_colours"] = req.form["info_colours"]
             if req.form.get("clock_size") in ("regular", "large"):
-                c["clock_size"] = req.form["clock_size"]
+                c["corner_clock_size"] = req.form["clock_size"]
             s.update(c)
             return ("redirect", "/feeds")
         row = feed_row("clock", "Always show clock", "A small red clock at the top right of feeds and animations", "",
                        "on" if s["always_clock"] else "off", "clock", "/feeds/setup")
         body = '<div class=stack>%s</div><form method=post action=/feeds/setup class=f>%s%s%s</form>' % (
             row,
-            opt_select("Clock size", "clock_size", [("regular", "Regular"), ("large", "Large")], s["clock_size"]),
+            opt_select("Clock size", "clock_size", [("regular", "Regular"), ("large", "Large")], s["corner_clock_size"]),
             opt_select("Colour of the feeds" + info("Mixed gives names and readings their own colours. Readings sent with a level "
                                                     "keep green, amber and red unless you choose Red only. Warnings such as late "
                                                     "trains always stay red."),
