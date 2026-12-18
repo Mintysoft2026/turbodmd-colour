@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 1.
+/* TurboDMD Family web style, version 2.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -53,3 +53,38 @@ label.pw span{display:flex;gap:8px;align-items:center;margin-top:4px}
 label.pw input{flex:1 1 auto;min-width:0;max-width:16em}
 footer form{margin-top:8px}
 footer button{font-size:13px;padding:6px 12px}
+/* --- version 2: the Feeds pages. Every page with body.one fits one phone screen, no scrolling. --- */
+.one main{padding:8px 14px 76px}.one h1,.one footer{display:none}
+.one header{padding:8px 14px 6px;gap:4px}.one header .brand img{width:46%}
+.one header nav a{padding:5px 7px;font-size:13px}
+.back{display:inline-flex;align-items:center;gap:4px;color:var(--accent);text-decoration:none;font-weight:600;margin:4px 0 2px}
+.title{font-size:19px;font-weight:700;margin:2px 0 6px}
+.stack{border-top:1px solid var(--line)}
+.srow{display:flex;align-items:center;gap:12px;min-height:60px;padding:7px 0;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
+.srow .ic{flex:0 0 40px;height:40px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--accent);display:flex;align-items:center;justify-content:center}
+.srow .tx{flex:1 1 auto;min-width:0}
+.srow .tx b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .tx span{display:block;font-size:13px;line-height:1.25;color:var(--dim);overflow-wrap:anywhere}
+.srow .go{color:var(--dim);font-size:24px;padding:0 4px}
+.srow.sup .tx b,.srow.sup .ic{opacity:.45}
+.srow form{margin:0;flex:0 0 auto}
+.cogb{flex:0 0 44px;height:44px;border-radius:8px;background:var(--alt);color:var(--text);display:flex;align-items:center;justify-content:center}
+.cogb.na{background:#20232d;color:#5a6070}
+button.oo{flex:0 0 64px;width:64px;height:44px;min-height:44px;margin:0;padding:0;border-radius:8px;font-weight:700;font-size:15px}
+button.oo.on{background:#1f8a3b;color:#fff}button.oo.off{background:#b3261e;color:#fff}
+button.oo.na{background:#2a2e3a;color:#6d7384;cursor:default}
+.st-ok{color:var(--ok)!important}.st-bad{color:var(--bad)!important}
+.pill{display:inline-block;border-radius:999px;padding:4px 12px;font-weight:700;font-size:14px;background:var(--alt);color:var(--dim)}
+.pill.ok{background:#12381f;color:var(--ok)}.pill.bad{background:#421a1a;color:var(--bad)}
+.pillrow{margin:6px 0}
+details.inf{display:inline;margin-left:8px}
+details.inf summary{display:inline-flex;list-style:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--accent);color:var(--accent);align-items:center;justify-content:center;font-weight:700;font-style:italic;font-family:Georgia,serif;cursor:pointer;vertical-align:middle}
+details.inf summary::-webkit-details-marker{display:none}
+details.inf>div{display:block;font-size:13px;color:var(--dim);margin:6px 0;white-space:normal}
+.f label{display:block;margin:6px 0}.f label>span{display:block;font-size:13px;color:var(--dim)}
+.f input:not([type=checkbox]):not([type=color]){width:100%}
+.f .two{display:flex;gap:10px}.f .two>label{flex:1;min-width:0}.f .two button{width:100%;margin:0}
+.f label.clr{display:inline;margin:0;font-size:13px;color:var(--dim)}.f label.clr input{width:16px;height:16px}
+.savebar{position:fixed;left:14px;bottom:10px;margin:0}.savebar button{margin:0}
+.note{font-size:13px;color:var(--dim);margin:8px 0}
+.skull .flag{font-size:56px;line-height:1.1;text-align:center;margin-top:6px}

@@ -1,5 +1,5 @@
 """The data feed: ready-made pieces from Mintyserver (or a Home Assistant automation) over MQTT,
-shown as a Live info page. Follows shared-contract.md v0.3, section 3.
+shown with the other feeds. Follows shared-contract.md v0.3, section 3.
 
   Topic    <feed prefix>/<item id>      retained, one piece per message, at most 300 bytes
   Piece    {"id":"lexus.battery","label":"LEXUS BATTERY","short":"LEX","text":"67%","value":67,
@@ -47,6 +47,15 @@ def _number(v):
     return v if v == v and abs(v) != float("inf") else None
 
 
+def group_of(item):
+    """lexus.battery -> lexus: readings are switched on and off together by the first part of their id."""
+    return item.split(".", 1)[0].lower()
+
+
+def group_name(group):
+    return group.replace("_", " ").replace("-", " ").strip().title() or "Other"
+
+
 class Feed:
     def __init__(self, app):
         self.app = app
@@ -72,10 +81,12 @@ class Feed:
         self.update(item, bytes(payload))
         return True
 
-    def update(self, item, payload):
+    def update(self, item, payload, src="m"):
+        """src: "m" a reading from Mintyserver, "h" one from Home Assistant. Each has room for 24."""
+        key = src + ":" + item
         if not payload.strip():
             with self._lock:
-                gone = self.pieces.pop(item, None)
+                gone = self.pieces.pop(key, None)
             if gone:
                 self.app.changed()
             return
@@ -83,12 +94,13 @@ class Feed:
         if p is None:
             self.ignored += 1
             return
+        p["src"], p["key"], p["group"] = src, key, src + ":" + group_of(item)
         with self._lock:
-            if item not in self.pieces and len(self.pieces) >= MAX_PIECES:
-                self._warn("full", "Data feed: more than %d pieces, the extra ones are ignored" % MAX_PIECES)
+            if key not in self.pieces and sum(1 for q in self.pieces.values() if q["src"] == src) >= MAX_PIECES:
+                self._warn("full" + src, "Data feed: more than %d pieces, the extra ones are ignored" % MAX_PIECES)
                 self.ignored += 1
                 return
-            self.pieces[item] = p
+            self.pieces[key] = p
         self.app.changed()
 
     def parse(self, item, payload):
@@ -119,11 +131,12 @@ class Feed:
             self._warned.add(key)
             self.app.log.add(text)
 
-    def clear(self):
+    def clear(self, src=None):
         with self._lock:
             had = bool(self.pieces)
-            self.pieces = {}
-            self.server = None
+            self.pieces = {} if src is None else {k: p for k, p in self.pieces.items() if p["src"] != src}
+            if src in (None, "m"):
+                self.server = None
         if had:
             self.app.changed()
 
@@ -133,9 +146,35 @@ class Feed:
         with self._lock:
             return sorted(self.pieces.values(), key=lambda p: (p["order"], p["id"]))
 
-    def count(self):
+    def count(self, src=None):
         with self._lock:
-            return len(self.pieces)
+            return sum(1 for p in self.pieces.values() if src is None or p["src"] == src)
+
+    def source_on(self, src):
+        s = self.app.settings
+        return bool(s["feat_feed"]) if src == "m" else bool(s["use_ha"])
+
+    def is_on(self, piece):
+        """Switched on by the owner: its source, its group and the reading itself."""
+        s = self.app.settings
+        return (self.source_on(piece["src"]) and piece["group"] not in s["feed_groups_off"]
+                and piece["key"] not in s["feed_items_off"])
+
+    def shown(self):
+        """The readings the panel shows: only the ones switched on, lowest order first."""
+        return [p for p in self.list() if self.is_on(p)]
+
+    def groups(self, src):
+        """[(group key, name, pieces)] for one source, in the order the readings are shown."""
+        out, seen = [], {}
+        for p in self.list():
+            if p["src"] != src:
+                continue
+            if p["group"] not in seen:
+                seen[p["group"]] = []
+                out.append((p["group"], group_name(p["group"].split(":", 1)[1]), seen[p["group"]]))
+            seen[p["group"]].append(p)
+        return out
 
     def stale(self, piece, now=None):
         if self.server == "offline":
@@ -155,7 +194,7 @@ class Feed:
         prefix = clean_prefix(s["feed_prefix"])
         if not prefix:
             return "on, but the feed topic is not usable"
-        pcs = self.list()
+        pcs = [p for p in self.list() if p["src"] == "m"]
         n_stale = sum(1 for p in pcs if self.stale(p))
         srv = {"online": "Mintyserver online", "offline": "Mintyserver offline",
                None: "no Mintyserver status seen"}[self.server]

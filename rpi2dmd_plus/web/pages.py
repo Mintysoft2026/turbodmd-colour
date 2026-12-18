@@ -11,9 +11,8 @@ from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, diagnostics, fonts, gfx, not
 from ..brightness import DAYS, fmt_hhmm, parse_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
-from ..timers import parse_duration
 
-NAV = [("/", "Home"), ("/display", "Display"), ("/features", "Features"),
+NAV = [("/", "Home"), ("/display", "Display"), ("/feeds", "Feeds"),
        ("/files", "Files"), ("/wifi", "Wi-Fi"), ("/updates", "Updates"), ("/diag", "Diagnostics"), ("/info", "Info")]
 
 
@@ -24,7 +23,7 @@ def esc(s):
 SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button></form>"
 
 
-def page(title, body, active="", refresh=None, bare=False):
+def page(title, body, active="", refresh=None, bare=False, one=False):
     """bare: no menu and no Sign out button (the sign-in and Wi-Fi setup pages, and error pages)."""
     nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
@@ -33,9 +32,9 @@ def page(title, body, active="", refresh=None, bare=False):
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
             "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
+            "%s<title>%s · %s</title></head><body%s><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+        meta, esc(title), APP_NAME, " class=one" if one else "", nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
 
 
 MANIFEST = {
@@ -189,12 +188,8 @@ def routes(app):
 <button>Show it</button> <small>It stays for %s, then the clock comes back.</small></form>
 <form method=post action=/action class=row><input type=hidden name=a value=mode>
 <button class=alt name=m value=note>Show last message</button><button class=alt name=m value=dmd>Back to the clock</button></form></fieldset>
-<fieldset><legend>Timer</legend><form method=post action=/action class=row><input type=hidden name=a value=timer>
-<input name=dur size=8 placeholder="5 or 4:30"><input name=label size=14 placeholder="Label (optional)">
-<button name=do value=start>Start</button><button class=alt name=do value=pause>Pause</button><button class=alt name=do value=stop>Stop</button></form>
-<small>%s</small></fieldset>
-<fieldset><legend>Live info and animations</legend>
-<form method=post action=/action class=row><input type=hidden name=a value=infonow><button>Show live info now</button></form>
+<fieldset><legend>Feeds and animations</legend>
+<form method=post action=/action class=row><input type=hidden name=a value=infonow><button>Show the feeds now</button> <a class="btn alt" href=/feeds>Choose feeds</a></form>
 <form method=post action=/action class=row><input type=hidden name=a value=play>
 <input name=name list=anims size=26 placeholder="Animation name or number"><datalist id=anims>%s</datalist>
 <button>Play</button><button class=alt name=random value=1>Random animation</button></form>
@@ -207,7 +202,6 @@ def routes(app):
 <button class=alt name=do value=reboot onclick="return confirm('Restart the Raspberry Pi?')">Restart</button>
 <button class=bad name=do value=shutdown onclick="return confirm('Shut down? You will need to switch the power off and on to start it again.')">Shut down</button>%s</form></fieldset>
 """ % ("%d minutes" % s["hold_min"] if s["hold_min"] else "until you send another or go back to the clock",
-       esc("Running: " + app.timers.text()) if app.timers.running() else "Big countdown digits; the last 10 seconds turn red; TIME'S UP flashes at the end.",
        dl, app.library.total, len(app.library.categories), sw, tests,
        "resume" if paused else "pause", "Resume display" if paused else "Pause display (panel dark)",
        """<button class=alt name=do value=old onclick="return confirm('Restart into the old system? To come back, SSH in and run: sudo bash /boot/rpi2dmd-switch.sh plus')">Switch to the old system</button>"""
@@ -222,14 +216,6 @@ def routes(app):
         elif a == "mode":
             {"note": lambda: (app.engine.enter_note(), app.engine._arm_hold()), "dmd": app.engine.exit_note,
              "toggle": app.engine.toggle_note}.get(req.arg("m"), lambda: None)()
-        elif a == "timer":
-            do = req.arg("do", "start")
-            if do == "stop":
-                app.timers.stop()
-            elif do == "pause":
-                app.timers.pause()
-            else:
-                app.timers.start(parse_duration(req.arg("dur")), req.arg("label"))
         elif a == "infonow":
             app.engine.show_info_now()
         elif a == "play":
@@ -311,11 +297,11 @@ def routes(app):
 <p><small>Hour by hour (as on the old system): 0 = panel off.</small></p><div class=scroll>%s</div>
 <p><small>Or time periods (up to 6, may cross midnight). The first matching period wins; outside them the brightness above is used.</small></p>
 <div class=scroll><table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table></div>
-<p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; timers, games and tests stay visible)</small></p></fieldset>
+<p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; tests stay visible)</small></p></fieldset>
 <fieldset><legend>Colours</legend><label>Mode %s</label>
 <label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
-<p><label>Live info and timers %s</label> <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
-<small>Warnings (late trains, the last 10 seconds of a timer) always stay red.</small></p>
+<p><label>Feeds %s</label> <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
+<small>Warnings (late trains) always stay red.</small></p>
 <p><label>Save these colours as a theme %s</label> <label>Use theme %s</label></p>
 <p>%s <label>Night theme %s</label> %s %s</p>
 <button type=submit name=a value=colourtest class=alt>Colour test (30 s)</button></fieldset>
@@ -352,7 +338,7 @@ def routes(app):
             text("anim_speed_pct", s["anim_speed_pct"], "Speed %", 4, "number", "min=10 max=400"),
             select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
             check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather on the Features page)") + " " +
-            text("info_secs", s["info_secs"], "Live info seconds", 4, "number"),
+            text("info_secs", s["info_secs"], "Feed seconds", 4, "number", "min=3 max=600 step=any"),
             text("hold_min", s["hold_min"], "Show a message for minutes", 4, "number", "min=0"), "",
             check("flip_effect", s["flip_effect"], "Flap flips"), text("flap_ms", s["flap_ms"], "ms per flap", 4, "number", "min=20 max=500"),
             text("tile_grey", s["tile_grey"], "Tile grey (0-255)", 4, "number", "min=0 max=255"), check("hinge", s["hinge"], "Hinge lines"),
@@ -452,85 +438,6 @@ def routes(app):
         return ("redirect", "/display")
 
     # ---------------- Features ----------------
-    def features(req):
-        if req.method == "POST":
-            return save_features(req)
-        L = app.live
-        sw = "".join('<div class=switch><span>%s%s</span>%s</div>' % (
-            n, status_tag(L.err.get(k, "")) if k in L.err and s["feat_" + k] else "", check("feat_" + k, s["feat_" + k], ""))
-            for k, n in (("weather", "Weather"), ("news", "News"), ("football", "Football"), ("trains", "Trains"),
-                         ("countdown", "Countdown"), ("feed", "Data feed"), ("timers", "Timers")))
-        body = """<form method=post action=/features>
-<fieldset><legend>Feature switches</legend>%s
-<p>%s %s</p></fieldset>
-<fieldset><legend>Weather</legend>%s %s %s<br>%s <button class=alt name=a value=postcode>Look up</button> <small>UK postcode or district such as RG9: fills in the place for you</small><br>
-%s <small>Optional. Leave blank to use Open-Meteo (free, no key).</small><br>%s</fieldset>
-<fieldset><legend>News</legend>%s <small>Any RSS feed. Default: BBC News.</small></fieldset>
-<fieldset><legend>Football</legend>%s %s <small>Free key from football-data.org. Team number: e.g. 57 Arsenal, 64 Liverpool, 65 Man City, 66 Man Utd, 61 Chelsea, 73 Spurs.</small></fieldset>
-<fieldset><legend>Trains</legend>%s<br>%s %s %s <small>Free key from the Rail Data Marketplace (raildata.org.uk), Live Departure Board. Station codes like PAD or RDG.</small></fieldset>
-<fieldset><legend>Countdown</legend>%s %s</fieldset>
-<fieldset><legend>MQTT: Home Assistant and the data feed</legend>%s<br>%s %s<br>%s %s<br>
-<small>Status: %s. This is the MQTT broker the board connects to: Home Assistant's Mosquitto add-on, or Mosquitto on the computer that runs Mintyserver. In Home Assistant install the Mosquitto broker add-on and the MQTT integration, and make a Home Assistant user for the board. It then appears under Settings &gt; Devices &amp; services &gt; MQTT as <b>TurboDMD Colour</b>.</small>
-<p>%s<br><small>Data feed: %s. Turn on <b>Data feed</b> in the switches at the top and the board shows the readings sent to this topic (by Mintyserver, or by a Home Assistant automation) as a live info screen. The board only listens: it never asks for a reading.</small></p></fieldset>
-<button class=big>Save</button></form>""" % (
-            sw,
-            text("info_every_min", s["info_every_min"], "Show a live info screen every", 3, "number", "min=0") + " minutes <small>(0 = only when asked)</small>",
-            text("info_secs", s["info_secs"], "for seconds", 3, "number"),
-            text("weather_place", s["weather_place"], "Place name", 12), text("weather_lat", s["weather_lat"], "Latitude", 8),
-            text("weather_lon", s["weather_lon"], "Longitude", 8), text("weather_postcode", s["weather_postcode"], "Postcode", 8),
-            secret("openweather_key", bool(s["openweather_key"]), "OpenWeather key"),
-            "<label>Text colour (Mixed colours) <input type=color name=weather_text_colour value='%s'></label>" % esc(gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))),
-            text("news_url", s["news_url"], "Feed address", 50),
-            secret("football_key", bool(s["football_key"]), "API key"), text("football_team", s["football_team"], "Team number", 5),
-            secret("trains_key", bool(s["trains_key"]), "API key"), text("trains_from", s["trains_from"], "From", 4),
-            text("trains_to", s["trains_to"], "To (optional)", 4), text("trains_rows", s["trains_rows"], "Rows", 2, "number", "min=1 max=8"),
-            text("countdown_name", s["countdown_name"], "Name", 16), text("countdown_date", s["countdown_date"], "Date", 10, "date"),
-            check("feat_mqtt", s["feat_mqtt"], "<b>Connect to the MQTT broker</b>"),
-            text("mqtt_host", s["mqtt_host"], "Broker", 22), text("mqtt_port", s["mqtt_port"], "Port", 5, "number"),
-            text("mqtt_user", s["mqtt_user"], "Username", 14), secret("mqtt_password", bool(s["mqtt_password"]), "Password", 14),
-            esc(app.mqtt.status()),
-            text("feed_prefix", s["feed_prefix"], "Feed topic", 34), esc(app.feed.status()))
-        return page("Features", body, "/features")
-
-    def save_features(req):
-        f = req.form
-        c = {}
-        for k in ("weather", "news", "football", "trains", "countdown", "feed", "timers", "mqtt"):
-            c["feat_" + k] = form_bool(req, "feat_" + k)
-        c["info_every_min"] = form_int(req, "info_every_min", 0, 1440, 2)
-        try:
-            c["info_secs"] = max(3.0, min(600.0, float(f.get("info_secs", 10))))
-        except ValueError:
-            pass
-        for k in ("weather_place", "weather_lat", "weather_lon", "weather_postcode", "news_url", "football_team",
-                  "trains_from", "trains_to", "countdown_name", "countdown_date", "mqtt_host", "mqtt_user"):
-            if k in f:
-                c[k] = f[k].strip()
-        c["weather_place"] = c.get("weather_place", s["weather_place"]).upper()
-        c["countdown_name"] = c.get("countdown_name", s["countdown_name"]).upper()
-        c["trains_from"], c["trains_to"] = c.get("trains_from", "").upper(), c.get("trains_to", "").upper()
-        c["mqtt_port"] = form_int(req, "mqtt_port", 1, 65535, 1883)
-        if "feed_prefix" in f:
-            from ..feed import DEFAULT_PREFIX, clean_prefix
-            c["feed_prefix"] = clean_prefix(f["feed_prefix"]) or DEFAULT_PREFIX
-        c["trains_rows"] = form_int(req, "trains_rows", 1, 8, 3)
-        if "weather_text_colour" in f:
-            c["weather_text_colour"] = gfx.rgb_hex(gfx.hex_rgb(f["weather_text_colour"]))
-        for k in ("openweather_key", "football_key", "trains_key", "mqtt_password"):
-            save_secret(req, c, k)
-        msg = ""
-        if f.get("a") == "postcode" and c.get("weather_postcode"):
-            pc = c["weather_postcode"]
-            try:
-                lat, lon, place = (postcode_to_place if len(pc.replace(" ", "")) > 4 else outcode_to_place)(pc)
-                c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
-            except Exception as e:
-                msg = "Couldn't look up %s: %s" % (pc, e)
-        s.update(c)
-        if msg:
-            return page("Features", "<p class=bad-t>%s</p><p><a href=/features>Back</a></p>" % esc(msg), "/features")
-        return ("redirect", "/features")
-
     # ---------------- Files ----------------
     def files(req):
         if req.method == "POST":
@@ -725,7 +632,7 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
         back += "<p><small>Installed here: %s</small></p></fieldset>" % esc(", ".join(u.installed()) or VERSION)
         parts.append(back)
         parts.append("""<fieldset><legend>Where updates come from</legend><form method=post action=/updates>
-%s<br>%s <small>(between 3 and 5 am, never during a game, timer or held message)</small><br>
+%s<br>%s <small>(between 3 and 5 am, never during a held message)</small><br>
 <button class=alt name=a value=save>Save</button></form></fieldset>
 <p><small>Raspberry Pi OS security updates are installed separately by the system (unattended upgrades).</small></p>""" % (
             text("url", s["update_url"], "Update address", 50),
@@ -789,9 +696,11 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
+    from . import feeds_pages
     return {
+        **feeds_pages.routes(app, page, esc),
         "/": (home, False), "/action": (do_action, False),
-        "/display": (display, False), "/features": (features, False), "/files": (files, False),
+        "/display": (display, False), "/files": (files, False),
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),
         "/diag": (diag, False), "/diag.txt": (diag_txt, False), "/info": (info, False),

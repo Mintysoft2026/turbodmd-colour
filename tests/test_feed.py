@@ -1,4 +1,4 @@
-"""The data feed (shared-contract.md v0.3, section 3): pieces over MQTT shown as a Live info page."""
+"""The data feed (shared-contract.md v0.3, section 3): pieces over MQTT shown with the other feeds."""
 import json
 import time
 
@@ -219,5 +219,60 @@ def test_feed_topic_setting(app):
     assert feed.clean_prefix(" home/feed/kitchen/ ") == "home/feed/kitchen"
     assert feed.clean_prefix("mintyserver/#") == "" and feed.clean_prefix("a/+/b") == "" and feed.clean_prefix("") == ""
     app.settings.update({"feed_prefix": "home/pieces"})
-    assert app.mqtt.feed_prefix() == "home/pieces" and app.mqtt._wanted()[-1] == "home/pieces"
+    assert app.mqtt.feed_prefix() == "home/pieces" and app.mqtt._wanted()[5] == "home/pieces"
     assert "home/pieces" in app.feed.status()
+
+
+# ---------------- 2.2.0: the Feeds pages ----------------
+def test_every_switched_on_feed_is_shown_each_time(app):
+    """Not one feed per turn: when the feeds are due they all run, one after another."""
+    app.live.data["news"] = ["HEADLINE ONE"]
+    app.settings.update({"feat_news": True, "feat_countdown": True, "countdown_date": "2099-01-01", "info_every_min": 1})
+    send(app, "lexus.battery", piece())
+    eng = app.engine
+    eng.last_info_end = time.time() - 120
+    seen = []
+    eng.info_queue = [p for p in app.info_pages() if app.info_available(p)]
+    assert eng.info_queue == ["news", "countdown", "feed"]
+    eng.show_info_now()
+    while eng.info:
+        seen.append(eng.info.name)
+        eng.info = None
+        eng._next_info()
+    assert seen == ["news", "countdown", "data feed"]
+
+
+def test_home_assistant_readings_use_their_own_topic(app):
+    app.settings.update({"use_ha": True})
+
+    class Msg:
+        def __init__(self, topic, payload):
+            self.topic, self.payload = topic, payload
+    base = app.mqtt.base
+    app.mqtt._feed_prefix = PREFIX
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", json.dumps(piece(label="KITCHEN", text="21")).encode()))
+    app.mqtt._on_message(None, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
+    assert sorted(p["key"] for p in app.feed.list()) == ["h:kitchen.temp", "m:lexus.battery"]
+    assert [g[1] for g in app.feed.groups("h")] == ["Kitchen"] and [g[1] for g in app.feed.groups("m")] == ["Lexus"]
+    app.settings.update({"use_ha": False})
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.hum", json.dumps(piece()).encode()))
+    assert app.feed.count("h") == 1 and [p["src"] for p in app.feed.shown()] == ["m"]
+    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", b""))      # (ignored while Home Assistant is off)
+    assert app.mqtt._wanted()[-1] is False
+
+
+def test_each_source_has_room_for_24(app):
+    for i in range(30):
+        send(app, "a.r%d" % i, piece())
+        app.feed.update("b.r%d" % i, json.dumps(piece()).encode(), "h")
+    assert app.feed.count("m") == 24 and app.feed.count("h") == 24
+
+
+def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
+    from rpi2dmd_plus.settings import Settings
+    for stored, want in (({"feat_mqtt": True, "feat_feed": True}, False), ({"feat_mqtt": True, "feat_feed": False}, True),
+                         ({"feat_mqtt": False}, False)):
+        p = tmp_path / ("s%d.json" % len(str(stored)))
+        p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
+        s = Settings(str(p))
+        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 3

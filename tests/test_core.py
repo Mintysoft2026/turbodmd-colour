@@ -127,3 +127,67 @@ def test_builtin_fonts_are_open_licence():
         assert f.startswith("builtin:")
         base = f[8:].split("-")[0].lower()
         assert any(base.startswith(n) for n in ("pressstart2p", "silkscreen", "vt323"))
+
+
+# ---------------- 2.2.0: request limits for the built-in feeds ----------------
+def _live(tmp_path, monkeypatch=None):
+    from rpi2dmd_plus import live
+
+    class S(dict):
+        pass
+    s = S(feat_weather=True, feat_news=True, feat_football=True, feat_trains=True, feat_countdown=False)
+
+    class Log:
+        def add(self, *_):
+            pass
+    L = live.Live(s, Log(), str(tmp_path / "feeds-cache.json"))
+    L.asked = []
+
+    def fake(page):
+        L.asked.append(page)
+        L.data[page] = {"n": len(L.asked)}
+        return True
+    L.fetch = fake
+    return L
+
+
+def test_feed_sources_are_never_asked_too_often(tmp_path):
+    L = _live(tmp_path)
+    t = 1_800_000_000.0
+    assert L.poll("weather", t) is True
+    # changing a setting again and again asks for a refetch each time, but the gap holds
+    for i in range(50):
+        L.refetch_soon(["weather"])
+        assert L.poll("weather", t + 1 + i) is False
+    assert L.asked == ["weather"] and L.data["weather"] == {"n": 1}          # the saved data is still there to show
+    assert "saved data" in L.err["weather"]
+    assert L.poll("weather", t + L.GAP["weather"] + 1) is True
+
+
+def test_daily_allowance_then_saved_data_until_tomorrow(tmp_path):
+    L = _live(tmp_path)
+    t = 1_800_000_000.0
+    day = 86400
+    t -= t % day
+    t += 3600
+    n = 0
+    for i in range(2000):                      # hammer it for 20 hours, far faster than any setting allows
+        if L.poll("trains", t + i * 36):
+            n += 1
+    assert n == L.DAY["trains"] and "requests are used" in L.err["trains"] and "trains" in L.data
+    assert L.poll("trains", t + 2 * day) is True                               # a new day, a new allowance
+
+
+def test_limits_and_data_survive_a_restart(tmp_path):
+    L = _live(tmp_path)
+    t = 1_800_000_000.0
+    L.poll("news", t)
+    L2 = _live(tmp_path)
+    assert L2.data["news"] == {"n": 1} and L2.poll("news", t + 10) is False and L2.asked == []
+
+
+def test_only_the_changed_feed_is_asked_again(tmp_path):
+    L = _live(tmp_path)
+    L.next = {p: 999 for p in L.PAGES}
+    L.refetch_soon(["news"])
+    assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["trains"] == 999

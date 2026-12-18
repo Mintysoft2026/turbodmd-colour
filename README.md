@@ -6,10 +6,10 @@ original did (clock, date, animations by category, hour-by-hour brightness, file
 restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 
 - **Vestaboard Note Local API** on port 7000 (`/local-api/message`), with flip-flap animation and the real transition styles
-- **Timers and countdowns**
-- **Live info**: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
+- **Countdown** to a date
+- **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
 - **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)
-- **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown as a live info screen with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
+- **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
 - **Wi-Fi setup hotspot** `RPI2DMD-Setup` when no Wi-Fi is found for 3 minutes
 - **Safe updates** from GitHub releases: 30-day automatic install, hold list, switch back, automatic roll-back
 - **Diagnostics**: panel tests, event log, a report you can email

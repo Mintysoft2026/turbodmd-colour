@@ -2,6 +2,7 @@
 football (football-data.org), trains (Rail Data Marketplace Live Departure Board) and a
 countdown. Each user brings their own keys; none are shipped."""
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -164,13 +165,25 @@ def parse_trains(d, rows=3):
 # ---------------- the fetcher ----------------
 class Live:
     PAGES = ["weather", "news", "football", "trains", "countdown"]
+    # Request limits no setting can get round, so a source never restricts or locks out the
+    # board's owner. EVERY: minutes between routine requests. GAP: the shortest time in seconds
+    # between any two requests (changing a setting asks again, but never sooner than this).
+    # DAY: the most requests in one day. When a limit is reached the board keeps showing the
+    # data it already has, however old, until the source may be asked again.
+    EVERY = {"weather": 15, "news": 20, "football": 30, "trains": 2}
+    GAP = {"weather": 300, "news": 300, "football": 120, "trains": 60}
+    DAY = {"weather": 150, "news": 100, "football": 80, "trains": 800}
 
-    def __init__(self, settings, log):
+    def __init__(self, settings, log, cache_path=None):
         self.s = settings
         self.log = log
         self.data = {}            # page -> parsed data
         self.err = {}             # page -> "ok at 12:00" or a problem
         self.next = {p: 0 for p in self.PAGES}
+        self.last = {p: 0 for p in self.PAGES}        # when each source was last asked
+        self.calls = {}                               # page -> [day, requests made that day]
+        self.cache_path = cache_path
+        self._load_cache()
         self.crest_cache = {}
         self._stop = threading.Event()
         self._kick = threading.Event()
@@ -186,10 +199,59 @@ class Live:
             return countdown_days(self.s["countdown_date"]) >= 0
         return page in self.data
 
-    def refetch_soon(self):
-        for p in self.next:
-            self.next[p] = 0
+    def refetch_soon(self, pages=None):
+        """A setting changed: ask those sources again as soon as their limits allow."""
+        for p in (pages if pages is not None else list(self.next)):
+            if p in self.next:
+                self.next[p] = 0
         self._kick.set()
+
+    # ---------------- request limits ----------------
+    def _today(self, page, now):
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        c = self.calls.get(page)
+        if not c or c[0] != day:
+            c = self.calls[page] = [day, 0]
+        return c
+
+    def may_ask(self, page, now=None):
+        """"" if the source may be asked now, otherwise why not."""
+        now = time.time() if now is None else now
+        if self._today(page, now)[1] >= self.DAY[page]:
+            return "today's %d requests are used: showing saved data" % self.DAY[page]
+        if now - self.last[page] < self.GAP[page]:
+            return "asked a moment ago: showing saved data"
+        return ""
+
+    def _count(self, page, now):
+        self.last[page] = now
+        self._today(page, now)[1] += 1
+        self._save_cache()
+
+    def _load_cache(self):
+        """Data and request counts from before the restart, so a restart neither blanks a feed
+        nor gives it a fresh day's allowance."""
+        if not self.cache_path:
+            return
+        try:
+            with open(self.cache_path) as f:
+                d = json.load(f)
+            self.data = {p: v for p, v in d.get("data", {}).items() if p in self.PAGES}
+            self.calls = {p: [str(v[0]), int(v[1])] for p, v in d.get("calls", {}).items() if p in self.DAY}
+            self.last.update({p: float(v) for p, v in d.get("last", {}).items() if p in self.last})
+        except (OSError, ValueError, TypeError, IndexError, AttributeError):
+            pass
+
+    def _save_cache(self):
+        if not self.cache_path:
+            return
+        try:
+            tmp = self.cache_path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"data": self.data, "calls": self.calls, "last": self.last}, f)
+            os.replace(tmp, self.cache_path)
+        except (OSError, TypeError, ValueError):
+            pass
 
     def start(self):
         threading.Thread(target=self._run, name="live", daemon=True).start()
@@ -203,11 +265,26 @@ class Live:
             now = time.time()
             for page in ("weather", "news", "football", "trains"):
                 if self.feature(page) and now >= self.next[page]:
-                    ok = self.fetch(page)
-                    every = {"weather": 15, "news": 20, "football": 30, "trains": 2}[page]
-                    self.next[page] = time.time() + (every if ok else min(every, 5)) * 60
+                    self.poll(page, now)
             self._kick.wait(20)
             self._kick.clear()
+
+    def poll(self, page, now=None):
+        """Ask one source if its limits allow. Returns True if it was asked."""
+        now = time.time() if now is None else now
+        why = self.may_ask(page, now)
+        if why:
+            if page in self.data:
+                self.err[page] = why
+            self.next[page] = now + 60
+            return False
+        self._count(page, now)
+        ok = self.fetch(page)
+        every = self.EVERY[page]
+        self.next[page] = now + (every if ok else min(every, 5)) * 60
+        if ok:
+            self._save_cache()
+        return True
 
     def fetch(self, page):
         try:
