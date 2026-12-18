@@ -300,7 +300,7 @@ def routes(app):
 <p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; tests stay visible)</small></p></fieldset>
 <fieldset><legend>Colours</legend><label>Mode %s</label>
 <label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
-<p><label>Feeds %s</label> <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
+<p>%s <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
 <small>Warnings (late trains) always stay red.</small></p>
 <p><label>Save these colours as a theme %s</label> <label>Use theme %s</label></p>
 <p>%s <label>Night theme %s</label> %s %s</p>
@@ -324,7 +324,7 @@ def routes(app):
             text("wake_pct", s["wake_pct"], "Wake to %", 3, "number"), text("wake_secs", s["wake_secs"], "for seconds", 4, "number"),
             select("colour_mode", list(gfx.COLOUR_MODES.items()), s["colour_mode"]),
             esc(gfx.rgb_hex(gfx.hex_rgb(s["colour"]))), esc(gfx.rgb_hex(gfx.hex_rgb(s["colour2"]))), quick,
-            select("info_colours", [("follow", "Follow the clock colour"), ("mixed", "Mixed"), ("red", "Red only")], s["info_colours"]),
+            "<small>The colour of the feeds is under <a href=/feeds/setup>Feeds setup</a>.</small>",
             esc(gfx.rgb_hex(gfx.hex_rgb(s["colour_up"]))), esc(gfx.rgb_hex(gfx.hex_rgb(s["colour_other"]))),
             text("theme_save", "", "", 12, extra="placeholder='name'"),
             select("theme", [("", "(none)")] + sorted(themes), s["theme"]),

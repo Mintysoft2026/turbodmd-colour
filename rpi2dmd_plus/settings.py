@@ -76,6 +76,8 @@ DEFAULTS = {
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
+    "always_clock": True,             # a small red clock at the top right while feeds and animations show
+    "clock_size": "regular",          # regular (3 x 5 digits) or large (5 x 7)
     "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
     "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single readings: "m:lexus.odometer"

@@ -10,9 +10,74 @@ import time
 from PIL import Image, ImageDraw
 
 from . import APP_NAME, VERSION, fonts, gfx, note
-from .fonts import draw_text, text_width
+from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
+
+
+# ---------------- the always-on clock (2.2.0) ----------------
+# "The product is fundamentally a clock": while a feed or an animation shows, a small red clock
+# stays at the top right, like the time at the top of a phone. Nothing is drawn under it.
+CORNER = [0, 0]           # width and height kept clear at the top right while a feed is being drawn
+_SMALL = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
+          "4": "101101111001001", "5": "111100111001111", "6": "111100111101111", "7": "111001001001001",
+          "8": "111101111101111", "9": "111101111001111", "P": "111101111100100", "A": "111101111101101",
+          "M": "101111111101101"}
+
+
+def draw_text(img, text, x, y, colour, scale=1, align=0, width=None):
+    """fonts.draw_text, except that text put against the right edge stops short of the clock."""
+    if align == 2 and width is None and CORNER[0] and y < CORNER[1]:
+        width = img.width - x - CORNER[0]
+    return _draw_text(img, text, x, y, colour, scale, align, width)
+
+
+def corner_clock_text(app, now=None):
+    """15:54, or 3:54PM when the clock is set to 12 hours."""
+    t = time.localtime(now)
+    fmt = str(app.settings["clock_format"])
+    if any(k in fmt for k in ("%I", "%l", "%p", "%P", "%r")):
+        return "%d:%02d%s" % (t.tm_hour % 12 or 12, t.tm_min, "PM" if t.tm_hour >= 12 else "AM")
+    return "%02d:%02d" % (t.tm_hour, t.tm_min)
+
+
+def _small_width(text):
+    return sum(2 if ch == ":" else 4 for ch in text) - 1
+
+
+def corner_size(app, now=None):
+    """(width, height) the clock needs, with a clear line to its left and beneath it."""
+    text = corner_clock_text(app, now)
+    if app.settings["clock_size"] == "large":
+        return text_width(text) + 2, 8
+    return _small_width(text) + 2, 6
+
+
+def draw_corner_clock(img, app, now=None):
+    """The clock itself: red, on black, in the top right corner. Returns the image."""
+    text = corner_clock_text(app, now)
+    w, h = corner_size(app, now)
+    W = img.width
+    ImageDraw.Draw(img).rectangle([W - w, 0, W - 1, h - 1], fill=(0, 0, 0))
+    red = gfx.RED
+    if app.settings["clock_size"] == "large":
+        _draw_text(img, text, W - w + 2, 0, red)
+        return img
+    x = W - w + 2
+    px = img.load()
+    for ch in text:
+        if ch == ":":
+            px[x, 1] = red
+            px[x, 3] = red
+            x += 2
+            continue
+        g = _SMALL[ch]
+        for r in range(5):
+            for q in range(3):
+                if g[r * 3 + q] == "1":
+                    px[x + q, r] = red
+        x += 4
+    return img
 
 
 class Screen:
@@ -411,7 +476,7 @@ class WeatherScreen(InfoScreen):
         tc = gfx.hex_rgb(s["weather_text_colour"], c.text) if s["info_colours"] == "mixed" else c.text
         draw_text(img, s["weather_place"][:12], 0, 0, c.head)
         icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
-        img.paste(icon, (self.W - 16, 0), icon)
+        img.paste(icon, (self.W - 16 - CORNER[0], 0), icon)
         temp = "%d°C" % round(w["temp"])
         draw_text(img, temp, 0, 9, tc, 2)
         x = text_width(temp, 2) + 4
@@ -555,10 +620,11 @@ class FeedScreen(InfoScreen):
             return c.text
         return {"ok": gfx.GREEN, "warn": gfx.AMBER, "alert": gfx.RED}.get(level, c.text)
 
-    def row_text(self, p):
-        """(name, reading): the full label if it fits beside the reading, otherwise the short one."""
+    def row_text(self, p, lost=0):
+        """(name, reading): the full label if it fits beside the reading, otherwise the short one.
+        lost: letters of the row's width taken by the always-on clock."""
         text = p["text"][:self.cols]
-        room = self.cols - len(text) - 1
+        room = self.cols - lost - len(text) - 1
         name = p["label"] if len(p["label"]) <= room else p["short"]
         return name[:max(0, room)], text
 
@@ -586,7 +652,7 @@ class FeedScreen(InfoScreen):
         d = ImageDraw.Draw(img)
         for i, p in enumerate(shown):
             y = top + i * self.PITCH
-            name, text = self.row_text(p)
+            name, text = self.row_text(p, -(-CORNER[0] // 6) if y < CORNER[1] else 0)
             head, col = self.c.head, self.level_colour(p["level"])
             if self.app.feed.stale(p, now):
                 head, col = gfx.dim(head, self.STALE_DIM), gfx.dim(col, self.STALE_DIM)

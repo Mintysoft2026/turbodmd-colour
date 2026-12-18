@@ -276,3 +276,66 @@ def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
         p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
         s = Settings(str(p))
         assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 3
+
+
+# ---------------- 2.2.0: the always-on clock ----------------
+AFTERNOON = time.mktime((2026, 12, 18, 15, 54, 0, 0, 0, -1))
+MORNING = time.mktime((2026, 12, 18, 9, 5, 0, 0, 0, -1))
+
+
+def test_corner_clock_text_follows_the_clock_setting(app):
+    app.settings.update({"clock_format": "%H:%M"})
+    assert screens.corner_clock_text(app, AFTERNOON) == "15:54" and screens.corner_clock_text(app, MORNING) == "09:05"
+    app.settings.update({"clock_format": "%l:%M %p"})
+    assert screens.corner_clock_text(app, AFTERNOON) == "3:54PM" and screens.corner_clock_text(app, MORNING) == "9:05AM"
+    app.settings.update({"clock_size": "regular"})
+    assert screens.corner_size(app, AFTERNOON) == (23, 6)
+    app.settings.update({"clock_size": "large", "clock_format": "%H:%M"})
+    w, h = screens.corner_size(app, AFTERNOON)
+    assert h == 8 and 28 <= w <= 32
+
+
+def corner_pixels(img, w, h):
+    return {img.getpixel((x, y))[:3] for x in range(img.width - w, img.width) for y in range(h)}
+
+
+@pytest.mark.parametrize("size,fmt", [("regular", "%H:%M"), ("regular", "%l:%M %p"), ("large", "%H:%M"), ("large", "%l:%M %p")])
+def test_clock_stays_clear_while_a_feed_shows(app, size, fmt):
+    app.settings.update({"clock_size": size, "clock_format": fmt, "always_clock": True, "info_colours": "mixed"})
+    for i in range(3):
+        send(app, "car.r%d" % i, piece(label="LEXUS BATTERY", short="LEX", text="67%", order=i))
+    eng = app.engine
+    eng.show_info_now()
+    assert isinstance(eng.info, screens.FeedScreen)
+    img, _ = eng.render()
+    w, h = screens.corner_size(app)
+    assert corner_pixels(img, w, h) == {(0, 0, 0), gfx.RED[:3]}                      # only the red clock on black
+    # nothing of the feed was cut off by it: the same rows drawn with the corner kept clear have no lights there
+    screens.CORNER[:] = [w, h]
+    try:
+        plain = eng.info.frame(0)
+    finally:
+        screens.CORNER[:] = [0, 0]
+    assert corner_pixels(plain, w, h) == {(0, 0, 0)}
+    assert plain.crop((0, 0, plain.width - w, 7)).getbbox() is not None                # the first row is still there, to the left
+    # switched off: the feed has the whole panel again
+    app.settings.update({"always_clock": False})
+    img, _ = eng.render()
+    assert gfx.RED[:3] not in corner_pixels(img, w, h) and corner_pixels(img, w, h) != {(0, 0, 0)}
+
+
+def test_clock_is_laid_over_an_animation_and_never_over_a_message(app):
+    from PIL import Image
+    app.settings.update({"clock_size": "regular", "clock_format": "%H:%M"})
+    pic = Image.new("RGB", (128, 32), (255, 255, 255))
+    out = screens.draw_corner_clock(pic.copy(), app, AFTERNOON)
+    w, h = screens.corner_size(app, AFTERNOON)
+    assert corner_pixels(out, w, h) == {(0, 0, 0), gfx.RED[:3]}
+    assert out.crop((0, 0, 128 - w, 32)).tobytes() == pic.crop((0, 0, 128 - w, 32)).tobytes()      # the rest is untouched
+    assert out.crop((0, h, 128, 32)).tobytes() == pic.crop((0, h, 128, 32)).tobytes()
+    assert issubclass(screens.FeedScreen, screens.InfoScreen) and issubclass(screens.WeatherScreen, screens.InfoScreen)
+    for cls in (screens.TextStyleScreen, screens.FreeTextScreen):
+        assert not issubclass(cls, (screens.InfoScreen, screens.GifScreen))
+    board = [[0] * 15 for _ in range(3)]
+    app.engine.show_message(board)
+    assert not isinstance(app.engine._owner(time.time())[0], (screens.InfoScreen, screens.GifScreen))

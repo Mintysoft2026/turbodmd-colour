@@ -10,7 +10,7 @@ import pytest
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
-PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/connection", "/mintyserver", "/files", "/wifi", "/updates", "/diag", "/info",
+PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/wifi", "/updates", "/diag", "/info",
          "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
 
 
@@ -292,3 +292,20 @@ def test_install_progress(web):
     from rpi2dmd_plus.web import pages
     html = pages.install_page("2.2.1")
     assert "<progress" in html and "/api/update" in html and "2.2.1" in html and 'from="2.2.0"' in html
+
+
+def test_feeds_setup_page(web):
+    app, base = web
+    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})
+    body = get(base + "/feeds")[1].decode()
+    assert "Feeds setup" in body and "Regular clock always shown" in body
+    body = get(base + "/feeds/setup")[1].decode()
+    assert "Always show clock" in body and "Clock size" in body and "Colour of the feeds" in body and 'class="oo on"' in body
+    post(base, "/feeds/setup", clock_size="large", info_colours="mixed")
+    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    post(base, "/feeds/setup", clock_size="huge", info_colours="pink")
+    assert app.settings["clock_size"] == "large" and app.settings["info_colours"] == "mixed"
+    post(base, "/feeds/toggle", k="clock", back="/feeds/setup")
+    assert app.settings["always_clock"] is False and "Clock not shown" in get(base + "/feeds")[1].decode()
+    assert "/feeds/setup" in get(base + "/display")[1].decode()
+    app.settings.update({"always_clock": True, "clock_size": "regular", "info_colours": "follow"})

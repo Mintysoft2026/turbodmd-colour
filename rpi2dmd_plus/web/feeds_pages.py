@@ -9,6 +9,7 @@ status, a cog for its settings, and an ON/OFF button that never changes size).
   /feeds/source?src=m|h       readings sent by Mintyserver / Home Assistant, by group
   /feeds/readings?src=&g=     the single readings of one group
   /feeds/schedule             how often and how long
+  /feeds/setup                colour of the feeds, Always show clock, Clock size
   /feeds/connection           the broker (Home Assistant setup / Mintyserver connection)
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
@@ -243,6 +244,9 @@ def routes(app, page, esc):
         sched = ("Every %g minute%s" % (every, "" if every == 1 else "s") if every > 0 else "Only when asked") + \
             " · %g seconds each" % float(s["info_secs"])
         rows += nav_row("clock", "Feed display schedule", sched, "/feeds/schedule")
+        colours = {"follow": "Clock colour", "mixed": "Mixed colours", "red": "Red only"}.get(s["info_colours"], "Clock colour")
+        rows += nav_row("cog", "Feeds setup", "%s · %s" % (colours, "%s clock always shown" % s["clock_size"].capitalize()
+                                                         if s["always_clock"] else "Clock not shown"), "/feeds/setup")
         cs = conn_status()
         rows += nav_row("link", conn_title(), cs[0], "/feeds/connection", cs[1])
         return frame("Feeds", None, "<div class=stack>%s</div>" % rows)
@@ -410,6 +414,8 @@ def routes(app, page, esc):
             flip("feed_groups_off", k[2:][:80])
         elif k.startswith("i:") and k[2:4] in ("m:", "h:"):
             flip("feed_items_off", k[2:][:120])
+        elif k == "clock":
+            s.update({"always_clock": not s["always_clock"]})
         elif k == "ha":
             s.update({"use_ha": not s["use_ha"]})
         elif k == "mqtt":
@@ -442,6 +448,32 @@ def routes(app, page, esc):
             field("Show each feed for &hellip; seconds (any number from 3 to 600)", "info_secs", "%g" % float(s["info_secs"]),
                   "number", "min=3 max=600 step=any inputmode=decimal"), SAVE)
         return frame("Feed display schedule", ("/feeds", "Feeds"), body)
+
+    # ---------------- setup: colours and the always-on clock ----------------
+    def opt_select(label, name, items, cur):
+        return "<label><span>%s</span><select name=%s>%s</select></label>" % (label, name, "".join(
+            '<option value="%s"%s>%s</option>' % (v, " selected" if v == cur else "", esc(n)) for v, n in items))
+
+    def setup(req):
+        if req.method == "POST":
+            c = {}
+            if req.form.get("info_colours") in ("follow", "mixed", "red"):
+                c["info_colours"] = req.form["info_colours"]
+            if req.form.get("clock_size") in ("regular", "large"):
+                c["clock_size"] = req.form["clock_size"]
+            s.update(c)
+            return ("redirect", "/feeds")
+        row = feed_row("clock", "Always show clock", "A small red clock at the top right of feeds and animations", "",
+                       "on" if s["always_clock"] else "off", "clock", "/feeds/setup")
+        body = '<div class=stack>%s</div><form method=post action=/feeds/setup class=f>%s%s%s</form>' % (
+            row,
+            opt_select("Clock size", "clock_size", [("regular", "Regular"), ("large", "Large")], s["clock_size"]),
+            opt_select("Colour of the feeds" + info("Mixed gives names and readings their own colours. Readings sent with a level "
+                                                    "keep green, amber and red unless you choose Red only. Warnings such as late "
+                                                    "trains always stay red."),
+                       "info_colours", [("follow", "Follow the clock colour"), ("mixed", "Mixed"), ("red", "Red only")], s["info_colours"]),
+            SAVE)
+        return frame("Feeds setup", ("/feeds", "Feeds"), body)
 
     # ---------------- connection ----------------
     def connection(req):
@@ -500,6 +532,6 @@ def routes(app, page, esc):
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": (group, False),
         "/feeds/set": (feed_set, False), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
-        "/feeds/toggle": (toggle, False), "/feeds/schedule": (schedule, False), "/feeds/connection": (connection, False),
+        "/feeds/toggle": (toggle, False), "/feeds/schedule": (schedule, False), "/feeds/connection": (connection, False), "/feeds/setup": (setup, False),
         "/mintyserver": (mintyserver, False), "/features": (lambda req: ("redirect", "/feeds"), False),
     }

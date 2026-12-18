@@ -269,7 +269,16 @@ class Engine:
                     owner.t0 = now
             sc = self.current
         ms = (now - sc.t0) * 1000
-        img = sc.frame(ms)
+        # the always-on clock: feeds keep the corner clear for it, an animation has it laid on top
+        corner = bool(self.s["always_clock"]) and isinstance(sc, (screens.InfoScreen, screens.GifScreen))
+        if corner and isinstance(sc, screens.InfoScreen):
+            screens.CORNER[:] = screens.corner_size(self.app, now)
+        try:
+            img = sc.frame(ms)
+        finally:
+            screens.CORNER[:] = [0, 0]
+        if corner:
+            img = screens.draw_corner_clock(img.copy().convert("RGB"), self.app, now)
         if self.trans_from is not None:
             t = (now - self.trans_start) * 1000 / TRANSITION_MS
             if t >= 1:
