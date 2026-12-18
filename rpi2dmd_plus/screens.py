@@ -607,7 +607,7 @@ class FeedScreen(InfoScreen):
     def __init__(self, app, page, length_ms):
         super().__init__(app, page, length_ms)
         self.name = "data feed"
-        self.pieces = app.feed.list()
+        self.pieces = app.feed.shown()
         self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
         self.cols = max(6, (self.W + 1) // 6)
         self.pages = max(1, -(-len(self.pieces) // self.rows))
