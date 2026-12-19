@@ -9,7 +9,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from . import APP_NAME, VERSION, fonts, gfx, note
+from . import APP_NAME, VERSION, clockfonts, fonts, gfx, note
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
@@ -126,7 +126,8 @@ class TextStyleScreen(Screen):
         self.length_ms = length_ms
         p = kind + "_"
         self.fmt = s[p + "format"]
-        self.font = fonts.truetype(s[p + "font"], s[p + "size"], app.media_dir)
+        self.style = s["clock_style"] if kind == "clock" and clockfonts.is_style(s["clock_style"]) else None
+        self.font = None if self.style else fonts.truetype(s[p + "font"], s[p + "size"], app.media_dir)
         self.smooth = bool(s[p + "smooth"])
         self.align, self.xo, self.yo = int(s[p + "align"]), int(s[p + "x"]) - 1, int(s[p + "y"]) - 1
         lib = app.library
@@ -145,6 +146,8 @@ class TextStyleScreen(Screen):
     def text(self):
         t = time.strftime(self.fmt.replace("%-", "%"), time.localtime())
         t = " ".join(t.split())                # %l pads with a space
+        if self.style:                         # 3:45 PM is drawn 3:45PM, as on the Run-DMD clock
+            t = t.replace(" ", "")
         return t
 
     def frame(self, ms):
@@ -152,7 +155,7 @@ class TextStyleScreen(Screen):
         t = self.text()
         if t != self._cache_text:
             self._cache_text = t
-            self._cache_mask = fonts.text_mask(t, self.font, self.smooth)
+            self._cache_mask = clockfonts.mask(self.style, t) if self.style else fonts.text_mask(t, self.font, self.smooth)
         m = self._cache_mask
         pos = gfx.place(self.W, self.H, m.width, m.height, self.align, self.xo, self.yo)
         fill = self.fill.at(ms) if self.fill else gfx.colour_fill(self.app.settings, self.size, ms)

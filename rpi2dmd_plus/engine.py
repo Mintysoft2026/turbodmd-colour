@@ -199,8 +199,6 @@ class Engine:
                 q.append("gif")
             if s["clock_on"]:
                 q.append("clock")
-            if s["date_on"]:
-                q.append("date")
             self.idle_queue = q or ["clock"]
         kind = self.idle_queue.pop(0)
         sc = None
@@ -211,7 +209,7 @@ class Engine:
         elif kind == "date":
             sc = screens.TextStyleScreen(app, "date", int(float(s["date_secs"]) * 1000))
         if sc is None:
-            only_clock = not (s["gif_on"] or s["date_on"] or s["weather_screen_on"])
+            only_clock = not (s["gif_on"] or s["weather_screen_on"])
             ms = None if only_clock and float(s["info_every_min"] or 0) <= 0 else int(float(s["clock_secs"]) * 1000)
             sc = screens.TextStyleScreen(app, "clock", ms if ms is None else max(1000, ms))
             if ms is None:
@@ -320,13 +318,18 @@ class Engine:
         """Text too long for the grid: scroll it, held like a message."""
         self.show_held(screens.ScrollScreen(self.app, text))
 
-    def show_held(self, sc):
-        """Any screen shown like a message: at once, held for the hold time."""
+    def show_held(self, sc, hold_s=None):
+        """Any screen shown like a message: at once, held for the hold time
+        (hold_s seconds when given; 0 = until something else replaces it)."""
         with self.lock:
             sc.t0 = time.time()
             self.note_screen = sc
             self.note_mode = True
-            self._arm_hold()
+            if hold_s is None:
+                self._arm_hold()
+            else:
+                self.hold_until = time.time() + hold_s if hold_s > 0 else 0
+            self.info_queue = []
             self.anim = None
             self.info = None
             self.popup_until = time.time() + POPUP_S

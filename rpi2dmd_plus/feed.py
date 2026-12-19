@@ -17,7 +17,8 @@ import time
 
 from . import note, system
 
-MAX_PIECES = 24
+MAX_PIECES = 60                   # readings listed from one source
+MAX_SHOWN = 24                    # readings that can be switched on at once, both sources together
 MAX_BYTES = 300
 STATUS_TOPIC = "mintyserver/status"
 DEFAULT_PREFIX = "mintyserver/feed/turbodmd_colour"
@@ -82,7 +83,7 @@ class Feed:
         return True
 
     def update(self, item, payload, src="m"):
-        """src: "m" a reading from Mintyserver, "h" one from Home Assistant. Each has room for 24."""
+        """src: "m" a reading from Mintyserver, "h" one from Home Assistant. Each can list 60; 24 can be switched on."""
         key = src + ":" + item
         if not payload.strip():
             with self._lock:
@@ -95,12 +96,20 @@ class Feed:
             self.ignored += 1
             return
         p["src"], p["key"], p["group"] = src, key, src + ":" + group_of(item)
+        park = False
         with self._lock:
-            if key not in self.pieces and sum(1 for q in self.pieces.values() if q["src"] == src) >= MAX_PIECES:
+            new = key not in self.pieces
+            if new and sum(1 for q in self.pieces.values() if q["src"] == src) >= MAX_PIECES:
                 self._warn("full" + src, "Data feed: more than %d pieces, the extra ones are ignored" % MAX_PIECES)
                 self.ignored += 1
                 return
+            if new and self.is_on(p) and sum(1 for q in self.pieces.values() if self.is_on(q)) >= MAX_SHOWN:
+                park = True                    # no square left: a new reading arrives switched off
             self.pieces[key] = p
+        if park:
+            off = list(self.app.settings["feed_items_off"])
+            if key not in off:
+                self.app.settings.update({"feed_items_off": (off + [key])[-200:]})
         self.app.changed()
 
     def parse(self, item, payload):
@@ -161,8 +170,21 @@ class Feed:
                 and piece["key"] not in s["feed_items_off"])
 
     def shown(self):
-        """The readings the panel shows: only the ones switched on, lowest order first."""
-        return [p for p in self.list() if self.is_on(p)]
+        """The readings the panel shows: only the ones switched on, lowest order first, 24 at most."""
+        return [p for p in self.list() if self.is_on(p)][:MAX_SHOWN]
+
+    def chosen(self):
+        """How many of the 24 squares are filled."""
+        return min(MAX_SHOWN, sum(1 for p in self.list() if self.is_on(p)))
+
+    def room_for(self, kind, key):
+        """True if switching this group ("g") or reading ("i") on still fits in the 24 squares."""
+        s = self.app.settings
+        if kind == "g":
+            add = sum(1 for p in self.list() if p["group"] == key and self.source_on(p["src"]) and p["key"] not in s["feed_items_off"])
+        else:
+            add = sum(1 for p in self.list() if p["key"] == key and self.source_on(p["src"]) and p["group"] not in s["feed_groups_off"])
+        return sum(1 for p in self.list() if self.is_on(p)) + add <= MAX_SHOWN
 
     def groups(self, src):
         """[(group key, name, pieces)] for one source, in the order the readings are shown."""

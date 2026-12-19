@@ -2,7 +2,7 @@
 
 Open-source app for a Raspberry Pi 3 driving HUB75 RGB LED panels (2 × 64×32 = 128×32), written
 from scratch in Python as a replacement for the closed RPI2DMD clock. It does everything the
-original did (clock, date, animations by category, hour-by-hour brightness, file upload, pause,
+original did (clock, animations by category, hour-by-hour brightness, file upload, pause,
 restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 
 - **Vestaboard Note Local API** on port 7000 (`/local-api/message`), with flip-flap animation and the real transition styles
