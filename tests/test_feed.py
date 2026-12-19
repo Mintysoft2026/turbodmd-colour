@@ -61,9 +61,9 @@ def test_order_lowest_first(app):
 
 
 def test_at_most_24_pieces_but_updates_still_arrive(app):
-    for i in range(30):
+    for i in range(70):
         send(app, "p%02d" % i, piece(order=i))
-    assert app.feed.count() == feed.MAX_PIECES == 24
+    assert app.feed.count() == feed.MAX_PIECES == 60
     send(app, "p03", piece(order=3, text="NEW"))
     assert [p for p in app.feed.list() if p["id"] == "p03"][0]["text"] == "NEW"
 
@@ -198,7 +198,7 @@ def test_mqtt_subscribes_and_says_what_it_can_do(app):
     body, retained = c.sent[app.mqtt.base + "/capabilities"]
     caps = json.loads(body)
     assert retained and caps["product"] == "turbodmd-colour" and caps["feed"] == 1 and caps["feed_on"] is True
-    assert caps["max_pieces"] == 24 and caps["bars"] is True and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
+    assert caps["max_pieces"] == 60 and caps["bars"] is True and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
     app.mqtt._on_message(c, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
     assert app.feed.count() == 1
     app.mqtt._on_message(c, None, Msg(app.mqtt.base + "/message/set", b"HELLO"))     # the remote control still works
@@ -262,10 +262,10 @@ def test_home_assistant_readings_use_their_own_topic(app):
 
 
 def test_each_source_has_room_for_24(app):
-    for i in range(30):
+    for i in range(70):
         send(app, "a.r%d" % i, piece())
         app.feed.update("b.r%d" % i, json.dumps(piece()).encode(), "h")
-    assert app.feed.count("m") == 24 and app.feed.count("h") == 24
+    assert app.feed.count("m") == 60 and app.feed.count("h") == 60
 
 
 def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
@@ -275,7 +275,7 @@ def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
         p = tmp_path / ("s%d.json" % len(str(stored)))
         p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
         s = Settings(str(p))
-        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 3
+        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 4
 
 
 # ---------------- 2.2.0: the always-on clock ----------------

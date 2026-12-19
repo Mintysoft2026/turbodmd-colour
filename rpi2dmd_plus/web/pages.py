@@ -7,13 +7,13 @@ import re
 import threading
 import time
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, diagnostics, fonts, gfx, note, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, clockfonts, diagnostics, fonts, gfx, note, system
 from ..brightness import DAYS, fmt_hhmm, parse_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
 
 NAV = [("/", "Home"), ("/display", "Display"), ("/feeds", "Feeds"),
-       ("/files", "Files"), ("/wifi", "Wi-Fi"), ("/updates", "Updates"), ("/diag", "Diagnostics"), ("/info", "Info")]
+       ("/files", "Files"), ("/wifi", "Wi-Fi"), ("/updates", "Updates"), ("/diag", "Diagnostics"), ("/info", "Info"), ("/settings", "Settings")]
 
 
 def esc(s):
@@ -32,9 +32,28 @@ def page(title, body, active="", refresh=None, bare=False, one=False):
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
             "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body%s><header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
+            "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, " class=one" if one else "", nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+
+
+FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
+SPLASH = {"settings": None}       # set by routes(): the splash screen reads its two settings from here
+
+
+def splash_html():
+    """Black, the logo across nine tenths of the screen, the version at the bottom.
+    Shown once each time the web app is opened, not again from page to page."""
+    st = SPLASH["settings"]
+    if st is None or not st["splash_on"]:
+        return ""
+    try:
+        ms = int(max(1.0, min(10.0, float(st["splash_secs"]))) * 1000)
+    except (TypeError, ValueError):
+        ms = 3000
+    return ('<div id=splash><img src=/static/logo.png alt=""><div>Version %s</div></div>'
+            '<script>(function(){var s=document.getElementById("splash");try{if(sessionStorage.getItem("splash")){s.remove();return}'
+            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, ms)
 
 
 MANIFEST = {
@@ -128,6 +147,7 @@ ALIGN_NAMES = ["Top left", "Left", "Bottom left", "Top middle", "Middle", "Botto
 
 def routes(app):
     s = app.settings
+    SPLASH["settings"] = s
 
     def form_bool(req, k):
         return req.form.get(k) == "1"
@@ -153,61 +173,6 @@ def routes(app):
                 'document.getElementById("showing").textContent="Showing: "+d.showing+" · brightness "+d.brightness+"%%"})},3000)</script>'
                 ) % esc("Showing: " + app.engine.showing())
 
-    def banners():
-        """Things worth knowing before anything else, shown at the top of Home."""
-        out = ""
-        if s["admin_password"] == DEFAULT_PASSWORD:
-            out += ('<div class="banner warn"><b>Change the password.</b> These pages still use the starting password, '
-                    'which anyone can look up. <a href=/wifi>Change it on the Wi-Fi page</a>.</div>')
-        u = app.updater
-        if u.trial:
-            out += ('<div class=banner><b>Version %s is on trial.</b> If it restarts in its first minute, the board '
-                    'goes back to the previous version by itself.</div>') % VERSION
-        elif u.available():
-            out += ('<div class=banner><b>Version %s is available.</b> <a href=/updates>See what is new and install it '
-                    'on the Updates page</a>.</div>') % esc(u.latest["version"])
-        return out
-
-    # ---------------- Home ----------------
-    def home(req):
-        if req.method == "POST":
-            return do_action(req)
-        sw = ""
-        for k, label in (("gif_on", "GIF animations"), ("clock_on", "Clock"), ("date_on", "Date"), ("weather_screen_on", "Weather")):
-            sw += ('<div class=switch><span>%s</span><input type=checkbox %s onchange="fetch(\'/action\',{method:\'POST\','
-                   'headers:{\'Content-Type\':\'application/x-www-form-urlencoded\'},body:\'a=switch&k=%s&v=\'+(this.checked?1:0)})"></div>') % (
-                label, "checked" if s[k] else "", k)
-        anims = app.library.names()
-        dl = "".join("<option value='%s'>" % esc(n) for n in anims[:6000])
-        tests = "".join('<button class=alt name=t value="%s">%s</button>' % (k, esc(n)) for k, n, _e, _f in PANEL_TESTS[:5])
-        paused = app.engine.paused
-        body = banners() + preview_card() + """
-<fieldset><legend>Send a message</legend><form method=post action=/action>
-<input type=hidden name=a value=message>
-<textarea name=text rows=3 style="width:100%%" maxlength=255 placeholder="Up to 3 lines of 15 letters (use | for a new line). Longer messages scroll."></textarea>
-<button>Show it</button> <small>It stays for %s, then the clock comes back.</small></form>
-<form method=post action=/action class=row><input type=hidden name=a value=mode>
-<button class=alt name=m value=note>Show last message</button><button class=alt name=m value=dmd>Back to the clock</button></form></fieldset>
-<fieldset><legend>Feeds and animations</legend>
-<form method=post action=/action class=row><input type=hidden name=a value=infonow><button>Show the feeds now</button> <a class="btn alt" href=/feeds>Choose feeds</a></form>
-<form method=post action=/action class=row><input type=hidden name=a value=play>
-<input name=name list=anims size=26 placeholder="Animation name or number"><datalist id=anims>%s</datalist>
-<button>Play</button><button class=alt name=random value=1>Random animation</button></form>
-<small>%d animations in %d folders.</small></fieldset>
-<fieldset><legend>Display</legend>%s</fieldset>
-<fieldset><legend>Tests</legend><form method=post action=/action><input type=hidden name=a value=test>
-<button class=alt name=t value=colour>Colour test</button>%s <button class=alt name=t value=logo>Show logo</button> <a class="btn alt" href=/diag>More panel tests</a></form></fieldset>
-<fieldset><legend>System</legend><form method=post action=/action class=row><input type=hidden name=a value=system>
-<button class=alt name=do value=%s>%s</button>
-<button class=alt name=do value=reboot onclick="return confirm('Restart the Raspberry Pi?')">Restart</button>
-<button class=bad name=do value=shutdown onclick="return confirm('Shut down? You will need to switch the power off and on to start it again.')">Shut down</button>%s</form></fieldset>
-""" % ("%d minutes" % s["hold_min"] if s["hold_min"] else "until you send another or go back to the clock",
-       dl, app.library.total, len(app.library.categories), sw, tests,
-       "resume" if paused else "pause", "Resume display" if paused else "Pause display (panel dark)",
-       """<button class=alt name=do value=old onclick="return confirm('Restart into the old system? To come back, SSH in and run: sudo bash /boot/rpi2dmd-switch.sh plus')">Switch to the old system</button>"""
-       if system.can_switch_old() else "")
-        return page("Home", body, "/")
-
     def do_action(req):
         a = req.arg("a")
         back = req.arg("back", "/")
@@ -231,7 +196,7 @@ def routes(app):
             app.engine.stop_test()
         elif a == "switch":
             k = req.arg("k")
-            if k in ("gif_on", "clock_on", "date_on", "weather_screen_on"):
+            if k in ("gif_on", "clock_on", "weather_screen_on"):
                 s.update({k: req.arg("v") == "1"})
             return {"ok": True}
         elif a == "system":
@@ -272,14 +237,22 @@ def routes(app):
                 text("pp%d" % i, p.get("pct", "") if p else "", "", 3, "number", "min=0 max=100") + "%",
                 select("pd%d" % i, list(DAYS.items()), p.get("days", "every"))) for i, p in enumerate(periods))
 
+        def font_name(f):
+            """The name an owner sees: the fonts that come with the board as on the Send a message page,
+            a card's font by its file name. Nothing says which is which."""
+            return FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
+
         def style(kind, title):
             k = kind + "_"
+            # one list: the ready-drawn clock styles (Run, Bold), then the fonts built in, then the fonts on the card
+            picks = [("style:" + v, n) for v, n in clockfonts.STYLES] + [(f, font_name(f)) for f in font_list]
+            cur = "style:" + s["clock_style"] if clockfonts.is_style(s["clock_style"]) else s[k + "font"]
             return """<fieldset><legend>%s</legend>%s %s %s<br>%s %s %s %s<br>
 <label>Fill %s</label> <label>Pattern %s</label><br><label>Background %s</label> %s %s</fieldset>""" % (
                 title, check(k + "on", s[k + "on"], "Show it"),
                 text(k + "secs", s[k + "secs"], "Seconds", 4), text(k + "format", s[k + "format"], "Format", 10) +
-                ' <small>(%%l:%%M %%p = 3:45 PM, %%H:%%M = 15:45, %%d %%b = 14 Dec)</small>',
-                "<label>Font %s</label>" % select(k + "font", [(f, f.replace("builtin:", "Built-in: ").rsplit(".", 1)[0]) for f in font_list], s[k + "font"]),
+                ' <small>(%%l:%%M %%p = 3:45 PM, %%H:%%M = 15:45)</small>',
+                "<label>Clock font %s</label>" % select("clock_pick", picks, cur),
                 text(k + "size", s[k + "size"], "Size (px)", 3, "number", "min=5 max=64"),
                 check(k + "smooth", s[k + "smooth"], "Smooth edges"),
                 "<label>Position %s</label> %s %s" % (select(k + "align", list(enumerate(ALIGN_NAMES)), s[k + "align"]),
@@ -331,13 +304,13 @@ def routes(app):
             check("night_theme_on", s["night_theme_on"], "Night theme on"),
             select("night_theme", [("", "(none)")] + sorted(themes), s["night_theme"]),
             text("night_from", s["night_from"], "from", 5), text("night_to", s["night_to"], "to", 5),
-            style("clock", "Clock"), style("date", "Date"),
+            style("clock", "Clock"), "",
             check("gif_on", s["gif_on"], "GIF animations"),
             text("anim_every_min", s["anim_every_min"], "one every N minutes", 3, "number", "min=0") +
             " <small>(0 = a GIF between every clock, as on the old system)</small> " +
             text("anim_speed_pct", s["anim_speed_pct"], "Speed %", 4, "number", "min=10 max=400"),
             select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
-            check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather on the Features page)") + " " +
+            check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather switched on under Feeds)") + " " +
             text("info_secs", s["info_secs"], "Feed seconds", 4, "number", "min=3 max=600 step=any"),
             text("hold_min", s["hold_min"], "Show a message for minutes", 4, "number", "min=0"), "",
             check("flip_effect", s["flip_effect"], "Flap flips"), text("flap_ms", s["flap_ms"], "ms per flap", 4, "number", "min=20 max=500"),
@@ -373,6 +346,11 @@ def routes(app):
         for k in ("schedule_on", "night_theme_on", "gif_on", "weather_screen_on", "flip_effect", "hinge",
                   "clock_on", "date_on", "clock_smooth", "date_smooth", "disable_hw_pulsing", "inverse_colors"):
             c[k] = form_bool(req, k)
+        pick = f.get("clock_pick", "")                 # one list: "style:run18" or a font's name
+        if pick.startswith("style:") and pick[6:] in dict(clockfonts.STYLES):
+            c["clock_style"] = pick[6:]
+        elif pick in fonts.list_fonts(app.media_dir):
+            c["clock_style"], c["clock_font"] = "own", pick
         c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
         c["schedule_mode"] = f.get("schedule_mode", "hourly")
         c["hourly_brightness"] = [form_int(req, "hb%d" % h, 0, 100, s["hourly_brightness"][h]) for h in range(24)]
@@ -477,7 +455,7 @@ def routes(app):
 <form method=post action=/files><input type=hidden name=a value=rescan><button class=alt>Look again</button></form>
 <small>Media folder on the Pi: %s</small></fieldset>
 <fieldset><legend>Fonts</legend><small>%s</small><br>
-<small>Built-in fonts are free (SIL Open Font Licence). Your own fonts, like Retro Gaming, go in the fonts folder and stay on your card.</small></fieldset>
+<small>Arcade, Silkscreen and Terminal are free fonts (SIL Open Font Licence). Fonts you add go in the fonts folder on the card.</small></fieldset>
 <fieldset><legend>Settings file</legend><a class="btn alt" href=/config.txt>View the settings (passwords hidden)</a></fieldset>
 <script>
 var q=s=>document.querySelector(s);
@@ -488,7 +466,7 @@ var j=await r.json().catch(()=>({}));if(!r.ok){q('#msg').textContent=f.name+': '
 q('#msg').textContent='Done: '+i+' file(s).';setTimeout(()=>location.reload(),1200)}
 q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{e.preventDefault()};dr.ondrop=e=>{e.preventDefault();send(e.dataTransfer.files)};
 </script>""" % ('<select id=dir>%s</select>' % folder_opts, app.library.total, rows or "<tr><td>No GIF folders yet</td></tr>",
-                esc(app.media_dir), esc(", ".join(x.replace("builtin:", "built-in ") for x in fl)))
+                esc(app.media_dir), esc(", ".join(FONT_NAMES.get(x) or os.path.basename(x.replace("builtin:", "")).rsplit(".", 1)[0] for x in fl)))
         return page("Files", body, "/files")
 
     def config_txt(req):
@@ -696,10 +674,11 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
-    from . import feeds_pages
+    from . import feeds_pages, home_pages
     return {
         **feeds_pages.routes(app, page, esc),
-        "/": (home, False), "/action": (do_action, False),
+        **home_pages.routes(app, page, esc),
+        "/action": (do_action, False),
         "/display": (display, False), "/files": (files, False),
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),

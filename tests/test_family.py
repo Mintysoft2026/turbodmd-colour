@@ -26,11 +26,11 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "32270384d21a0adcaa5cfc30f26e9b2926ba25d720fba4df310f2d240b97ee4f"
+FAMILY_CSS_SHA256 = "d1c1cd7e8a9136e2ec5433ba7e55171969d641f94682e6272224c4aa41e3fa16"
 
 
 def test_names():
-    assert rpi2dmd_plus.VERSION.startswith("2.2.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
+    assert rpi2dmd_plus.VERSION.startswith("2.3.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
     assert system.board_id().startswith("TC-") and len(system.board_id()) == 9
     assert wifi.HOTSPOT == "TurboDMD-Colour-Setup"
     assert os.path.exists(os.path.join(ROOT, "release-notes", "v%s.md" % rpi2dmd_plus.VERSION))
@@ -185,14 +185,14 @@ def get(url, pw="rpi2dmd"):
 
 def test_same_menu_on_every_page(web):
     _, base = web
-    want = ["Home", "Display", "Feeds", "Files", "Wi-Fi", "Updates", "Diagnostics", "Info"]
+    want = ["Home", "Display", "Feeds", "Files", "Wi-Fi", "Updates", "Diagnostics", "Info", "Settings"]
     import re
-    for p in ("/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info"):
+    for p in ("/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"):
         code, body = get(base + p)
         assert code == 200
         nav = body.split("<nav>")[1].split("</nav>")[0]
         assert re.findall(r">([^<]+)</a>", nav) == want, p
-        assert "/static/family.css" in body and "TurboDMD Colour v2.2." in body and " · TC-" in body, p
+        assert "/static/family.css" in body and "TurboDMD Colour v2.3." in body and " · TC-" in body, p
 
 
 def test_home_warns_until_password_changed_and_shows_updates(web):

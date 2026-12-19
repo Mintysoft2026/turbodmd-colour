@@ -41,9 +41,9 @@ def problems(app):
     if r:
         p.append("The app has restarted by itself %d time(s) since the Pi started (see the event log)." % r)
     if s["feat_mqtt"] and not app.mqtt.connected:
-        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the broker address, username and password on the Features page." % app.mqtt.status())
+        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the address, user name and password: Feeds in the top menu, then the last row." % app.mqtt.status())
     if s["feat_feed"] and not s["feat_mqtt"]:
-        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Turn on \"Connect to the MQTT broker\" on the Features page.")
+        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Switch the connection on: Feeds in the top menu, then the last row.")
     for page in ("weather", "news", "football", "trains"):
         e = app.live.err.get(page, "")
         if s["feat_" + page] and e and not e.startswith("ok"):

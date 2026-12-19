@@ -29,9 +29,7 @@ class Backend:
     def last_png(self, scale=6):
         with self._lock:
             img = self._last.copy()
-            b = self.brightness
-        if b < 100:   # show roughly what the panel looks like
-            img = Image.eval(img, lambda v: v * max(b, 15) // 100) if b > 0 else Image.new("RGB", img.size)
+        # always at full brightness: a dim panel must still be easy to read on a phone
         big = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
         out = io.BytesIO()
         big.save(out, "PNG")

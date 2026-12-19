@@ -15,13 +15,14 @@ status, a cog for its settings, and an ON/OFF button that never changes size).
 """
 import urllib.parse
 
-from .. import gfx
+from .. import feed, gfx
 from ..feed import DEFAULT_PREFIX, clean_prefix, group_name
 from ..live import outcode_to_place, postcode_to_place
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
 PER_PAGE = 6                      # rows of readings on one phone screen
+GAUGE_PER_PAGE = 5                # and on a page that also shows the 24 squares
 
 _ICONS = {
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -188,17 +189,17 @@ def routes(app, page, esc):
 
     SAVE = "<div class=savebar><button class=big>Save</button></div>"
 
-    def paged(rows, req, base):
+    def paged(rows, req, base, per=PER_PAGE):
         """Rows that would run off the screen are split over pages, with a way on and back."""
         try:
             p = max(0, int(req.arg("p", "0")))
         except ValueError:
             p = 0
-        if len(rows) <= PER_PAGE + 1:
+        if len(rows) <= per + 1:
             return "".join(rows)
-        last = (len(rows) - 1) // PER_PAGE
+        last = (len(rows) - 1) // per
         p = min(p, last)
-        out = "".join(rows[p * PER_PAGE:(p + 1) * PER_PAGE])
+        out = "".join(rows[p * per:(p + 1) * per])
         nxt = p + 1 if p < last else 0
         out += ('<a class=srow href="%s&p=%d"><span class=tx><b>%s</b><span>Page %d of %d</span></span><span class=go>&rsaquo;</span></a>'
                 % (esc(base), nxt, "More" if p < last else "Back to the first", p + 1, last + 1))
@@ -356,6 +357,16 @@ def routes(app, page, esc):
         return frame(BY_KEY[k]["name"], parent(k), body, msg)
 
     # ---------------- readings sent to the board ----------------
+    def gauge(req):
+        """Two rows of twelve squares: one fills for each reading switched on."""
+        n = app.feed.chosen()
+        full = n >= feed.MAX_SHOWN
+        sq = "".join('<i class="%s"></i>' % (("f full" if full else "f") if i < n else "") for i in range(feed.MAX_SHOWN))
+        msg = ('<div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>'
+               if req.arg("full") else "")
+        return '<div class=gauge>%s<div class=gcap><b>%d of %d</b> readings chosen</div><div class=gsq>%s</div></div>' % (
+            msg, n, feed.MAX_SHOWN, sq)
+
     def source(req):
         src = "h" if req.arg("src") == "h" else "m"
         if not app.feed.source_on(src):
@@ -369,9 +380,9 @@ def routes(app, page, esc):
                                  "off" if g in s["feed_groups_off"] else "on", "g:" + g, base + "&p=" + req.arg("p", "0")))
         who = "Home Assistant" if src == "h" else "Mintyserver"
         if rows:
-            inner = "<div class=stack>%s</div>" % paged(rows, req, base)
+            inner = "<div class=stack>%s</div>" % paged(rows, req, base, GAUGE_PER_PAGE) + gauge(req)
         else:
-            inner = "<p class=note>No readings have arrived from %s yet. They appear here by themselves when it sends some.</p>" % who
+            inner = "<p class=note>No readings have arrived from %s yet.</p>" % who
         return frame(who + " feeds", ("/feeds", "Feeds"), inner)
 
     def readings(req):
@@ -387,7 +398,7 @@ def routes(app, page, esc):
             st = p["text"] + (" · old reading" if app.feed.stale(p) else "")
             rows.append(feed_row("", p["label"].title(), st, "", "off" if p["key"] in s["feed_items_off"] else "on",
                                  "i:" + p["key"], base + "&p=" + req.arg("p", "0")))
-        return frame(found[0][1], ("/feeds/source?src=" + src, who + " feeds"), "<div class=stack>%s</div>" % paged(rows, req, base))
+        return frame(found[0][1], ("/feeds/source?src=" + src, who + " feeds"), "<div class=stack>%s</div>" % paged(rows, req, base, GAUGE_PER_PAGE) + gauge(req))
 
     # ---------------- ON/OFF buttons ----------------
     def toggle(req):
@@ -410,10 +421,11 @@ def routes(app, page, esc):
             f = k[2:]
             if state(f) in ("on", "off"):
                 s.update({"feat_" + f: not s["feat_" + f]})
-        elif k.startswith("g:") and k[2:4] in ("m:", "h:"):
-            flip("feed_groups_off", k[2:][:80])
-        elif k.startswith("i:") and k[2:4] in ("m:", "h:"):
-            flip("feed_items_off", k[2:][:120])
+        elif k[:2] in ("g:", "i:") and k[2:4] in ("m:", "h:"):
+            name, value = ("feed_groups_off", k[2:][:80]) if k[0] == "g" else ("feed_items_off", k[2:][:120])
+            if value in s[name] and not app.feed.room_for(k[0], value):      # switching on, and no square left
+                return ("redirect", back + ("&" if "?" in back else "?") + "full=1")
+            flip(name, value)
         elif k == "clock":
             s.update({"always_clock": not s["always_clock"]})
         elif k == "ha":
@@ -493,7 +505,9 @@ def routes(app, page, esc):
             return ("redirect", "/feeds")
         cs = conn_status()
         used = s["use_ha"] or s["feat_feed"]
-        pill = '<span class="pill %s">%s</span>' % ("ok" if cs[1] == "st-ok" else "bad" if cs[1] == "st-bad" else "", esc(cs[0]))
+        why = app.mqtt.last_error if cs[0] == "Not connected" else ""       # the reason, so nobody has to look in Diagnostics
+        pill = '<span class="pill %s">%s</span>' % ("ok" if cs[1] == "st-ok" else "bad" if cs[1] == "st-bad" else "",
+                                                     esc(cs[0] + (": " + why[:60] if why else "")))
         about = info(
             "This is the MQTT broker the board connects to: Home Assistant's Mosquitto add-on%s. "
             "In Home Assistant install the Mosquitto broker add-on and the MQTT integration, make a Home Assistant user for the "

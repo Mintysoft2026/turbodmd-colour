@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 3
+SCHEMA = 4
 
 SECRET_KEYS = {
     "admin_password", "api_key", "openweather_key", "football_key", "trains_key",
@@ -49,6 +49,7 @@ DEFAULTS = {
     # --- clock ---
     "clock_secs": 7.0, "clock_format": "%l:%M %p", "clock_align": 4, "clock_x": 1, "clock_y": 1,
     "clock_font": "builtin:PressStart2P-Regular.ttf", "clock_size": 16, "clock_smooth": False,
+    "clock_style": "run18",            # run18, run15, bold18, bold15 (ready-drawn digits) or "own" (the font below)
     "clock_fill": "pattern",           # solid, gradient, pattern, rainbow
     "clock_pattern": "PatternSpiral.gif", "clock_background": "None",
     # --- date ---
@@ -81,6 +82,10 @@ DEFAULTS = {
     "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
     "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single readings: "m:lexus.odometer"
+    # --- messages from the web page (2.3.0): the choices last used, and the splash screen ---
+    "msg_font": "arcade", "msg_size": "medium", "msg_colour": "white",
+    "msg_hold_n": 30, "msg_hold_unit": "minutes",      # minutes, hours or forever
+    "splash_on": True, "splash_secs": 3,
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
     # feed settings
@@ -166,6 +171,12 @@ class Settings:
             # Mintyserver feed is taken to be a Home Assistant board. Timers are gone.
             d["use_ha"] = bool(d.get("feat_mqtt")) and not d.get("feat_feed")
             d["feat_timers"] = False
+        if old < 4:
+            # 2.3.0: the clock is drawn in the Run 18 style, in the middle of the panel. The date is gone.
+            d["clock_style"] = "run18"
+            d["clock_align"], d["clock_x"], d["clock_y"] = 4, 1, 1
+            d["date_on"] = False
+            self.migrated.append("The clock now uses the Run 18 style. You can change it on the Display page")
         d["schema"] = SCHEMA
         self.save()
 
@@ -185,6 +196,7 @@ class Settings:
             d["clock_size"] = 16               # 2.2.0 could store a word here; it is the main clock's height
         if d.get("corner_clock_size") not in ("regular", "large"):
             d["corner_clock_size"] = "regular"
+        d["date_on"] = False                   # the date screen was removed in 2.3.0
         if not isinstance(d.get("themes"), dict):
             d["themes"] = {}
         if d.get("update_url") == "https://mintysoft2026.github.io/rpi2dmd-plus/latest.json":

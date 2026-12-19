@@ -54,7 +54,7 @@ def test_scoreboard_removed(web):
     app, base = web
     assert get(base + "/score")[0] == 404
     code, body = get(base + "/")
-    assert b"Scoreboard" not in body and b"Show logo" in body
+    assert b"Scoreboard" not in body and b"Show logo" in get(base + "/settings/tests")[1]
     assert not app.settings["feat_scoreboard"]
 
 
@@ -251,7 +251,7 @@ def test_connection_and_private_mintyserver_page(web):
 def test_timers_are_gone(web):
     app, base = web
     body = get(base + "/")[1].decode()
-    assert "Timer" not in body and "Show the feeds now" in body and "ive info" not in body
+    assert "Timer<" not in body and ">Timer" not in body and "ive info" not in body
     app.command("timer", "5")
     assert not app.timers.running()
 
@@ -277,7 +277,7 @@ def test_install_progress(web):
     app, base = web
     assert get(base + "/api/update", auth=False)[0] == 401
     d = json.loads(get(base + "/api/update")[1])
-    assert d == {"version": "2.2.1", "busy": False, "pct": None, "step": "", "error": ""}
+    assert d == {"version": "2.3.0", "busy": False, "pct": None, "step": "", "error": ""}
     u = app.updater
     u.busy = True
     try:
@@ -290,8 +290,8 @@ def test_install_progress(web):
         u.busy = False
         app.engine.set_progress(None)
     from rpi2dmd_plus.web import pages
-    html = pages.install_page("2.2.2")
-    assert "<progress" in html and "/api/update" in html and "2.2.2" in html and 'from="2.2.1"' in html
+    html = pages.install_page("2.3.1")
+    assert "<progress" in html and "/api/update" in html and "2.3.1" in html and 'from="2.3.0"' in html
 
 
 def test_feeds_setup_page(web):

@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import APP_NAME, VERSION, note, system
+from . import APP_NAME, VERSION, messages, note, system
 from .backend import make_backend
 from .brightness import Brightness
 from .engine import Engine
@@ -50,6 +50,7 @@ class App:
         self.live = Live(self.settings, self.log, os.path.join(state_dir, "feeds-cache.json"))
         self.engine = Engine(self)
         self.feed = Feed(self)
+        self.scheduled = messages.Scheduler(self, os.path.join(state_dir, "scheduled.json"))
         self.mqtt = HomeAssistant(self)
         self.wifi = Wifi(self) if not simulate else _NoWifi()
         self.updater = Updater(self, root)
@@ -96,6 +97,7 @@ class App:
         while True:
             try:
                 self.timers.service()
+                self.scheduled.service()
                 if n % 5 == 0:
                     ip = _ip()
                     if ip != self.ip:
@@ -132,6 +134,15 @@ class App:
         if "timezone" in changed and not self.simulate:
             system.set_timezone(self.settings["timezone"])
         self.changed()
+
+    def show_web_message(self, text, font, size, colour, hold_s, source="web page"):
+        """A message from the Send a message page: shown at once, for hold_s seconds (0 = until changed)."""
+        text = str(text).strip()
+        if not text:
+            return
+        self.bright.wake()
+        self.engine.show_held(messages.MessageScreen(self, text, font, size, colour), hold_s=max(0, int(hold_s)))
+        self.log_message(source)
 
     def log_message(self, source):
         self.last_message_from = source

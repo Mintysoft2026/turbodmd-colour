@@ -167,7 +167,7 @@ def test_show_buttons_on_every_password_box(board):
         assert body.count("type=password") == body.count(">Show</button>"), path
     body = call(port, "GET", "/wifi", cookie=tok)[2]
     assert body.count("type=password") == 2 and "autocomplete=new-password" in body
-    assert ">Restart</button>" in call(port, "GET", "/", cookie=tok)[2]
+    assert ">Restart</button>" in call(port, "GET", "/settings/system", cookie=tok)[2]
 
 
 def test_setup_page_password(board):
