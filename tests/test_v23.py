@@ -98,14 +98,24 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
         kinds.add(app.engine._next_idle().name)
     assert "date" not in kinds
     body = get(base + "/display")[1].decode()
-    assert "Run 18" in body and "Bold 15" in body and "Own font" in body and "<legend>Date</legend>" not in body and "date_format" not in body
+    assert "Run 18" in body and "Bold 15" in body and "<legend>Date</legend>" not in body and "date_format" not in body
+    # one Clock font list: the four ready-drawn styles, then Arcade, Silkscreen and Terminal (and any fonts on the card)
+    assert "Own font" not in body and "Built-in:" not in body and ">PressStart2P" not in body and "name=\"clock_style\"" not in body
+    for name in (">Arcade<", ">Silkscreen<", ">Terminal<"):
+        assert name in body
+    assert 'value="style:run18" selected' in body
     assert "Date" not in get(base + "/what")[1].decode()
     s.update({"clock_style": "own"})
     assert screens.TextStyleScreen(app, "clock").font is not None
-    post(base, "/display", clock_style="bold15", clock_on="1")
+    post(base, "/display", clock_pick="style:bold15", clock_on="1")
     assert s["clock_style"] == "bold15"
-    post(base, "/display", clock_style="nonsense", clock_on="1")
+    post(base, "/display", clock_pick="nonsense", clock_on="1")
     assert s["clock_style"] == "bold15"
+    post(base, "/display", clock_pick="builtin:VT323-Regular.ttf", clock_on="1")
+    assert s["clock_style"] == "own" and s["clock_font"] == "builtin:VT323-Regular.ttf"
+    assert 'value="builtin:VT323-Regular.ttf" selected>Terminal<' in get(base + "/display")[1].decode()
+    post(base, "/display", clock_pick="style:run18", clock_on="1")
+    assert s["clock_style"] == "run18" and s["clock_font"] == "builtin:VT323-Regular.ttf"
 
 
 # ---------------- splash, Settings, Home ----------------

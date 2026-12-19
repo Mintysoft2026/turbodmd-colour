@@ -37,6 +37,7 @@ def page(title, body, active="", refresh=None, bare=False, one=False):
         meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
 
 
+FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
 SPLASH = {"settings": None}       # set by routes(): the splash screen reads its two settings from here
 
 
@@ -236,15 +237,21 @@ def routes(app):
                 text("pp%d" % i, p.get("pct", "") if p else "", "", 3, "number", "min=0 max=100") + "%",
                 select("pd%d" % i, list(DAYS.items()), p.get("days", "every"))) for i, p in enumerate(periods))
 
+        def font_name(f):
+            """The name an owner sees: the three built-in fonts as on the Send a message page, a card's font by its file name."""
+            return FONT_NAMES.get(f) or f.replace("builtin:", "").rsplit(".", 1)[0]
+
         def style(kind, title):
             k = kind + "_"
+            # one list: the ready-drawn clock styles (Run, Bold), then the fonts built in, then the fonts on the card
+            picks = [("style:" + v, n) for v, n in clockfonts.STYLES] + [(f, font_name(f)) for f in font_list]
+            cur = "style:" + s["clock_style"] if clockfonts.is_style(s["clock_style"]) else s[k + "font"]
             return """<fieldset><legend>%s</legend>%s %s %s<br>%s %s %s %s<br>
 <label>Fill %s</label> <label>Pattern %s</label><br><label>Background %s</label> %s %s</fieldset>""" % (
-                title, check(k + "on", s[k + "on"], "Show it") + " <label>Style %s</label>" % select(
-                    "clock_style", clockfonts.STYLES + [("own", "Own font (below)")], s["clock_style"]),
+                title, check(k + "on", s[k + "on"], "Show it"),
                 text(k + "secs", s[k + "secs"], "Seconds", 4), text(k + "format", s[k + "format"], "Format", 10) +
                 ' <small>(%%l:%%M %%p = 3:45 PM, %%H:%%M = 15:45)</small>',
-                "<label>Font %s</label>" % select(k + "font", [(f, f.replace("builtin:", "Built-in: ").rsplit(".", 1)[0]) for f in font_list], s[k + "font"]),
+                "<label>Clock font %s</label>" % select("clock_pick", picks, cur),
                 text(k + "size", s[k + "size"], "Size (px)", 3, "number", "min=5 max=64"),
                 check(k + "smooth", s[k + "smooth"], "Smooth edges"),
                 "<label>Position %s</label> %s %s" % (select(k + "align", list(enumerate(ALIGN_NAMES)), s[k + "align"]),
@@ -338,8 +345,11 @@ def routes(app):
         for k in ("schedule_on", "night_theme_on", "gif_on", "weather_screen_on", "flip_effect", "hinge",
                   "clock_on", "date_on", "clock_smooth", "date_smooth", "disable_hw_pulsing", "inverse_colors"):
             c[k] = form_bool(req, k)
-        if f.get("clock_style") in dict(clockfonts.STYLES) or f.get("clock_style") == "own":
-            c["clock_style"] = f["clock_style"]
+        pick = f.get("clock_pick", "")                 # one list: "style:run18" or a font's name
+        if pick.startswith("style:") and pick[6:] in dict(clockfonts.STYLES):
+            c["clock_style"] = pick[6:]
+        elif pick in fonts.list_fonts(app.media_dir):
+            c["clock_style"], c["clock_font"] = "own", pick
         c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
         c["schedule_mode"] = f.get("schedule_mode", "hourly")
         c["hourly_brightness"] = [form_int(req, "hb%d" % h, 0, 100, s["hourly_brightness"][h]) for h in range(24)]
