@@ -33,9 +33,21 @@ def colour_rgb(key):
     return COLOURS[0][2]
 
 
-def clean(font, size, colour):
+def card_fonts(media_dir):
+    """The fonts in the card's fonts folder: [(name as stored, name as shown)]."""
+    if not media_dir:
+        return []
+    return [(f, os.path.basename(f).rsplit(".", 1)[0]) for f in fonts.list_fonts(media_dir) if not f.startswith("builtin:")]
+
+
+def font_choices(media_dir):
+    """Every font a message can use, in one list: the four that come with the board, then the card's."""
+    return FONTS + card_fonts(media_dir)
+
+
+def clean(font, size, colour, media_dir=None):
     """Choices from a form, made safe."""
-    font = font if font in dict(FONTS) else "arcade"
+    font = font if font in dict(font_choices(media_dir)) else "arcade"
     size = size if size in dict(SIZES) else "medium"
     colour = colour if colour in [c[0] for c in COLOURS] else "white"
     return font, size, colour
@@ -51,7 +63,7 @@ class _Face:
             self.line_h = 7 * self.scale
             self.gap = self.scale
         else:
-            name, px = _TTF[font]
+            name, px = _TTF.get(font) or (font, {"small": 8, "medium": 16, "large": 24})     # a font from the card
             self.font = fonts.truetype(name, px[size], media_dir)
             b = self.font.getbbox("Ag")
             self.top, self.line_h = b[1], b[3] - b[1]
@@ -126,7 +138,7 @@ class MessageScreen(Screen):
 
     def __init__(self, app, text, font="arcade", size="medium", colour="white"):
         super().__init__(app)
-        self.font, self.msize, self.colour = clean(font, size, colour)
+        self.font, self.msize, self.colour = clean(font, size, colour, app.media_dir)
         self.text = str(text)
         self.rgb = colour_rgb(self.colour)
         self.kind, self.mask = layout(self.text, self.font, self.msize, self.size, app.media_dir)
@@ -147,7 +159,7 @@ class MessageScreen(Screen):
 
 def preview(text, font, size, colour, panel, media_dir):
     """A picture for the web page: the panel itself for a still message, the whole line for one that scrolls."""
-    font, size, colour = clean(font, size, colour)
+    font, size, colour = clean(font, size, colour, media_dir)
     kind, m = layout(text, font, size, panel, media_dir)
     img = Image.new("RGB", m.size)
     img.paste(Image.new("RGB", m.size, colour_rgb(colour)), (0, 0), m)
@@ -191,7 +203,7 @@ class Scheduler:
 
     def add(self, text, font, size, colour, hold_s, at, replace=None):
         """False when five are already waiting."""
-        font, size, colour = clean(font, size, colour)
+        font, size, colour = clean(font, size, colour, self.app.media_dir)
         with self._lock:
             if replace:
                 self.items = [i for i in self.items if i.get("id") != replace]

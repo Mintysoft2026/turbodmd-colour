@@ -238,8 +238,9 @@ def routes(app):
                 select("pd%d" % i, list(DAYS.items()), p.get("days", "every"))) for i, p in enumerate(periods))
 
         def font_name(f):
-            """The name an owner sees: the three built-in fonts as on the Send a message page, a card's font by its file name."""
-            return FONT_NAMES.get(f) or f.replace("builtin:", "").rsplit(".", 1)[0]
+            """The name an owner sees: the fonts that come with the board as on the Send a message page,
+            a card's font by its file name. Nothing says which is which."""
+            return FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
         def style(kind, title):
             k = kind + "_"
@@ -454,7 +455,7 @@ def routes(app):
 <form method=post action=/files><input type=hidden name=a value=rescan><button class=alt>Look again</button></form>
 <small>Media folder on the Pi: %s</small></fieldset>
 <fieldset><legend>Fonts</legend><small>%s</small><br>
-<small>Built-in fonts are free (SIL Open Font Licence). Your own fonts, like Retro Gaming, go in the fonts folder and stay on your card.</small></fieldset>
+<small>Arcade, Silkscreen and Terminal are free fonts (SIL Open Font Licence). Fonts you add go in the fonts folder on the card.</small></fieldset>
 <fieldset><legend>Settings file</legend><a class="btn alt" href=/config.txt>View the settings (passwords hidden)</a></fieldset>
 <script>
 var q=s=>document.querySelector(s);
@@ -465,7 +466,7 @@ var j=await r.json().catch(()=>({}));if(!r.ok){q('#msg').textContent=f.name+': '
 q('#msg').textContent='Done: '+i+' file(s).';setTimeout(()=>location.reload(),1200)}
 q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{e.preventDefault()};dr.ondrop=e=>{e.preventDefault();send(e.dataTransfer.files)};
 </script>""" % ('<select id=dir>%s</select>' % folder_opts, app.library.total, rows or "<tr><td>No GIF folders yet</td></tr>",
-                esc(app.media_dir), esc(", ".join(x.replace("builtin:", "built-in ") for x in fl)))
+                esc(app.media_dir), esc(", ".join(FONT_NAMES.get(x) or os.path.basename(x.replace("builtin:", "")).rsplit(".", 1)[0] for x in fl)))
         return page("Files", body, "/files")
 
     def config_txt(req):

@@ -106,7 +106,7 @@ def routes(app, page, esc):
 
     def message(req):
         it = app.scheduled.get(req.arg("edit", "")) if req.arg("edit", "") else None
-        font, size, colour = messages.clean(*((it["font"], it["size"], it["colour"]) if it else (s["msg_font"], s["msg_size"], s["msg_colour"])))
+        font, size, colour = messages.clean(*((it["font"], it["size"], it["colour"]) if it else (s["msg_font"], s["msg_size"], s["msg_colour"])), media_dir=app.media_dir)
         hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
         in_n, in_unit = 15, "minutes"
         if it:
@@ -151,7 +151,7 @@ b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();if(edi
 shade.onclick=function(){sheet.hidden=true;shade.hidden=true};
 draw()})()</script>""") % {
             "edit": esc(it["id"]) if it else "", "text": esc(it["text"]) if it else "",
-            "font": sel("font", messages.FONTS, font), "size": sel("size", messages.SIZES, size),
+            "font": sel("font", messages.font_choices(app.media_dir), font), "size": sel("size", messages.SIZES, size),
             "colour": colour_select(colour), "hn": sel("hold_n", numbers(hold_n), hold_n), "hu": sel("hold_unit", HOLD_UNITS, hold_unit),
             "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING, "label": label,
             "when": sel("when", (("in", "In"), ("now", "Now")), "in"), "inn": sel("in_n", numbers(in_n), in_n),
@@ -172,7 +172,7 @@ draw()})()</script>""") % {
         text = req.form.get("text", "").strip()[:messages.MAX_TEXT]
         if not text:
             return ("redirect", "/message")
-        font, size, colour = messages.clean(req.form.get("font"), req.form.get("size"), req.form.get("colour"))
+        font, size, colour = messages.clean(req.form.get("font"), req.form.get("size"), req.form.get("colour"), app.media_dir)
         unit = req.form.get("hold_unit", "minutes")
         unit = unit if unit in ("minutes", "hours", "forever") else "minutes"
         n = _int(req.form.get("hold_n"), 30, 1, 999)

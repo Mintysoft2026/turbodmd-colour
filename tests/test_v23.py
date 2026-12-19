@@ -6,6 +6,7 @@ import io
 import json
 import socket
 import time
+import os
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -171,6 +172,30 @@ def test_message_fits_or_scrolls(board):
         for z, _m in messages.SIZES:
             assert messages.MessageScreen(app, "TEST 123", f, z, "red").frame(400).size == app.size
     assert messages.clean("x", "y", "z") == ("arcade", "medium", "white")
+
+
+def test_fonts_on_the_card_are_listed_with_the_others(board):
+    """Paul, 19 Dec 2026: wherever a font is asked for, one list of the fonts available, with no built-in or card distinction."""
+    import shutil
+    app, base, _up = board
+    d = os.path.join(app.media_dir, "fonts", "Polices")
+    os.makedirs(d, exist_ok=True)
+    shutil.copy(os.path.join(os.path.dirname(messages.__file__), "fonts", "VT323-Regular.ttf"), os.path.join(d, "Chunky.ttf"))
+    assert messages.font_choices(app.media_dir)[-1] == ("Polices/Chunky.ttf", "Chunky")
+    for path in ("/message", "/display", "/files"):
+        body = get(base + path)[1].decode()
+        assert "Chunky" in body and "uilt-in" not in body and "Polices/Chunky<" not in body, path
+    msg = get(base + "/message")[1].decode()
+    assert msg.index(">Terminal<") < msg.index(">Chunky<")
+    sc = messages.MessageScreen(app, "Hi", "Polices/Chunky.ttf", "large", "red")
+    assert sc.font == "Polices/Chunky.ttf" and sc.frame(0).getbbox()
+    assert get(base + "/message/preview.png?" + urllib.parse.urlencode({"t": "Hi", "f": "Polices/Chunky.ttf", "z": "medium", "c": "green"}))[0] == 200
+    post(base, "/message/send", text="From the card", font="Polices/Chunky.ttf", size="small", colour="white", hold_n="5", hold_unit="minutes", when="now")
+    assert app.settings["msg_font"] == "Polices/Chunky.ttf" and app.engine.note_mode
+    assert 'value="Polices/Chunky.ttf" selected>Chunky<' in get(base + "/message")[1].decode()
+    post(base, "/display", clock_pick="Polices/Chunky.ttf", clock_on="1")
+    assert app.settings["clock_style"] == "own" and app.settings["clock_font"] == "Polices/Chunky.ttf"
+    assert messages.clean("../../etc/passwd", "small", "red", app.media_dir)[0] == "arcade"
 
 
 def test_send_now_and_how_long_it_stays(board):
