@@ -126,7 +126,7 @@ def test_home_and_settings(board):
     app.engine.exit_note()
     body = get(base + "/")[1].decode()
     assert "class=one" in body and "Send a message to your TurboDMD Colour" in body and "What to display" in body
-    for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Back to the clock"):
+    for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Remove message now"):
         assert gone not in body, gone
     st = get(base + "/settings")[1].decode()
     assert "Splash screen" in st and "/settings/tests" in st and "/settings/system" in st and 'href="/settings" class=on' in st
@@ -176,7 +176,7 @@ def test_send_now_and_how_long_it_stays(board):
     assert 7190 <= e.hold_until - t0 <= 7210
     s = app.settings
     assert (s["msg_font"], s["msg_size"], s["msg_colour"], s["msg_hold_n"], s["msg_hold_unit"]) == ("terminal", "large", "green", 2, "hours")
-    assert "Back to the clock" in get(base + "/")[1].decode()
+    assert "Remove message now" in get(base + "/")[1].decode()
     post(base, "/message/send", text="Stay", font="classic", size="small", colour="red", hold_n="5", hold_unit="forever", when="now")
     assert e.note_mode and e.hold_until == 0
     post(base, "/action", a="mode", m="dmd")

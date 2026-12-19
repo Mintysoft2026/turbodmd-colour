@@ -71,10 +71,11 @@ def routes(app, page, esc):
         rows = nav_row("news", "Send a message to your " + APP_NAME, "%d waiting" % len(app.scheduled.list())
                        if app.scheduled.list() else "", "/message")
         rows += nav_row("grid", "What to display", what_summary(), "/what")
-        if app.engine.note_mode:
-            rows += ('<form method=post action=/action><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
-                     '<button class="srow rowbtn"><span class=ic>%s</span><span class=tx><b>Back to the clock</b></span></button></form>') % svg("clock")
-        return frame("Home", None, banners() + pv + "<div class=stack>%s</div>" % rows, heading=False)
+        remove = ""
+        if app.engine.note_mode:      # a command, not a way into a page, so it is a button
+            remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
+                      '<button>Remove message now</button></form>')
+        return frame("Home", None, banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     # ---------------- What to display ----------------
     WHAT = (("gif_on", "GIF animations"), ("clock_on", "Clock"), ("weather_screen_on", "Weather"))
