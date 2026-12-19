@@ -89,7 +89,9 @@ def test_keep_me_signed_in(board):
     assert code == 303 and hdrs["Location"] == "/" and len(tok) == 32
     assert "HttpOnly" in ck and "SameSite=Lax" in ck and "Path=/" in ck and "Max-Age=31536000" in ck
     code, _, body = call(port, "GET", "/wifi", cookie=tok)
-    assert code == 200 and "Sign out" in body and "<nav>" in body
+    assert code == 200 and "Sign out" not in body and "<nav>" in body
+    code, _, body = call(port, "GET", "/diag", cookie=tok)        # 2.4.0: Sign out is on the Diagnostics page only
+    assert code == 200 and "Sign out" in body and "action=/logout" in body and ">Settings readout<" in body
     assert call(port, "GET", "/", cookie="0" * 32)[0] == 303
     assert call(port, "GET", "/", cookie="")[0] == 303
     # only a fingerprint of the pass is on the card, in a file only root can read
