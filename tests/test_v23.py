@@ -123,7 +123,7 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
 def test_splash_screen(board):
     app, base, _up = board
     body = get(base + "/")[1].decode()
-    assert "<div id=splash><img src=/static/logo.png" in body and "Version 2.3." in body and "},3000)" in body
+    assert "<div id=splash><img src=/static/logo.png" in body and "Version 2." in body and "},3000)" in body
     post(base, "/settings/splash", splash_secs="5")
     assert app.settings["splash_secs"] == 5 and "},5000)" in get(base + "/feeds")[1].decode()
     post(base, "/settings/splash", k="splash")
@@ -182,7 +182,7 @@ def test_fonts_on_the_card_are_listed_with_the_others(board):
     os.makedirs(d, exist_ok=True)
     shutil.copy(os.path.join(os.path.dirname(messages.__file__), "fonts", "VT323-Regular.ttf"), os.path.join(d, "Chunky.ttf"))
     assert messages.font_choices(app.media_dir)[-1] == ("Polices/Chunky.ttf", "Chunky")
-    for path in ("/message", "/display", "/files"):
+    for path in ("/message", "/display", "/files/fonts"):
         body = get(base + path)[1].decode()
         assert "Chunky" in body and "uilt-in" not in body and "Polices/Chunky<" not in body, path
     msg = get(base + "/message")[1].decode()

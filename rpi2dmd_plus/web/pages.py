@@ -24,7 +24,7 @@ SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button>
 
 
 def page(title, body, active="", refresh=None, bare=False, one=False):
-    """bare: no menu and no Sign out button (the sign-in and Wi-Fi setup pages, and error pages)."""
+    """bare: no menu (the sign-in and Wi-Fi setup pages, and error pages). Sign out is on the Diagnostics page."""
     nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
@@ -34,7 +34,7 @@ def page(title, body, active="", refresh=None, bare=False, one=False):
             "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
             "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
             "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "" if bare else SIGN_OUT)
+        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "")
 
 
 FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
@@ -280,7 +280,7 @@ def routes(app):
 <button type=submit name=a value=colourtest class=alt>Colour test (30 s)</button></fieldset>
 %s %s
 <fieldset><legend>What plays</legend>%s %s<br><label>Between screens %s</label><br>%s
-<p><small>To choose which GIF folders play, use the tick boxes on the <a href=/files>Files</a> page.</small></p></fieldset>
+<p><small>To choose which animation folders play, use <a href=/files/folders>Your animation folders</a> on the Files tab.</small></p></fieldset>
 <fieldset><legend>Messages (Vestaboard Note, port 7000)</legend>
 %s %s <small>(0 = stays until the next one)</small><br>%s %s %s %s<br>%s <small>Put the same key in Mintyserver's board list. Blank = any key accepted.</small><br>
 <label>Text colour <input type=color name=note_text_colour value="%s"></label> %s</fieldset>
@@ -415,60 +415,7 @@ def routes(app):
                         refresh="15;url=/display")
         return ("redirect", "/display")
 
-    # ---------------- Features ----------------
-    # ---------------- Files ----------------
-    def files(req):
-        if req.method == "POST":
-            if req.arg("a") == "rescan":
-                app.library.scan()
-            elif req.arg("a") == "folders":
-                on = set(req.formlists.get("on", []))
-                s.update({"gif_off": sorted(c for c in app.library.categories if c not in on)})
-                app.engine.refresh()
-                app.changed()
-            elif req.arg("a") == "delete":
-                p = os.path.realpath(os.path.join(app.media_dir, req.arg("f")))
-                root = os.path.realpath(app.media_dir)
-                if p.startswith(root + os.sep) and os.path.isfile(p):
-                    os.remove(p)
-                    app.log.add("Deleted " + req.arg("f"))
-                    app.library.scan()
-            return ("redirect", "/files")
-        cats = sorted(app.library.categories)
-        folder_opts = "".join(opt("gif/" + c, "GIFs: " + c, "") for c in cats) + opt("fonts", "Fonts and patterns", "") + \
-            opt("fonts/Polices", "Fonts (Polices)", "") + opt("fonts/Background", "Backgrounds", "")
-        off = set(s["gif_off"])
-        rows = "".join("<tr><td><label><input type=checkbox name=on value=\"%s\"%s> %s</label></td><td>%d</td></tr>" % (
-            esc(c), "" if c in off else " checked", esc(c), len(app.library.categories[c])) for c in cats)
-        fl = fonts.list_fonts(app.media_dir)
-        body = """
-<fieldset><legend>Upload</legend>
-<p>Drop files here or choose them: GIFs, fonts (.ttf), pattern and background pictures, or a .zip of them (it gets unpacked).</p>
-<div class=row><label>Into %s</label> <label>or a new GIF folder <input id=newf size=14 placeholder="e.g. Christmas"></label></div>
-<input type=file id=pick multiple accept=".gif,.png,.jpg,.jpeg,.ttf,.otf,.zip,.webp,.bmp">
-<div id=drop class=card style="text-align:center;border-style:dashed">Drop files here</div>
-<progress id=prog value=0 max=1 style=width:100%%></progress><div id=msg class=dim></div></fieldset>
-<fieldset><legend>Your GIF folders (%d animations)</legend>
-<form method=post action=/files><input type=hidden name=a value=folders>
-<p><small>Ticked folders play. Untick a folder (for example Halloween) and its GIFs never show until you tick it again. New folders start ticked.</small></p>
-<table>%s</table><button>Save</button></form>
-<form method=post action=/files><input type=hidden name=a value=rescan><button class=alt>Look again</button></form>
-<small>Media folder on the Pi: %s</small></fieldset>
-<fieldset><legend>Fonts</legend><small>%s</small><br>
-<small>Arcade, Silkscreen and Terminal are free fonts (SIL Open Font Licence). Fonts you add go in the fonts folder on the card.</small></fieldset>
-<fieldset><legend>Settings file</legend><a class="btn alt" href=/config.txt>View the settings (passwords hidden)</a></fieldset>
-<script>
-var q=s=>document.querySelector(s);
-function dest(){var n=q('#newf').value.trim();return n?'gif/'+n.replace(/[^A-Za-z0-9 _-]/g,''):q('#dir').value}
-async function send(files){var d=dest(),i=0;q('#prog').max=files.length;for(const f of files){q('#msg').textContent='Sending '+f.name+'...';
-var r=await fetch('/files/upload?dir='+encodeURIComponent(d)+'&name='+encodeURIComponent(f.name),{method:'PUT',body:f});
-var j=await r.json().catch(()=>({}));if(!r.ok){q('#msg').textContent=f.name+': '+(j.error||r.status);}q('#prog').value=++i}
-q('#msg').textContent='Done: '+i+' file(s).';setTimeout(()=>location.reload(),1200)}
-q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{e.preventDefault()};dr.ondrop=e=>{e.preventDefault();send(e.dataTransfer.files)};
-</script>""" % ('<select id=dir>%s</select>' % folder_opts, app.library.total, rows or "<tr><td>No GIF folders yet</td></tr>",
-                esc(app.media_dir), esc(", ".join(FONT_NAMES.get(x) or os.path.basename(x.replace("builtin:", "")).rsplit(".", 1)[0] for x in fl)))
-        return page("Files", body, "/files")
-
+    # ---------------- Files: see files_pages.py ----------------
     def config_txt(req):
         d = s.public()
         return ("raw", 200, json.dumps(d, indent=1, sort_keys=True), "text/plain; charset=utf-8", {})
@@ -640,10 +587,11 @@ q('#pick').onchange=e=>send(e.target.files);var dr=q('#drop');dr.ondragover=e=>{
 <a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download report</a>
 <button class=alt type=button onclick="rep.select();document.execCommand('copy')">Copy report</button><br>
 <small>Send report opens your email app addressed to %s with the report filled in. It contains no passwords or keys.</small></fieldset>
+<fieldset><a class="btn alt" href=/config.txt>Settings readout</a>%s</fieldset>
 <script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';
 t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download report has the full text)'}
 location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>""" % (
-            tests, esc(rep), diagnostics.SUPPORT_EMAIL, diagnostics.SUPPORT_EMAIL, esc(json.dumps(subj)))
+            tests, esc(rep), diagnostics.SUPPORT_EMAIL, SIGN_OUT.replace('<form ', '<form style="display:inline" '), diagnostics.SUPPORT_EMAIL, esc(json.dumps(subj)))
         return page("Diagnostics", body, "/diag")
 
     def diag_txt(req):
@@ -674,12 +622,13 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
-    from . import feeds_pages, home_pages
+    from . import feeds_pages, files_pages, home_pages
     return {
         **feeds_pages.routes(app, page, esc),
         **home_pages.routes(app, page, esc),
+        **files_pages.routes(app, page, esc),
         "/action": (do_action, False),
-        "/display": (display, False), "/files": (files, False),
+        "/display": (display, False),
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),
         "/diag": (diag, False), "/diag.txt": (diag_txt, False), "/info": (info, False),

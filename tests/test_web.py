@@ -10,7 +10,7 @@ import pytest
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
-PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/wifi", "/updates", "/diag", "/info",
+PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/diag", "/info",
          "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
 
 
@@ -66,10 +66,10 @@ def test_files_folder_switches(web):
         os.makedirs(os.path.join(app.media_dir, "gif", f), exist_ok=True)
         Image.new("RGB", (8, 8)).save(os.path.join(app.media_dir, "gif", f, "A.gif"))
     app.library.scan()
-    code, _ = get(base + "/files", data=b"a=folders&on=Pinball", method="POST")
+    code, _ = get(base + "/files/folders", data=b"a=save&shown=Halloween&shown=Pinball&on=Pinball", method="POST")
     assert code in (200, 302, 303)
     assert app.settings["gif_off"] == ["Halloween"]
-    code, body = get(base + "/files")
+    code, body = get(base + "/files/folders")
     assert b'value="Pinball" checked' in body and b'value="Halloween">' in body
 
 
@@ -277,7 +277,7 @@ def test_install_progress(web):
     app, base = web
     assert get(base + "/api/update", auth=False)[0] == 401
     d = json.loads(get(base + "/api/update")[1])
-    assert d == {"version": "2.3.0", "busy": False, "pct": None, "step": "", "error": ""}
+    assert d == {"version": "2.4.0", "busy": False, "pct": None, "step": "", "error": ""}
     u = app.updater
     u.busy = True
     try:
@@ -290,8 +290,8 @@ def test_install_progress(web):
         u.busy = False
         app.engine.set_progress(None)
     from rpi2dmd_plus.web import pages
-    html = pages.install_page("2.3.1")
-    assert "<progress" in html and "/api/update" in html and "2.3.1" in html and 'from="2.3.0"' in html
+    html = pages.install_page("2.4.1")
+    assert "<progress" in html and "/api/update" in html and "2.4.1" in html and 'from="2.4.0"' in html
 
 
 def test_feeds_setup_page(web):
