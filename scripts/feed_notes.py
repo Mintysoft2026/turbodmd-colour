@@ -16,7 +16,7 @@ import sys
 
 MAX_BULLETS = 5
 MAX_CHARS = 600
-MAX_SUMMARY = 4            # Paul's rule: at most four bullet points on the Updates page
+MAX_SUMMARY = 4            # the rule: at most four bullet points on the Updates page
 MAX_SUMMARY_CHARS = 48     # each short enough for one line on a phone
 OTHER = "and other changes"
 
