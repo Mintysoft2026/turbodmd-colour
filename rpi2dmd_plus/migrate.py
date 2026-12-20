@@ -80,6 +80,17 @@ def convert(old):
     if old.get("Network_name"):
         s["hostname"] = old["Network_name"].lower()
     # never: Wifi_ssid, Wifi_psk, OpenWeather_ID (an API key)
+    # 2.5.0: one brightness and a dark period, and a clock that is always in the middle in its
+    # own colour. Hours the old table had at 0 become the dark period; the levels are not kept.
+    from .settings import _old_dark_period
+    dark = _old_dark_period(s)
+    for k in ("hourly_brightness", "schedule_on", "schedule_mode", "clock_secs", "clock_x", "clock_y", "clock_align",
+              "clock_pattern", "clock_fill", "clock_background", "clock_font", "clock_size"):
+        s.pop(k, None)
+    if dark:
+        s["dark_on"], s["dark_from"], s["dark_to"] = True, dark[0], dark[1]
+    if "clock_format" in s:
+        s["clock_format"] = "%H:%M" if any(c in s["clock_format"] for c in ("%H", "%k", "%R", "%T")) else "%l:%M %p"
     return s
 
 

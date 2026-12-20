@@ -153,7 +153,7 @@ class App:
         if f == "animations":
             return bool(s["gif_on"])
         if f == "schedule":
-            return bool(s["schedule_on"])
+            return bool(s["dark_on"])
         if f in ("mqtt", "weather", "news", "football", "trains", "countdown", "feed"):
             return bool(s["feat_" + f])
         return False
@@ -168,7 +168,7 @@ class App:
         return self.live.available(page)
 
     def set_feature(self, f, on):
-        key = {"animations": "gif_on", "schedule": "schedule_on"}.get(f, "feat_" + f)
+        key = {"animations": "gif_on", "schedule": "dark_on"}.get(f, "feat_" + f)
         if key not in self.settings.snapshot():
             return
         self.settings.update({key: bool(on)})
@@ -200,7 +200,7 @@ class App:
                 b = max(0, min(100, int(float(v))))
             except ValueError:
                 return
-            self.settings.update({"brightness": b, "schedule_on": False})
+            self.settings.update({"brightness": b, "dark_on": False})
         elif what == "colour":
             mode = COLOUR_BY_NAME.get(v, v if v in COLOUR_BY_NAME.values() else None)
             if mode:
@@ -289,9 +289,9 @@ class App:
         st = str(d.get("state", "ON")).upper()
         cur = int(self.settings["brightness"])
         if st == "OFF":
-            if cur > 0 or self.settings["schedule_on"]:
+            if cur > 0 or self.settings["dark_on"]:
                 self._panel_was = cur if cur > 0 else 50
-            ch.update(brightness=0, schedule_on=False)
+            ch.update(brightness=0, dark_on=False)
             self.bright.wake_until = 0
         else:
             if "brightness" in d:
@@ -302,7 +302,7 @@ class App:
             elif cur == 0:
                 ch["brightness"] = getattr(self, "_panel_was", 50) or 50
             if "brightness" in ch:
-                ch["schedule_on"] = False
+                ch["dark_on"] = False
             c = d.get("color") or {}
             try:
                 if c:

@@ -39,7 +39,9 @@ _ICONS = {
     "bolt": '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
     "car": '<path d="M3 13l2-6h14l2 6v5H3z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/>',
     "dot": '<circle cx="12" cy="12" r="3"/>',
-    "cog": '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    # a toothed cog wheel (2.5.0; the first one, a ring with spokes, read as a sun)
+    "cog": '<path d="M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5L17.6 3.7L20.3 6.4L18.5 8.5L19.1 9.9L21.8 10L21.8 14L19.1 14.1L18.5 15.5L20.3 17.6L17.6 20.3L15.5 18.5L14.1 19.1L14 21.8L10 21.8L9.9 19.1L8.5 18.5L6.4 20.3L3.7 17.6L5.5 15.5L4.9 14.1L2.2 14L2.2 10L4.9 9.9L5.5 8.5L3.7 6.4L6.4 3.7L8.5 5.5z"/><circle cx="12" cy="12" r="3"/>',
+    "font": '<path d="M4 20l6-16h4l6 16M7 13h10"/>',
 }
 
 
@@ -222,9 +224,8 @@ def routes(app, page, esc):
         return "Not connected", "st-bad"
 
     def source_status(src):
-        groups = app.feed.groups(src)
-        on = sum(1 for g, _, _ in groups if g not in s["feed_groups_off"])
-        txt = "%d of %d group%s on" % (on, len(groups), "" if len(groups) == 1 else "s") if groups else "No readings yet"
+        on, n = app.feed.on_of(src)
+        txt = "%d of %d on" % (on, n) if n else "No readings yet"
         if src == "m":
             if not app.mqtt.connected:
                 return "Not connected", "st-bad"
@@ -415,7 +416,7 @@ def routes(app, page, esc):
                 cur.remove(value)
             else:
                 cur.append(value)
-            s.update({name: cur[-200:]})
+            s.update({name: cur[-feed.MAX_KNOWN:]})
 
         if k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]

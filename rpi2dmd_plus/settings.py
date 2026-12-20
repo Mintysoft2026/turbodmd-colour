@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 4
+SCHEMA = 5
 
 SECRET_KEYS = {
     "admin_password", "api_key", "openweather_key", "football_key", "trains_key",
@@ -31,11 +31,14 @@ DEFAULTS = {
     "fps": 30,
 
     # --- brightness ---
-    "brightness": 30,                 # % used when no schedule applies
-    "schedule_on": True,
-    "schedule_mode": "hourly",        # "hourly" (old RPI2DMD grid) or "periods" (Runboard)
-    "hourly_brightness": [30] * 24,   # one value per hour, 0 = panel off
-    "periods": [],                    # [{"start":"22:00","end":"07:00","pct":0,"days":"every"}] up to 6
+    "brightness": 80,                 # % whenever the screen is on
+    "dark_on": False,                 # 2.5.0 "Dark period": the screen is off between the two times
+    "dark_from": "00:00", "dark_to": "08:00",
+    # Before 2.5.0: a brightness schedule. No longer used; kept so an older version still finds them.
+    "schedule_on": False,
+    "schedule_mode": "hourly",
+    "hourly_brightness": [30] * 24,
+    "periods": [],
     "wake_pct": 40, "wake_secs": 60,
 
     # --- what plays when nothing else is showing (old RPI2DMD loop) ---
@@ -47,10 +50,12 @@ DEFAULTS = {
     "transition": "cut",              # cut, wipe-left, wipe-right, slide-left, slide-up, fade, dissolve, random
 
     # --- clock ---
-    "clock_secs": 7.0, "clock_format": "%l:%M %p", "clock_align": 4, "clock_x": 1, "clock_y": 1,
+    # 2.5.0: 10 to 60 seconds; "%l:%M %p" (12h) or "%H:%M" (24h); always in the middle
+    "clock_secs": 30, "clock_format": "%l:%M %p", "clock_align": 4, "clock_x": 1, "clock_y": 1,
+    "clock_colour": "red",             # 2.5.0: red, green, white, fire, rainbow, ice (clockfonts.COLOURS)
     "clock_font": "builtin:PressStart2P-Regular.ttf", "clock_size": 16, "clock_smooth": False,
     "clock_style": "run18",            # run18, run15, bold18, bold15 (ready-drawn digits) or "own" (the font below)
-    "clock_fill": "pattern",           # solid, gradient, pattern, rainbow
+    "clock_fill": "colour",            # before 2.5.0 a pattern could fill the clock; now always clock_colour
     "clock_pattern": "PatternSpiral.gif", "clock_background": "None",
     # --- date ---
     "date_secs": 2.5, "date_format": "%d %b %y", "date_locale": "en_GB", "date_align": 4,
@@ -82,6 +87,9 @@ DEFAULTS = {
     "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
     "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single readings: "m:lexus.odometer"
+    # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.
+    "feed_items_seen": [],
+    "feed_learn_until": 0,            # -1 = an upgraded board: the readings it already shows are learnt, not switched off
     # --- messages from the web page (2.3.0): the choices last used, and the splash screen ---
     "msg_font": "arcade", "msg_size": "medium", "msg_colour": "white",
     "msg_hold_n": 30, "msg_hold_unit": "minutes",      # minutes, hours or forever
@@ -108,6 +116,52 @@ DEFAULTS = {
     "show_ip_on_change": True,
     "schema": SCHEMA,
 }
+
+
+def _half_hour(minutes):
+    m = int(round(minutes / 30.0)) * 30 % 1440
+    return "%02d:%02d" % (m // 60, m % 60)
+
+
+def _old_dark_period(d):
+    """The time the screen was switched off by the brightness schedule of 2.4.0 and before, as
+    (from, to) in half hours, or None if it never was. The longest dark time is the one kept."""
+    if not d.get("schedule_on"):
+        return None
+    runs = []
+    if d.get("schedule_mode", "hourly") == "hourly":
+        hb = d.get("hourly_brightness")
+        if not isinstance(hb, list) or len(hb) != 24:
+            return None
+        off = [not _num(v) for v in hb]
+        if all(off) or not any(off):
+            return None
+        for h in range(24):
+            if off[h] and not off[h - 1]:              # a dark time starts at h
+                n = 1
+                while off[(h + n) % 24]:
+                    n += 1
+                runs.append((n * 60, h * 60, (h + n) % 24 * 60))
+    else:
+        from .brightness import parse_hhmm
+        for p in d.get("periods") or []:
+            if not isinstance(p, dict) or _num(p.get("pct")) or p.get("days", "every") != "every":
+                continue
+            a, b = parse_hhmm(p.get("start", "")), parse_hhmm(p.get("end", ""))
+            if a >= 0 and b >= 0 and a % 1440 != b % 1440:
+                runs.append(((b - a) % 1440, a, b))
+    if not runs:
+        return None
+    _n, a, b = max(runs)
+    a, b = _half_hour(a), _half_hour(b)
+    return None if a == b else (a, b)
+
+
+def _num(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
 
 
 class Settings:
@@ -177,11 +231,38 @@ class Settings:
             d["clock_align"], d["clock_x"], d["clock_y"] = 4, 1, 1
             d["date_on"] = False
             self.migrated.append("The clock now uses the Run 18 style. You can change it on the Display page")
+        if old < 5:
+            self._to_2_5_0(d)
         d["schema"] = SCHEMA
         self.save()
 
+    def _to_2_5_0(self, d):
+        """2.5.0: one brightness and a dark period instead of the schedule, and the Clock page."""
+        from . import clockfonts
+        dark = _old_dark_period(d)
+        d["brightness"] = 80
+        d["dark_on"] = dark is not None
+        if dark:
+            d["dark_from"], d["dark_to"] = dark
+        d["schedule_on"] = False
+        d["night_theme_on"] = False            # the Colours panel is gone, so nothing could switch it off again
+        d["clock_format"] = "%H:%M" if any(c in str(d.get("clock_format", "")) for c in ("%H", "%k", "%R", "%T")) else "%l:%M %p"
+        d["clock_colour"], d["clock_fill"], d["clock_background"] = "red", "colour", "None"
+        d["clock_secs"] = 30
+        d["clock_align"], d["clock_x"], d["clock_y"] = 4, 1, 1
+        if not clockfonts.is_style(d.get("clock_style")):
+            d["clock_style"] = "own"
+            d["clock_size"] = clockfonts.nearest_size(d.get("clock_font", ""), d.get("clock_size", 16))
+        if d.get("feat_feed") or d.get("use_ha"):
+            d["feed_learn_until"] = -1         # readings already on stay on
+        self.migrated.append("Brightness is now 80%%%s. The clock is red: change it under Display, Clock" % (
+            ", with the screen off from %s to %s" % dark if dark else ""))
+
     def _fix(self):
         d = self._data
+        for k in ("feed_items_seen", "feed_items_off", "feed_groups_off"):
+            if not isinstance(d.get(k), list):
+                d[k] = []
         hb = d.get("hourly_brightness")
         if not isinstance(hb, list) or len(hb) != 24:
             d["hourly_brightness"] = [d.get("brightness", 30)] * 24

@@ -79,7 +79,7 @@ def routes(app, page, esc):
         rows = nav_row("news", "Files", "", "/files/add")
         rows += nav_row("grid", "Your animation folders", "%s · %s" % (plural(len(cats), "folder"), plural(app.library.total, "animation")),
                         "/files/folders")
-        rows += nav_row("cog", "Fonts", plural(len(messages.font_choices(app.media_dir)), "font"), "/files/fonts")
+        rows += nav_row("font", "Fonts", plural(len(messages.font_choices(app.media_dir)), "font"), "/files/fonts")
         return frame("Files", None, "<div class=stack>%s</div>" % rows)
 
     # ---------------- Files: send things to the card ----------------

@@ -97,7 +97,7 @@ def routes(app, page, esc):
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (k, hexes[k], hexes[k], esc(names[k]))
                        for k, _n, _rgb in messages.COLOURS)
         return ('<label><span>Colour</span><div class=csel><input type=hidden name=colour id=mc value="%s">'
-                '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b>&#x2304;</b></button>'
+                '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
                 '<div class=cmenu id=cm hidden>%s</div></div></label>') % (cur, hexes[cur], esc(names[cur]), menu)
 
     def numbers(cur):
