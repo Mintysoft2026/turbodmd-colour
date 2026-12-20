@@ -54,8 +54,6 @@ def problems(app):
         p.append("Trains is on but has no Rail Data key.")
     if app.updater.error:
         p.append("Updates: " + app.updater.error)
-    if not s["api_key"]:
-        p.append("No Local API key is set, so anyone on your Wi-Fi can send messages. Set one on the Display page.")
     if s["admin_password"] == DEFAULT_PASSWORD:
         p.append("The web pages still use the starting password. Change it on the Wi-Fi page.")
     return p
@@ -99,7 +97,6 @@ def report(app):
     add("GIFs: %d in %d folders (%d in rotation), media folder %s" % (
         app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"], s["gif_off"])), app.media_dir))
     add("Showing: %s" % app.engine.showing())
-    add("Local API key: %s" % ("set" if s["api_key"] else "NOT SET (accepts any key)"))
     add("Home Assistant: %s" % app.mqtt.status())
     add("Data feed: %s" % app.feed.status())
     for page in ("weather", "news", "football", "trains"):
@@ -114,7 +111,7 @@ def report(app):
     L += app.log.lines(60)
     text = "\n".join(L)
     # belt and braces: no secret may ever appear in a report
-    for k in ("admin_password", "api_key", "openweather_key", "football_key", "trains_key", "mqtt_password"):
+    for k in ("admin_password", "openweather_key", "football_key", "trains_key", "mqtt_password"):
         v = s[k]
         if v and len(str(v)) >= 4:
             text = text.replace(str(v), "***")

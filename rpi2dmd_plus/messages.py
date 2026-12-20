@@ -201,8 +201,9 @@ class Scheduler:
                     return dict(i)
         return None
 
-    def add(self, text, font, size, colour, hold_s, at, replace=None):
-        """False when five are already waiting."""
+    def add(self, text, font, size, colour, hold_s, at, replace=None, extra=None):
+        """False when five are already waiting. extra: for a message sent as a Vestaboard,
+        {"as": "vesta", "flap": yes or no, "strategy": its transition}."""
         font, size, colour = clean(font, size, colour, self.app.media_dir)
         with self._lock:
             if replace:
@@ -210,7 +211,7 @@ class Scheduler:
             if len(self.items) >= MAX_WAITING:
                 return False
             self.items.append({"id": uuid.uuid4().hex[:10], "text": str(text)[:MAX_TEXT], "font": font, "size": size,
-                               "colour": colour, "hold_s": int(hold_s), "at": float(at)})
+                               "colour": colour, "hold_s": int(hold_s), "at": float(at), **(extra or {})})
             self._save()
         return True
 
@@ -231,4 +232,7 @@ class Scheduler:
             self.items = [i for i in self.items if i["at"] > now]
             self._save()
         i = due[-1]
+        if i.get("as") == "vesta":
+            self.app.show_vesta_message(i["text"], i.get("flap", True), i.get("strategy", ""), i["hold_s"], "schedule")
+            return
         self.app.show_web_message(i["text"], i["font"], i["size"], i["colour"], i["hold_s"], "schedule")

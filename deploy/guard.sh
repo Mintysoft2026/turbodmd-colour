@@ -15,7 +15,8 @@ if [ "$starts" -ge 2 ] && [ -n "$previous" ] && [ -d "$ROOT/versions/$previous" 
   ln -sfn "versions/$previous" "$ROOT/current.new" && mv -Tf "$ROOT/current.new" "$ROOT/current"
   [ -f "$ROOT/versions/$previous/deploy/guard.sh" ] && cp "$ROOT/versions/$previous/deploy/guard.sh" "$ROOT/guard.sh"
   rm -f "$TRIAL"
-  # don't let automatic updates bring the failed version straight back
+  # don't let automatic updates bring the failed version straight back, and put the settings
+  # back as they were before the failed version first read them (it keeps a copy, from 2.6.0)
   python3 - "$STATE/settings.json" "$version" <<'PY' 2>/dev/null || true
 import json, sys
 p, v = sys.argv[1], sys.argv[2]
@@ -23,6 +24,15 @@ try:
     d = json.load(open(p))
 except Exception:
     d = {}
+try:
+    old = json.load(open(p[:-5] + ".before-" + v + ".json"))
+    if isinstance(old, dict):
+        for k in ("admin_user", "admin_password", "hostname", "timezone"):
+            if k in d:
+                old[k] = d[k]
+        d = old
+except Exception:
+    pass
 d["skip_version"] = v
 json.dump(d, open(p, "w"), indent=1, sort_keys=True)
 PY

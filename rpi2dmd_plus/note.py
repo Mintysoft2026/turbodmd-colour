@@ -44,6 +44,36 @@ STRATEGIES = {
 }
 
 
+# The Vestaboard's own six, in the order the Send a message page lists them.
+STANDARD = ("column", "reverse-column", "edges-to-center", "row", "diagonal", "random")
+STANDARD_NAMES = {"column": "Column", "reverse-column": "Reverse column", "edges-to-center": "Edges to centre",
+                  "row": "Row", "diagonal": "Diagonal", "random": "Random"}
+TEXT_RGB = (255, 240, 200)          # the near white of every message on the grid
+
+
+def fits(text):
+    """True if the text goes on the 3 x 15 grid whole, wrapped the way text_to_board wraps it."""
+    return _line_count(text) <= ROWS
+
+
+def _line_count(text):
+    lines = []
+    for para in str(text).replace("|", "\n").split("\n"):
+        cur = ""
+        for word in para.split():
+            while len(word) > COLS:
+                if cur:
+                    lines.append(cur); cur = ""
+                lines.append(word[:COLS]); word = word[COLS:]
+            if cur and len(cur) + 1 + len(word) > COLS:
+                lines.append(cur); cur = ""
+            cur = (cur + " " + word) if cur else word
+        lines.append(cur)
+    while lines and not lines[-1]:
+        lines.pop()
+    return len(lines)
+
+
 def blank():
     return [[0] * COLS for _ in range(ROWS)]
 

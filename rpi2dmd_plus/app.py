@@ -9,7 +9,6 @@ from .brightness import Brightness
 from .engine import Engine
 from .eventlog import EventLog
 from .live import Live
-from .localapi import LocalApi
 from .media import Library
 from .migrate import import_once
 from .feed import Feed
@@ -56,7 +55,7 @@ class App:
         self.updater = Updater(self, root)
         self.ip = ""
         self.web_ok = False
-        self.web_port, self.api_port = web_port, api_port
+        self.web_port = web_port          # api_port: the Vestaboard message service on port 7000 was removed in 2.6.0
         self.simulate = simulate
         if self.settings["gif_categories"]:     # 1.0's "folders to play" becomes "folders turned off"
             chosen = set(self.settings["gif_categories"])
@@ -80,8 +79,6 @@ class App:
             self.log.add("This board is now %s.local (its IP address has not changed)" % name)
         self.engine.show_startup()
         self.engine.start()
-        self.api = LocalApi(self, self.api_port)
-        self.api.start()
         self.web = WebServer(self, self.web_port)
         self.web.start()
         self.web_ok = True
@@ -89,8 +86,8 @@ class App:
         self.mqtt.start()
         self.wifi.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
-        self.log.add("Web pages on port %d, Local API on port %d, panel %dx%d (%s)" % (
-            self.web_port, self.api_port, self.size[0], self.size[1], self.backend.name))
+        self.log.add("Web pages on port %d, panel %dx%d (%s)" % (
+            self.web_port, self.size[0], self.size[1], self.backend.name))
 
     def _housekeeping(self):
         n = 0
@@ -142,6 +139,17 @@ class App:
             return
         self.bright.wake()
         self.engine.show_held(messages.MessageScreen(self, text, font, size, colour), hold_s=max(0, int(hold_s)))
+        self.log_message(source)
+
+    def show_vesta_message(self, text, flap, strategy, hold_s, source="web page"):
+        """A message sent "as Vestaboard" from the Send a message page (2.6.0): on the 3 x 15
+        grid of tiles, with or without flap flips, arriving in one of the Vestaboard's own transitions."""
+        text = str(text).strip()
+        if not text:
+            return
+        if strategy not in note.STANDARD:
+            strategy = note.STANDARD[0]
+        self.engine.show_message(note.text_to_board(text), strategy, flip=bool(flap), hold_s=max(0, int(hold_s)))
         self.log_message(source)
 
     def log_message(self, source):

@@ -287,16 +287,18 @@ class Engine:
         return img, keep
 
     # ---------------- commands ----------------
-    def show_message(self, board, strategy=None, step_ms=0, step_size=1):
-        """A new Vestaboard message: switch to the Note at once, restart the hold timer."""
+    def show_message(self, board, strategy=None, step_ms=0, step_size=1, flip=None, hold_s=None):
+        """A new message on the Vestaboard grid: switch to it at once, restart the hold timer.
+        flip: flap flips yes or no (None = as last chosen); hold_s: seconds to stay (None = as last chosen)."""
         s = self.s
+        flip = bool(s["flip_effect"]) if flip is None else bool(flip)
         with self.lock:
-            old = self.note_screen.board if (self.note_mode and self.note_screen) else note.blank()
+            old = self.note_screen.board if (self.note_mode and isinstance(self.note_screen, screens.NoteScreen)) else note.blank()
             self.board = [list(r) for r in board]
             flap = int(s["flap_ms"] or 0)
-            if strategy and not s["flip_effect"]:
+            if strategy and not flip:
                 frames, step = note.reveal_frames(old, self.board, strategy, step_ms or 60, step_size)
-            elif s["flip_effect"] and flap > 0:
+            elif flip and flap > 0:
                 frames = note.flap_frames(old, self.board, flap, strategy, step_ms, step_size,
                                           int(s["flip_steps"] or 0))
                 step = flap
@@ -306,7 +308,10 @@ class Engine:
             sc.t0 = time.time()
             self.note_screen = sc
             self.note_mode = True
-            self._arm_hold()
+            if hold_s is None:
+                self._arm_hold()
+            else:
+                self.hold_until = time.time() + hold_s if hold_s > 0 else 0
             self.anim = None
             self.info = None
             self.info_queue = []

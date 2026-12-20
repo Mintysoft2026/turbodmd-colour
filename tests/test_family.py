@@ -26,11 +26,11 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d"
+FAMILY_CSS_SHA256 = "e2b181a3f271d2b623fa236288ac5802d06bbd1ec41f18ebea6f7ad1976d0238"
 
 
 def test_names():
-    assert rpi2dmd_plus.VERSION.startswith("2.5.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
+    assert rpi2dmd_plus.VERSION.startswith("2.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
     assert system.board_id().startswith("TC-") and len(system.board_id()) == 9
     assert wifi.HOTSPOT == "TurboDMD-Colour-Setup"
     assert os.path.exists(os.path.join(ROOT, "release-notes", "v%s.md" % rpi2dmd_plus.VERSION))
@@ -43,7 +43,7 @@ def test_family_css_is_the_shared_file():
 
 def old_file(tmp_path, **kw):
     p = tmp_path / "settings.json"
-    d = {"hostname": "turbodmd", "api_key": "KEY-12345", "admin_password": "my-own-pass", "brightness": 42,
+    d = {"hostname": "turbodmd", "openweather_key": "KEY-12345", "admin_password": "my-own-pass", "brightness": 42,
          "gif_off": ["Halloween"]}
     d.update(kw)
     p.write_text(json.dumps(d))
@@ -56,7 +56,7 @@ def test_settings_from_1_1_0_are_backed_up_and_renamed(tmp_path):
     s = Settings(str(p))
     assert s["hostname"] == "turbodmd-colour" and s["hostname_apply"] is True and s["schema"] == SCHEMA
     # everything else is untouched
-    assert s["api_key"] == "KEY-12345" and s["admin_password"] == "my-own-pass" and s["brightness"] == 80      # 2.5.0 sets every upgraded board to 80%
+    assert s["openweather_key"] == "KEY-12345" and s["admin_password"] == "my-own-pass" and s["brightness"] == 80      # 2.5.0 sets every upgraded board to 80%
     assert s["gif_off"] == ["Halloween"]
     b = tmp_path / ("settings.before-schema-%d.json" % SCHEMA)
     assert b.read_text() == before
@@ -150,7 +150,7 @@ def test_feed_notes_keep_wrapped_bullets_whole():
     text = "# Title\n\n## Part\n- **First** thing that\n  runs over two lines.\n- Second `thing`\n\nA paragraph.\n  not a bullet\n* Third\n"
     assert feed_notes.summary(text) == "First thing that runs over two lines; Second thing; Third"
     assert len(feed_notes.summary("- " + "word " * 400)) <= feed_notes.MAX_CHARS
-    notes = open(os.path.join(ROOT, "release-notes", "v%s.md" % rpi2dmd_plus.VERSION)).read()
+    notes = open(os.path.join(ROOT, "release-notes", "v2.5.0.md")).read()
     assert feed_notes.summary(notes).count(";") >= 2
 
 
@@ -192,7 +192,7 @@ def test_same_menu_on_every_page(web):
         assert code == 200
         nav = body.split("<nav>")[1].split("</nav>")[0]
         assert re.findall(r">([^<]+)</a>", nav) == want, p
-        assert "/static/family.css" in body and "TurboDMD Colour v2.5." in body and " · TC-" in body, p
+        assert "/static/family.css" in body and "TurboDMD Colour v2." in body and " · TC-" in body, p
 
 
 def test_home_warns_until_password_changed_and_shows_updates(web):

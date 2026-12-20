@@ -9,15 +9,15 @@ import os
 import shutil
 import threading
 
-from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD
+from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 5
+SCHEMA = 6
 
 SECRET_KEYS = {
-    "admin_password", "api_key", "openweather_key", "football_key", "trains_key",
+    "admin_password", "openweather_key", "football_key", "trains_key",
     "mqtt_password",
 }
 
@@ -73,8 +73,9 @@ DEFAULTS = {
     "night_theme_on": False, "night_theme": "", "night_from": "22:00", "night_to": "07:00",
     "colour_up": "#00ff40", "colour_other": "#ff0000",
 
-    # --- Vestaboard Note emulation (port 7000) ---
-    "api_key": "", "hold_min": 10, "flip_effect": True, "flap_ms": 96, "flip_steps": 0,
+    # --- messages on the Vestaboard grid (sent "as Vestaboard" from the web page, or from Home
+    #     Assistant). The port 7000 service and its key were removed in 2.6.0. ---
+    "hold_min": 10, "flip_effect": True, "flap_ms": 96, "flip_steps": 0,
     "tile_grey": 22, "hinge": False, "note_text_colour": "#fff0c8",
 
     # --- features (each also a Home Assistant switch) ---
@@ -93,6 +94,7 @@ DEFAULTS = {
     # --- messages from the web page (2.3.0): the choices last used, and the splash screen ---
     "msg_font": "arcade", "msg_size": "medium", "msg_colour": "white",
     "msg_hold_n": 30, "msg_hold_unit": "minutes",      # minutes, hours or forever
+    "msg_as": "dmd", "msg_strategy": "column",         # 2.6.0: Send as DMD or Vestaboard, and the Vestaboard transition
     "splash_on": True, "splash_secs": 3,
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
@@ -115,6 +117,7 @@ DEFAULTS = {
     "auto_update": True, "skip_version": "",
     "show_ip_on_change": True,
     "schema": SCHEMA,
+    "written_by": VERSION,            # the version that last wrote the file (2.6.0)
 }
 
 
@@ -173,6 +176,7 @@ class Settings:
         self._data = copy.deepcopy(DEFAULTS)
         self._listeners = []
         self.migrated = []            # plain-word notes on what load() changed, for the event log
+        self._frozen = False          # True once older settings were put back for a revert: nothing more is written
         self.load()
 
     def load(self):
@@ -181,9 +185,13 @@ class Settings:
                 with open(self.path) as f:
                     stored = json.load(f)
                 if isinstance(stored, dict):
+                    self._keep_copy(stored)
                     for k, v in stored.items():
                         self._data[k] = v
                     self._migrate(stored)
+                    if stored.get("written_by") != VERSION:
+                        self._data["written_by"] = VERSION       # so the copy is made once only
+                        self.save()
             except FileNotFoundError:
                 pass
             except (OSError, ValueError):
@@ -193,6 +201,36 @@ class Settings:
                 except OSError:
                     pass
             self._fix()
+
+    def _keep_copy(self, stored):
+        """The first time this version reads settings an older version wrote, the file is
+        copied to settings.before-X.Y.Z.json. "Revert" on the Updates page puts it back."""
+        from .updates import cmp_version, snapshot_path
+        by = stored.get("written_by")
+        if by == VERSION or (by and cmp_version(by, VERSION) > 0):
+            return                    # our own file, or one a newer version left behind
+        snap = snapshot_path(self.path, VERSION)
+        try:
+            shutil.copy2(self.path, snap)
+            os.chmod(snap, 0o600)                 # it holds the same passwords and keys
+        except OSError as e:
+            self.migrated.append("Could not keep a copy of the earlier settings (%s)" % e)
+
+    def replace_and_freeze(self, data):
+        """Write these settings to the file as they are and write nothing after that: the app
+        is about to restart into the older version they belong to."""
+        with self._lock:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(data, f, indent=1, sort_keys=True)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, self.path)
+            try:
+                os.chmod(self.path, 0o600)
+            except OSError:
+                pass
+            self._frozen = True
 
     def _migrate(self, stored):
         """Bring a settings file written by an older version up to date. The old file is
@@ -233,6 +271,13 @@ class Settings:
             self.migrated.append("The clock now uses the Run 18 style. You can change it on the Display page")
         if old < 5:
             self._to_2_5_0(d)
+        if old < 6:
+            # 2.6.0: Mintyserver no longer sends Vestaboard messages, so the port 7000 service
+            # and its key are gone. Messages on the grid are near white.
+            d.pop("api_key", None)
+            d["note_text_colour"] = DEFAULTS["note_text_colour"]
+            if _num(d.get("hold_min")) < 1:
+                d["hold_min"] = 10
         d["schema"] = SCHEMA
         self.save()
 
@@ -285,6 +330,8 @@ class Settings:
 
     def save(self):
         with self._lock:
+            if self._frozen:
+                return
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:

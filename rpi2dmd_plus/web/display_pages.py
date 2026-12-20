@@ -1,12 +1,13 @@
-"""The Clock page (2.5.0), reached from the Clock row on the Display page. It fits a phone
-screen without scrolling, shows the clock as it is set up while you change it, and its
-Save button sits at the bottom of the screen."""
+"""The Clock page (2.5.0) and the Dark period page (2.6.0), reached from their rows on the
+Display page. Each fits a phone screen without scrolling and its Save button sits at the
+bottom of the screen. The Clock page shows the clock as it is set up while you change it."""
 import io
 import json
 
 from PIL import Image
 
 from .. import clockfonts, fonts
+from ..brightness import TIMES, fmt_hhmm, parse_hhmm
 
 
 def routes(app, page, esc, font_name):
@@ -99,4 +100,25 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
         img.save(out, "PNG")
         return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
 
-    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False)}
+    # ---------------- Dark period (2.6.0: its own page, reached from its row on the Display tab) ----------------
+    def dark(req):
+        if req.method == "POST":
+            c = {"dark_on": req.form.get("dark_on") == "1"}
+            for k in ("dark_from", "dark_to"):
+                if req.form.get(k) in TIMES:
+                    c[k] = req.form[k]
+            s.update(c)
+            return ("redirect", "/display")
+        times = lambda k: sel(k, [(v, v) for v in TIMES], fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
+        body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Dark period</div>
+<form method=post action=/display/dark class="f cform">
+<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk%s></label>
+<div class=dnote id=dk0>Screen stays on all the time</div>
+<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
+<div class=actbar><button class=send>Save</button></div></form>
+<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
+document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""") % (
+            " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
+        return page("Dark period", body, "/display", one=True)
+
+    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (dark, False)}

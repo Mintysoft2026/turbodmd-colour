@@ -321,7 +321,7 @@ class NoteScreen(Screen):
         super().__init__(app)
         s = app.settings
         self.frames, self.step_ms, self.board = frames, max(20, step_ms), board
-        self.text_rgb = gfx.hex_rgb(gfx.active(s)["note_text_colour"], (255, 240, 200))
+        self.text_rgb = note.TEXT_RGB
         self.grey, self.hinge = int(s["tile_grey"]), bool(s["hinge"])
         self._cache = {}
 
