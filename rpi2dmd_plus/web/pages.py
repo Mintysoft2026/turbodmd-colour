@@ -8,7 +8,7 @@ import threading
 import time
 
 from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, clockfonts, diagnostics, fonts, gfx, note, system
-from ..brightness import DAYS, fmt_hhmm, parse_hhmm
+from ..brightness import LEVELS, TIMES, parse_hhmm, fmt_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
 
@@ -23,7 +23,7 @@ def esc(s):
 SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button></form>"
 
 
-def page(title, body, active="", refresh=None, bare=False, one=False):
+def page(title, body, active="", refresh=None, bare=False, one=False, heading=True):
     """bare: no menu (the sign-in and Wi-Fi setup pages, and error pages). Sign out is on the Diagnostics page."""
     nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
@@ -33,8 +33,8 @@ def page(title, body, active="", refresh=None, bare=False, one=False):
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
             "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
             "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
-            "<main><h1>%s</h1>%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, esc(title), body, APP_NAME, VERSION, esc(system.board_id()), "")
+            "<main>%s%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
+        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, "<h1>%s</h1>" % esc(title) if heading else "", body, APP_NAME, VERSION, esc(system.board_id()), "")
 
 
 FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
@@ -142,9 +142,6 @@ def status_tag(e):
     return ' <small class=%s>%s</small>' % ("ok" if e.startswith("ok") else "bad-t", esc(e))
 
 
-ALIGN_NAMES = ["Top left", "Left", "Bottom left", "Top middle", "Middle", "Bottom middle", "Top right", "Right", "Bottom right"]
-
-
 def routes(app):
     s = app.settings
     SPLASH["settings"] = s
@@ -165,13 +162,10 @@ def routes(app):
             changes[k] = req.form[k]
 
     def preview_card():
-        return ('<div class=card><img id=pv class=preview src="/preview.png" alt="What the panel shows">'
-                '<div class=row><small id=showing>%s</small></div></div>'
-                '<script>setInterval(function(){var i=document.getElementById("pv");'
-                'i.src="/preview.png?"+Date.now()},700);'
-                'setInterval(function(){fetch("/api/state").then(r=>r.json()).then(d=>{'
-                'document.getElementById("showing").textContent="Showing: "+d.showing+" · brightness "+d.brightness+"%%"})},3000)</script>'
-                ) % esc("Showing: " + app.engine.showing())
+        """The panel's picture, the size it is on Home, with nothing under it."""
+        return ('<img id=pv class=hpv style="aspect-ratio:%d/%d" src="/preview.png" alt="What the panel shows">'
+                '<script>setInterval(function(){var i=document.getElementById("pv");if(i&&!document.hidden)'
+                'i.src="/preview.png?"+Date.now()},700)</script>') % (app.size[0], app.size[1])
 
     def do_action(req):
         a = req.arg("a")
@@ -221,64 +215,24 @@ def routes(app):
     def display(req):
         if req.method == "POST":
             return save_display(req)
-        lib = app.library
-        font_list = fonts.list_fonts(app.media_dir)
-        pats = ["None"] + lib.patterns()
-        bgs = ["None", "Random"] + lib.backgrounds()
-        tz = s["timezone"]
-        hours = '<table class=hours><tr>' + "".join(
-            '<td><small>%dh</small><br>%s</td>%s' % (h, select("hb%d" % h, [(v, "%d" % v) for v in range(0, 101, 5)], s["hourly_brightness"][h] // 5 * 5),
-                                                    "</tr><tr>" if h % 6 == 5 else "") for h in range(24)) + "</tr></table>"
-        periods = s["periods"] + [{}] * (6 - len(s["periods"]))
-        prow = "".join(
-            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
-                text("ps%d" % i, p.get("start", ""), "", 5, extra="placeholder=22:00"),
-                text("pe%d" % i, p.get("end", ""), "", 5, extra="placeholder=07:00"),
-                text("pp%d" % i, p.get("pct", "") if p else "", "", 3, "number", "min=0 max=100") + "%",
-                select("pd%d" % i, list(DAYS.items()), p.get("days", "every"))) for i, p in enumerate(periods))
-
-        def font_name(f):
-            """The name an owner sees: the fonts that come with the board as on the Send a message page,
-            a card's font by its file name. Nothing says which is which."""
-            return FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
-
-        def style(kind, title):
-            k = kind + "_"
-            # one list: the ready-drawn clock styles (Run, Bold), then the fonts built in, then the fonts on the card
-            picks = [("style:" + v, n) for v, n in clockfonts.STYLES] + [(f, font_name(f)) for f in font_list]
-            cur = "style:" + s["clock_style"] if clockfonts.is_style(s["clock_style"]) else s[k + "font"]
-            return """<fieldset><legend>%s</legend>%s %s %s<br>%s %s %s %s<br>
-<label>Fill %s</label> <label>Pattern %s</label><br><label>Background %s</label> %s %s</fieldset>""" % (
-                title, check(k + "on", s[k + "on"], "Show it"),
-                text(k + "secs", s[k + "secs"], "Seconds", 4), text(k + "format", s[k + "format"], "Format", 10) +
-                ' <small>(%%l:%%M %%p = 3:45 PM, %%H:%%M = 15:45)</small>',
-                "<label>Clock font %s</label>" % select("clock_pick", picks, cur),
-                text(k + "size", s[k + "size"], "Size (px)", 3, "number", "min=5 max=64"),
-                check(k + "smooth", s[k + "smooth"], "Smooth edges"),
-                "<label>Position %s</label> %s %s" % (select(k + "align", list(enumerate(ALIGN_NAMES)), s[k + "align"]),
-                                                     text(k + "x", s[k + "x"], "X", 3, "number"), text(k + "y", s[k + "y"], "Y", 3, "number")),
-                select(k + "fill", [("pattern", "Pattern from the card"), ("colour", "Clock colour (below)")], s[k + "fill"]),
-                select(k + "pattern", pats, s[k + "pattern"]), select(k + "background", bgs, s[k + "background"]),
-                text("date_locale", s["date_locale"], "Language", 6) if kind == "date" else "",
-                "")
-
-        quick = "".join('<button type=button class=alt style="background:%s;color:#000" onclick="document.getElementsByName(\'colour\')[0].value=\'%s\'">%s</button>' % (v, v, esc(n)) for n, v in gfx.QUICK_PICKS.items())
-        themes = s["themes"]
-        body = preview_card() + """<form method=post action=/display>
-<fieldset><legend>Brightness</legend>%s %s %s<br>
-<label>Schedule %s</label>
-<p><small>Hour by hour (as on the old system): 0 = panel off.</small></p><div class=scroll>%s</div>
-<p><small>Or time periods (up to 6, may cross midnight). The first matching period wins; outside them the brightness above is used.</small></p>
-<div class=scroll><table><tr><th>From</th><th>To</th><th>Brightness</th><th>Days</th></tr>%s</table></div>
-<p>%s %s <small>(a message or Home Assistant lights a dark panel for this long; tests stay visible)</small></p></fieldset>
-<fieldset><legend>Colours</legend><label>Mode %s</label>
-<label>Colour <input type=color name=colour value="%s"></label><label>Second colour <input type=color name=colour2 value="%s"></label><br>%s
-<p>%s <label>Mixed: player up <input type=color name=colour_up value="%s"></label> <label>others <input type=color name=colour_other value="%s"></label><br>
-<small>Warnings (late trains) always stay red.</small></p>
-<p><label>Save these colours as a theme %s</label> <label>Use theme %s</label></p>
-<p>%s <label>Night theme %s</label> %s %s</p>
-<button type=submit name=a value=colourtest class=alt>Colour test (30 s)</button></fieldset>
-%s %s
+        from .feeds_pages import svg
+        cur = int(s["brightness"])
+        levels = [(v, "%d%%" % v) for v in sorted(set(LEVELS) | ({cur} if cur > 0 else set()))]
+        if cur <= 0:
+            levels.insert(0, (0, "Off"))
+        times = lambda k: select(k, TIMES, fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
+        font, size = clockfonts.picked(s)
+        clock_st = "Off" if not s["clock_on"] else "%s %d · %s · %s" % (
+            clock_font_name(font), size, dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red"),
+            "24h" if "%H" in s["clock_format"] else "12h")
+        body = preview_card() + """<form method=post action=/display class=dform>
+<div class=drow><b>Brightness</b>%s</div>
+<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk%s></label>
+<div class=dnote id=dk0>Screen stays on all the time</div>
+<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
+<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
+document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
+<a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <fieldset><legend>What plays</legend>%s %s<br><label>Between screens %s</label><br>%s
 <p><small>To choose which animation folders play, use <a href=/files/folders>Your animation folders</a> on the Files tab.</small></p></fieldset>
 <fieldset><legend>Messages (Vestaboard Note, port 7000)</legend>
@@ -289,22 +243,9 @@ def routes(app):
 <label>GPIO slowdown %s</label> <label>RGB order %s</label> <label>PWM bits %s</label> %s<br>
 <label>Multiplexing %s</label> <label>Row address type %s</label> <label>Scan mode %s</label><br>
 <label>GPIO mapping %s</label> %s %s %s %s<br>%s<br>%s <small>e.g. --led-panel-type=FM6126A</small></fieldset>
-<button class=big>Save</button></form>""" % (
-            text("brightness", s["brightness"], "Brightness %", 3, "number", "min=0 max=100"),
-            check("schedule_on", s["schedule_on"], "Use a schedule"), "",
-            select("schedule_mode", [("hourly", "Hour by hour"), ("periods", "Time periods")], s["schedule_mode"]),
-            hours, prow,
-            text("wake_pct", s["wake_pct"], "Wake to %", 3, "number"), text("wake_secs", s["wake_secs"], "for seconds", 4, "number"),
-            select("colour_mode", list(gfx.COLOUR_MODES.items()), s["colour_mode"]),
-            esc(gfx.rgb_hex(gfx.hex_rgb(s["colour"]))), esc(gfx.rgb_hex(gfx.hex_rgb(s["colour2"]))), quick,
-            "<small>The colour of the feeds is under <a href=/feeds/setup>Feeds setup</a>.</small>",
-            esc(gfx.rgb_hex(gfx.hex_rgb(s["colour_up"]))), esc(gfx.rgb_hex(gfx.hex_rgb(s["colour_other"]))),
-            text("theme_save", "", "", 12, extra="placeholder='name'"),
-            select("theme", [("", "(none)")] + sorted(themes), s["theme"]),
-            check("night_theme_on", s["night_theme_on"], "Night theme on"),
-            select("night_theme", [("", "(none)")] + sorted(themes), s["night_theme"]),
-            text("night_from", s["night_from"], "from", 5), text("night_to", s["night_to"], "to", 5),
-            style("clock", "Clock"), "",
+<div class=dsave><button class=send>Save</button></div></form>""" % (
+            select("brightness", levels, cur), " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"),
+            svg("clock"), esc(clock_st),
             check("gif_on", s["gif_on"], "GIF animations"),
             text("anim_every_min", s["anim_every_min"], "one every N minutes", 3, "number", "min=0") +
             " <small>(0 = a GIF between every clock, as on the old system)</small> " +
@@ -338,47 +279,34 @@ def routes(app):
             text("fps", s["fps"], "Frames a second", 3, "number", "min=5 max=60"),
             text("pixel_mapper", s["pixel_mapper"], "Pixel mapper", 18) + " " + text("panel_type", s["panel_type"], "Panel type", 10),
             text("led_extra_options", s["led_extra_options"], "Extra options", 30))
-        return page("Display", body, "/display")
+        return page("Display", body, "/display", heading=False)
+
+    def clock_font_name(f):
+        """The name an owner sees: Run, Bold, the fonts that come with the board as on the Send a
+        message page, a card's font by its file name. Nothing says which is which."""
+        return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
         f = req.form
         c = {}
-        for k in ("schedule_on", "night_theme_on", "gif_on", "weather_screen_on", "flip_effect", "hinge",
-                  "clock_on", "date_on", "clock_smooth", "date_smooth", "disable_hw_pulsing", "inverse_colors"):
+        # The clock has its own page (display_pages.py), so nothing of it is saved from here.
+        for k in ("dark_on", "gif_on", "weather_screen_on", "flip_effect", "hinge", "disable_hw_pulsing", "inverse_colors"):
             c[k] = form_bool(req, k)
-        pick = f.get("clock_pick", "")                 # one list: "style:run18" or a font's name
-        if pick.startswith("style:") and pick[6:] in dict(clockfonts.STYLES):
-            c["clock_style"] = pick[6:]
-        elif pick in fonts.list_fonts(app.media_dir):
-            c["clock_style"], c["clock_font"] = "own", pick
         c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
-        c["schedule_mode"] = f.get("schedule_mode", "hourly")
-        c["hourly_brightness"] = [form_int(req, "hb%d" % h, 0, 100, s["hourly_brightness"][h]) for h in range(24)]
-        periods = []
-        for i in range(6):
-            a, b = f.get("ps%d" % i, "").strip(), f.get("pe%d" % i, "").strip()
-            if parse_hhmm(a) >= 0 and parse_hhmm(b) >= 0 and f.get("pp%d" % i, "") != "":
-                periods.append({"start": fmt_hhmm(parse_hhmm(a)), "end": fmt_hhmm(parse_hhmm(b)),
-                                "pct": form_int(req, "pp%d" % i, 0, 100, 0), "days": f.get("pd%d" % i, "every")})
-        c["periods"] = periods
-        c["wake_pct"] = form_int(req, "wake_pct", 1, 100, 40)
-        c["wake_secs"] = form_int(req, "wake_secs", 5, 3600, 60)
-        for k in ("colour_mode", "info_colours", "transition", "date_locale", "night_from", "night_to",
-                  "clock_format", "date_format", "clock_font", "date_font", "clock_fill", "date_fill",
-                  "clock_pattern", "date_pattern", "clock_background", "date_background",
-                  "rgb_order", "hardware_mapping", "pixel_mapper", "panel_type", "led_extra_options", "theme", "night_theme"):
+        for k in ("dark_from", "dark_to"):
+            if f.get(k) in TIMES:
+                c[k] = f[k]
+        for k in ("transition", "rgb_order", "hardware_mapping", "pixel_mapper", "panel_type", "led_extra_options"):
             if k in f:
                 c[k] = f[k].strip()
-        for k in ("colour", "colour2", "colour_up", "colour_other", "note_text_colour"):
+        for k in ("note_text_colour",):
             if k in f:
                 c[k] = gfx.rgb_hex(gfx.hex_rgb(f[k]))
-        for k, lo, hi in (("clock_size", 5, 64), ("date_size", 5, 64), ("clock_align", 0, 8), ("date_align", 0, 8),
-                          ("clock_x", -255, 255), ("clock_y", -255, 255), ("date_x", -255, 255), ("date_y", -255, 255),
-                          ("anim_every_min", 0, 1440), ("anim_speed_pct", 10, 400), ("hold_min", 0, 1440),
+        for k, lo, hi in (("anim_every_min", 0, 1440), ("anim_speed_pct", 10, 400), ("hold_min", 0, 1440),
                           ("flap_ms", 20, 500), ("tile_grey", 0, 255), ("fps", 5, 60)):
             if k in f:
                 c[k] = form_int(req, k, lo, hi, s[k])
-        for k in ("clock_secs", "date_secs", "info_secs"):
+        for k in ("info_secs",):
             try:
                 c[k] = max(1.0, min(3600.0, float(f.get(k, s[k]))))
             except ValueError:
@@ -390,23 +318,13 @@ def routes(app):
                           ("row_addr_type", 0, 5), ("scan_mode", 0, 1), ("limit_refresh_hz", 0, 1000)):
             if k in f:
                 panel[k] = form_int(req, k, lo, hi, s[k])
-        name = f.get("theme_save", "").strip()[:20]
-        if name:
-            th = s["themes"]
-            th[name] = {k: c.get(k, s[k]) for k in ("colour_mode", "colour", "colour2", "info_colours", "colour_up", "colour_other", "note_text_colour")}
-            c["themes"] = th
-            c["theme"] = name
-        elif c.get("theme") and c["theme"] != s["theme"] and c["theme"] in s["themes"]:
-            c.update(s["themes"][c["theme"]])        # picking a theme loads its colours
         restart_keys = [k for k in list(panel) + ["rgb_order", "hardware_mapping", "pixel_mapper", "panel_type",
                                                     "led_extra_options", "disable_hw_pulsing", "inverse_colors", "fps"]
                         if (panel.get(k, c.get(k)) is not None) and str(panel.get(k, c.get(k))) != str(s[k])]
         c.update(panel)
         s.update(c)
         a = f.get("a")
-        if a == "colourtest":
-            app.engine.run_test("colour")
-        elif a == "notetest":
+        if a == "notetest":
             app.engine.show_message(note.text_to_board("HELLO FROM|TURBODMD|COLOUR ♥"))
         if restart_keys and not app.simulate:
             app.log.add("Panel settings changed (%s): restarting" % ", ".join(restart_keys))
@@ -622,9 +540,10 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
-    from . import feeds_pages, files_pages, home_pages
+    from . import display_pages, feeds_pages, files_pages, home_pages
     return {
         **feeds_pages.routes(app, page, esc),
+        **display_pages.routes(app, page, esc, clock_font_name),
         **home_pages.routes(app, page, esc),
         **files_pages.routes(app, page, esc),
         "/action": (do_action, False),

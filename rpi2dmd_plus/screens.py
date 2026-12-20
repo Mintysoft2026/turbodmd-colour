@@ -165,6 +165,30 @@ class TextStyleScreen(Screen):
 
 
 # ---------------- GIF animations ----------------
+class ClockScreen(TextStyleScreen):
+    """The clock (2.5.0): the time in the middle of the panel in the colour, font and size picked on
+    the Clock page. No pattern, no background, never off-centre."""
+    name = kind = "clock"
+
+    def __init__(self, app, length_ms=None):
+        Screen.__init__(self, app)
+        s = app.settings
+        self.length_ms = length_ms
+        self.h24 = "%H" in s["clock_format"]
+        self.colour = s["clock_colour"]
+        self.font, self.fsize = clockfonts.picked(s)
+        self._text = self._mask = None
+
+    def frame(self, ms):
+        t = clockfonts.time_text(self.h24)
+        if t != self._text:
+            self._text, self._mask = t, clockfonts.text_mask(t, self.font, self.fsize, self.app.media_dir, self.W)
+        m = self._mask
+        img = self.blank()
+        img.paste(clockfonts.fill(self.colour, m.size, ms), ((self.W - m.width) // 2, (self.H - m.height) // 2), m)
+        return img
+
+
 class GifScreen(Screen):
     name = "animation"
 

@@ -20,6 +20,8 @@ from . import note, system
 MAX_PIECES = 60                   # readings listed from one source
 MAX_SHOWN = 24                    # readings that can be switched on at once, both sources together
 MAX_BYTES = 300
+MAX_KNOWN = 400                   # readings remembered as met, and as switched off
+LEARN_S = 600                     # an upgraded board learns the readings it already shows for this long
 STATUS_TOPIC = "mintyserver/status"
 DEFAULT_PREFIX = "mintyserver/feed/turbodmd_colour"
 LEVELS = ("ok", "warn", "alert")
@@ -65,6 +67,7 @@ class Feed:
         self.ignored = 0
         self._lock = threading.Lock()
         self._warned = set()
+        self._learn_end = None        # time.monotonic() at which an upgraded board stops learning
 
     # ---------------- messages from the broker ----------------
     def message(self, topic, payload, prefix):
@@ -104,13 +107,35 @@ class Feed:
                 self.ignored += 1
                 return
             if new and self.is_on(p) and sum(1 for q in self.pieces.values() if self.is_on(q)) >= MAX_SHOWN:
-                park = True                    # no square left: a new reading arrives switched off
+                park = True                    # no square left
             self.pieces[key] = p
-        if park:
-            off = list(self.app.settings["feed_items_off"])
-            if key not in off:
-                self.app.settings.update({"feed_items_off": (off + [key])[-200:]})
+        if new:
+            self._meet(key, park)
         self.app.changed()
+
+    def _meet(self, key, park=False):
+        """A reading the board has not met before arrives switched off (2.5.0), so the 24 squares
+        only ever fill with readings the owner picked. One it has met keeps the state it was left in.
+        A board upgraded from an older version first learns the readings it is already showing:
+        for ten minutes from the first one, they are met without being switched off."""
+        s = self.app.settings
+        seen = list(s["feed_items_seen"])
+        if key in seen:
+            return
+        ch = {"feed_items_seen": (seen + [key])[-MAX_KNOWN:]}
+        learning = False
+        if s["feed_learn_until"] == -1:
+            now = time.monotonic()
+            if self._learn_end is None:
+                self._learn_end = now + LEARN_S
+            learning = now < self._learn_end
+            if not learning:
+                ch["feed_learn_until"] = 0
+        if not learning or park:
+            off = list(s["feed_items_off"])
+            if key not in off:
+                ch["feed_items_off"] = (off + [key])[-MAX_KNOWN:]
+        s.update(ch)
 
     def parse(self, item, payload):
         if len(payload) > MAX_BYTES:
@@ -172,6 +197,11 @@ class Feed:
     def shown(self):
         """The readings the panel shows: only the ones switched on, lowest order first, 24 at most."""
         return [p for p in self.list() if self.is_on(p)][:MAX_SHOWN]
+
+    def on_of(self, src):
+        """(readings switched on, readings listed) for one source: the "3 of 12 on" of the Feeds tab."""
+        pcs = [p for p in self.list() if p["src"] == src]
+        return sum(1 for p in pcs if self.is_on(p)), len(pcs)
 
     def chosen(self):
         """How many of the 24 squares are filled."""

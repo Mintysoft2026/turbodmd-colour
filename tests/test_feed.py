@@ -275,7 +275,7 @@ def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
         p = tmp_path / ("s%d.json" % len(str(stored)))
         p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
         s = Settings(str(p))
-        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 4
+        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 5
 
 
 # ---------------- 2.2.0: the always-on clock ----------------

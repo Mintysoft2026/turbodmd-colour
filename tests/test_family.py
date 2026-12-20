@@ -26,11 +26,11 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "d1c1cd7e8a9136e2ec5433ba7e55171969d641f94682e6272224c4aa41e3fa16"
+FAMILY_CSS_SHA256 = "b6680b99d9cffa5ca10880bdb028a0c9e45f84db3f7b092905f96e0a1e6f521d"
 
 
 def test_names():
-    assert rpi2dmd_plus.VERSION.startswith("2.4.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
+    assert rpi2dmd_plus.VERSION.startswith("2.5.") and rpi2dmd_plus.PRODUCT == "turbodmd-colour"
     assert system.board_id().startswith("TC-") and len(system.board_id()) == 9
     assert wifi.HOTSPOT == "TurboDMD-Colour-Setup"
     assert os.path.exists(os.path.join(ROOT, "release-notes", "v%s.md" % rpi2dmd_plus.VERSION))
@@ -56,7 +56,7 @@ def test_settings_from_1_1_0_are_backed_up_and_renamed(tmp_path):
     s = Settings(str(p))
     assert s["hostname"] == "turbodmd-colour" and s["hostname_apply"] is True and s["schema"] == SCHEMA
     # everything else is untouched
-    assert s["api_key"] == "KEY-12345" and s["admin_password"] == "my-own-pass" and s["brightness"] == 42
+    assert s["api_key"] == "KEY-12345" and s["admin_password"] == "my-own-pass" and s["brightness"] == 80      # 2.5.0 sets every upgraded board to 80%
     assert s["gif_off"] == ["Halloween"]
     b = tmp_path / ("settings.before-schema-%d.json" % SCHEMA)
     assert b.read_text() == before
@@ -192,7 +192,7 @@ def test_same_menu_on_every_page(web):
         assert code == 200
         nav = body.split("<nav>")[1].split("</nav>")[0]
         assert re.findall(r">([^<]+)</a>", nav) == want, p
-        assert "/static/family.css" in body and "TurboDMD Colour v2.4." in body and " · TC-" in body, p
+        assert "/static/family.css" in body and "TurboDMD Colour v2.5." in body and " · TC-" in body, p
 
 
 def test_home_warns_until_password_changed_and_shows_updates(web):

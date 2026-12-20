@@ -211,7 +211,7 @@ class Engine:
         if sc is None:
             only_clock = not (s["gif_on"] or s["weather_screen_on"])
             ms = None if only_clock and float(s["info_every_min"] or 0) <= 0 else int(float(s["clock_secs"]) * 1000)
-            sc = screens.TextStyleScreen(app, "clock", ms if ms is None else max(1000, ms))
+            sc = screens.ClockScreen(app, ms if ms is None else max(1000, ms))
             if ms is None:
                 sc.length_ms = 60000           # rebuilt each minute so setting changes show
         sc.t0 = time.time()
@@ -412,7 +412,7 @@ class Engine:
             self.info = None
             self.info_queue = []
             self.anim = None
-            sc = screens.TextStyleScreen(self.app, "clock", int(float(self.s["clock_secs"]) * 1000))
+            sc = screens.ClockScreen(self.app, int(float(self.s["clock_secs"]) * 1000))
             sc.t0 = time.time()
             self.idle = sc
         self.app.changed()

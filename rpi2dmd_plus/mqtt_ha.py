@@ -219,7 +219,7 @@ class HomeAssistant:
         for f in FEATURES:
             if f == "mqtt":
                 continue
-            nice = {"schedule": "Brightness schedule", "feed": "Data feed"}.get(f, f.capitalize())
+            nice = {"schedule": "Dark period", "feed": "Data feed"}.get(f, f.capitalize())
             self._cfgmsg(c, "switch", "f_" + f, dict(st, name=nice, cmd_t="~/feature/%s/set" % f,
                                                      val_tpl="{{ value_json.f_%s }}" % f, ent_cat="config"))
 

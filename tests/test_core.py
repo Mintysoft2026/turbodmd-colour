@@ -69,8 +69,11 @@ def test_migrate_never_imports_secrets():
            "OpenWeather_ID": "key123", "Gif_Cat_1": "disabled", "Gif_Cat_7": "Pinball_Short",
            **{"Panel_Brightness_%d" % h: "20" for h in range(24)}}
     s = migrate.convert(old)
-    assert s["clock_secs"] == 7.0 and s["clock_size"] == 18 and s["gif_categories"] == ["Pinball_Short"]
-    assert s["hourly_brightness"] == [20] * 24
+    assert s["gif_categories"] == ["Pinball_Short"] and s["clock_format"] == "%l:%M %p"
+    # 2.5.0: the old hour-by-hour levels, the clock's pattern, position and seconds are not brought over
+    assert not any(k in s for k in ("hourly_brightness", "schedule_on", "clock_secs", "clock_pattern", "clock_fill", "dark_on"))
+    night = migrate.convert(dict(old, **{"Panel_Brightness_%d" % h: "0" for h in (23, 0, 1, 2, 3, 4, 5, 6)}))
+    assert (night["dark_on"], night["dark_from"], night["dark_to"]) == (True, "23:00", "07:00")
     flat = json.dumps(s)
     assert "secret" not in flat and "key123" not in flat and "home" not in flat
 

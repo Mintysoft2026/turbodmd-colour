@@ -1,5 +1,7 @@
-"""Brightness: the old RPI2DMD hour-by-hour grid, or Runboard-style periods (up to 6, with
-days, crossing midnight). 0% switches the panel off. Messages wake a dark screen."""
+"""Brightness (2.5.0): one brightness for whenever the screen is on, and an optional dark
+period, two times of day between which the screen is off. A message lights a dark screen
+for a minute. The hour-by-hour grid and the six periods of earlier versions are gone;
+period_percent() is kept for settings.py, which turns an old schedule into a dark period."""
 import time
 
 DAYS = {"every": "Every day", "weekdays": "Mon-Fri", "weekend": "Sat-Sun"}
@@ -55,27 +57,40 @@ def period_percent(periods, minute, wday):
     return None
 
 
+TIMES = ["%02d:%02d" % (m // 60, m % 60) for m in range(0, 1440, 30)]     # the two drop-downs
+LEVELS = list(range(10, 101, 10))
+
+
+def in_dark(start, end, minute):
+    """True if minute (of the day) is between the two times; the period may cross midnight."""
+    a, b = parse_hhmm(start), parse_hhmm(end)
+    if a < 0 or b < 0 or a % 1440 == b % 1440:
+        return False
+    a, b = a % 1440, b % 1440
+    return a <= minute < b if a < b else (minute >= a or minute < b)
+
+
 class Brightness:
     def __init__(self, settings):
         self.s = settings
         self.wake_until = 0.0
 
-    def scheduled(self, now=None):
+    def dark(self, now=None):
         s = self.s
+        if not s["dark_on"]:
+            return False
         t = time.localtime(now if now is not None else time.time())
-        if not s["schedule_on"]:
-            return int(s["brightness"])
-        if s["schedule_mode"] == "hourly":
-            return int(s["hourly_brightness"][t.tm_hour])
-        p = period_percent(s["periods"], t.tm_hour * 60 + t.tm_min, t.tm_wday)
-        return int(s["brightness"]) if p is None else p
+        return in_dark(s["dark_from"], s["dark_to"], t.tm_hour * 60 + t.tm_min)
+
+    def scheduled(self, now=None):
+        return 0 if self.dark(now) else int(self.s["brightness"])
 
     def wake(self):
         """A message or Home Assistant: light a dark screen for a while."""
         self.wake_until = time.time() + int(self.s["wake_secs"])
 
     def current(self, keep_visible=False):
-        """keep_visible: timers, games and tests stay visible on a dark schedule."""
+        """keep_visible: timers, games and tests stay visible in the dark period."""
         b = self.scheduled()
         if b == 0 and (keep_visible or time.time() < self.wake_until):
             return max(1, int(self.s["wake_pct"]))
@@ -83,7 +98,6 @@ class Brightness:
 
     def status(self):
         s = self.s
-        b = self.scheduled()
-        if not s["schedule_on"]:
-            return "schedule off, brightness %d%%" % b
-        return "%s schedule, now %d%%%s" % (s["schedule_mode"], b, " (dark)" if b == 0 else "")
+        if not s["dark_on"]:
+            return "%d%%, screen on all the time" % int(s["brightness"])
+        return "%d%%, screen off from %s to %s%s" % (int(s["brightness"]), s["dark_from"], s["dark_to"], " (dark now)" if self.dark() else "")
