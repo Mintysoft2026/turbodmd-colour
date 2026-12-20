@@ -5,7 +5,7 @@ from scratch in Python as a replacement for the closed RPI2DMD clock. It does ev
 original did (clock, animations by category, hour-by-hour brightness, file upload, pause,
 restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 
-- **Vestaboard Note Local API** on port 7000 (`/local-api/message`), with flip-flap animation and the real transition styles
+- **Messages** typed on the board's own web page, shown as a DMD message or in the style of a Vestaboard (3 rows of 15 tiles, flip-flap animation, the six real transitions). The port 7000 Local API was removed in 2.6.0
 - **Countdown** to a date
 - **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
 - **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)

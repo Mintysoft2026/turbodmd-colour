@@ -11,6 +11,9 @@
   reach the network within 5 minutes, it goes back to the previous version by itself
   (guard.sh does the first, this module the second).
 - Settings live in /var/lib/rpi2dmd-plus, outside the version folders, so updates never touch them.
+  A copy of the settings is kept from just before each version first ran
+  (settings.before-X.Y.Z.json); "Revert" puts that copy back, so the older version finds the
+  settings it knew (2.6.0).
 """
 import datetime
 import hashlib
@@ -60,6 +63,28 @@ def days_until(date_str, today=None):
         return None
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
     return (d - today).days
+
+
+def summary_lines(notes, most=4):
+    """What the Updates page lists for a release: at most four short lines, and whether
+    "and other changes" goes underneath. The feed gives one line per change."""
+    lines = [re.sub(r"^[-*\u2022]\s*", "", ln).strip() for ln in str(notes or "").splitlines()]
+    lines = [ln for ln in lines if ln]
+    more = any(ln.lower().rstrip(".") == "and other changes" for ln in lines)
+    lines = [ln for ln in lines if ln.lower().rstrip(".") != "and other changes"]
+    if len(lines) == 1 and len(lines[0]) > 60:          # a feed from before 2.6.0: one long line
+        lines = [x.strip() for x in lines[0].split(";") if x.strip()]
+    short = [ln if len(ln) <= 60 else ln[:57].rsplit(" ", 1)[0] + "..." for ln in lines[:most]]
+    return short, more or len(lines) > most
+
+
+def snapshot_path(settings_path, version):
+    base = settings_path[:-5] if settings_path.endswith(".json") else settings_path
+    return "%s.before-%s.json" % (base, version)
+
+
+# Kept from the newer settings when the older ones are put back: what you need to reach the board.
+KEEP_ON_REVERT = ("admin_user", "admin_password", "hostname", "timezone")
 
 
 def sha256_file(path):
@@ -346,9 +371,30 @@ class Updater:
             self.error = "the previous version is no longer on the board"
             return False
         self.app.settings.update({"skip_version": VERSION})   # don't auto-install this one again
+        self.restore_settings()
         self.switch_to(self.previous, trial=False)
-        self.app.log.add("Switching back to v%s" % self.previous)
+        self.app.log.add("Reverting to v%s" % self.previous)
         self.restart()
+        return True
+
+    def restore_settings(self):
+        """Put back the settings as they were just before this version first ran, so the
+        older version starts with settings it understands. Returns True if a copy was there."""
+        st = self.app.settings
+        snap = snapshot_path(st.path, VERSION)
+        try:
+            with open(snap) as f:
+                old = json.load(f)
+            if not isinstance(old, dict):
+                raise ValueError("not settings")
+        except (OSError, ValueError):
+            self.app.log.add("No copy of the earlier settings: they are left as they are")
+            return False
+        for k in KEEP_ON_REVERT:
+            old[k] = st[k]
+        old["skip_version"] = VERSION
+        st.replace_and_freeze(old)
+        self.app.log.add("Settings put back as they were before v%s" % VERSION)
         return True
 
     def restart(self):
@@ -373,6 +419,7 @@ class Updater:
                 self.app.log.add("New version can't reach the network: going back to v%s" % prev)
                 if prev and os.path.isdir(os.path.join(self.root, "versions", prev)):
                     self.app.settings.update({"skip_version": VERSION})
+                    self.restore_settings()
                     self.switch_to(prev)
                     self.restart()
                 self.trial = None

@@ -7,6 +7,8 @@ import urllib.request
 
 import pytest
 
+from rpi2dmd_plus import VERSION
+
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
@@ -18,7 +20,7 @@ PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/
 def web(tmp_path_factory):
     d = tmp_path_factory.mktemp("state")
     app = App(str(d), str(d / "media"), simulate=True)
-    app.settings.update({"api_key": "SECRET-API-KEY-1", "trains_key": "SECRET-TRAINS"})
+    app.settings.update({"openweather_key": "SECRET-API-KEY-1", "trains_key": "SECRET-TRAINS"})
     s = socket.socket(); s.bind(("", 0)); port = s.getsockname()[1]; s.close()
     WebServer(app, port).start()
     time.sleep(0.2)
@@ -82,10 +84,10 @@ def test_send_message(web):
 
 def test_save_display_keeps_secret(web):
     app, base = web
-    data = urllib.parse.urlencode({"brightness": "55", "api_key": "", "hold_min": "5"}).encode()
+    data = urllib.parse.urlencode({"brightness": "55", "openweather_key": "", "hold_min": "5"}).encode()
     get(base + "/display", data=data)
-    assert app.settings["brightness"] == 55 and app.settings["hold_min"] == 5
-    assert app.settings["api_key"] == "SECRET-API-KEY-1"
+    assert app.settings["brightness"] == 55 and app.settings["hold_min"] == 10      # 2.6.0: message choices are not on this page
+    assert app.settings["openweather_key"] == "SECRET-API-KEY-1"
 
 
 def test_upload(web):
@@ -277,7 +279,7 @@ def test_install_progress(web):
     app, base = web
     assert get(base + "/api/update", auth=False)[0] == 401
     d = json.loads(get(base + "/api/update")[1])
-    assert d == {"version": "2.5.0", "busy": False, "pct": None, "step": "", "error": ""}
+    assert d == {"version": VERSION, "busy": False, "pct": None, "step": "", "error": ""}
     u = app.updater
     u.busy = True
     try:
@@ -291,7 +293,7 @@ def test_install_progress(web):
         app.engine.set_progress(None)
     from rpi2dmd_plus.web import pages
     html = pages.install_page("2.5.1")
-    assert "<progress" in html and "/api/update" in html and "2.5.1" in html and 'from="2.5.0"' in html
+    assert "<progress" in html and "/api/update" in html and "2.5.1" in html and 'from="%s"' % VERSION in html
 
 
 def test_feeds_setup_page(web):

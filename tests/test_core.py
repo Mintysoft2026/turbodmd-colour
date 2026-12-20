@@ -80,11 +80,11 @@ def test_migrate_never_imports_secrets():
 
 def test_settings_public_hides_secrets(tmp_path):
     s = Settings(str(tmp_path / "s.json"))
-    s.update({"api_key": "abc", "trains_key": "xyz"})
+    s.update({"openweather_key": "abc", "trains_key": "xyz"})
     pub = s.public()
     for k in SECRET_KEYS:
         assert pub[k] in ("(set)", "(not set)")
-    assert Settings(str(tmp_path / "s.json"))["api_key"] == "abc"
+    assert Settings(str(tmp_path / "s.json"))["openweather_key"] == "abc"
 
 
 def test_scoreboard_top5(tmp_path):

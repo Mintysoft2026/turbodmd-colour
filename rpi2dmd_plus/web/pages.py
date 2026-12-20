@@ -220,31 +220,24 @@ def routes(app):
         levels = [(v, "%d%%" % v) for v in sorted(set(LEVELS) | ({cur} if cur > 0 else set()))]
         if cur <= 0:
             levels.insert(0, (0, "Off"))
-        times = lambda k: select(k, TIMES, fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
+        dark_st = "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "Off"
         font, size = clockfonts.picked(s)
         clock_st = "Off" if not s["clock_on"] else "%s %d · %s · %s" % (
             clock_font_name(font), size, dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red"),
             "24h" if "%H" in s["clock_format"] else "12h")
         body = preview_card() + """<form method=post action=/display class=dform>
 <div class=drow><b>Brightness</b>%s</div>
-<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk%s></label>
-<div class=dnote id=dk0>Screen stays on all the time</div>
-<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
-<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
-document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
+<a class=srow href=/display/dark><span class=ic>%s</span><span class=tx><b>Dark period</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <fieldset><legend>What plays</legend>%s %s<br><label>Between screens %s</label><br>%s
 <p><small>To choose which animation folders play, use <a href=/files/folders>Your animation folders</a> on the Files tab.</small></p></fieldset>
-<fieldset><legend>Messages (Vestaboard Note, port 7000)</legend>
-%s %s <small>(0 = stays until the next one)</small><br>%s %s %s %s<br>%s <small>Put the same key in Mintyserver's board list. Blank = any key accepted.</small><br>
-<label>Text colour <input type=color name=note_text_colour value="%s"></label> %s</fieldset>
 <fieldset><legend>Panel (rpi-rgb-led-matrix): saving these restarts the app</legend>
 <label>Panel width %s</label> <label>height %s</label> <label>Panels across %s</label> <label>Panels down %s</label><br>
 <label>GPIO slowdown %s</label> <label>RGB order %s</label> <label>PWM bits %s</label> %s<br>
 <label>Multiplexing %s</label> <label>Row address type %s</label> <label>Scan mode %s</label><br>
 <label>GPIO mapping %s</label> %s %s %s %s<br>%s<br>%s <small>e.g. --led-panel-type=FM6126A</small></fieldset>
 <div class=dsave><button class=send>Save</button></div></form>""" % (
-            select("brightness", levels, cur), " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"),
+            select("brightness", levels, cur), svg("moon"), esc(dark_st),
             svg("clock"), esc(clock_st),
             check("gif_on", s["gif_on"], "GIF animations"),
             text("anim_every_min", s["anim_every_min"], "one every N minutes", 3, "number", "min=0") +
@@ -253,12 +246,6 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
             select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
             check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather switched on under Feeds)") + " " +
             text("info_secs", s["info_secs"], "Feed seconds", 4, "number", "min=3 max=600 step=any"),
-            text("hold_min", s["hold_min"], "Show a message for minutes", 4, "number", "min=0"), "",
-            check("flip_effect", s["flip_effect"], "Flap flips"), text("flap_ms", s["flap_ms"], "ms per flap", 4, "number", "min=20 max=500"),
-            text("tile_grey", s["tile_grey"], "Tile grey (0-255)", 4, "number", "min=0 max=255"), check("hinge", s["hinge"], "Hinge lines"),
-            secret("api_key", bool(s["api_key"]), "Local API key"),
-            esc(gfx.rgb_hex(gfx.hex_rgb(s["note_text_colour"]))),
-            '<button type=submit name=a value=notetest class=alt>Show a test message</button>',
             select("panel_cols", [16, 32, 40, 64, 80, 128], s["panel_cols"]), select("panel_rows", [8, 16, 32, 64], s["panel_rows"]),
             select("panel_chain", list(range(1, 13)), s["panel_chain"]), select("panel_parallel", [1, 2, 3], s["panel_parallel"]),
             select("gpio_slowdown", list(range(0, 6)), s["gpio_slowdown"]), select("rgb_order", ["RGB", "RBG", "BRG", "BGR", "GRB", "GBR"], s["rgb_order"]),
@@ -290,20 +277,14 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
         f = req.form
         c = {}
         # The clock has its own page (display_pages.py), so nothing of it is saved from here.
-        for k in ("dark_on", "gif_on", "weather_screen_on", "flip_effect", "hinge", "disable_hw_pulsing", "inverse_colors"):
+        # Nor of the dark period (2.6.0), nor of Vestaboard messages: their choices are on Send a message.
+        for k in ("gif_on", "weather_screen_on", "disable_hw_pulsing", "inverse_colors"):
             c[k] = form_bool(req, k)
         c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
-        for k in ("dark_from", "dark_to"):
-            if f.get(k) in TIMES:
-                c[k] = f[k]
         for k in ("transition", "rgb_order", "hardware_mapping", "pixel_mapper", "panel_type", "led_extra_options"):
             if k in f:
                 c[k] = f[k].strip()
-        for k in ("note_text_colour",):
-            if k in f:
-                c[k] = gfx.rgb_hex(gfx.hex_rgb(f[k]))
-        for k, lo, hi in (("anim_every_min", 0, 1440), ("anim_speed_pct", 10, 400), ("hold_min", 0, 1440),
-                          ("flap_ms", 20, 500), ("tile_grey", 0, 255), ("fps", 5, 60)):
+        for k, lo, hi in (("anim_every_min", 0, 1440), ("anim_speed_pct", 10, 400), ("fps", 5, 60)):
             if k in f:
                 c[k] = form_int(req, k, lo, hi, s[k])
         for k in ("info_secs",):
@@ -311,7 +292,6 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
                 c[k] = max(1.0, min(3600.0, float(f.get(k, s[k]))))
             except ValueError:
                 pass
-        save_secret(req, c, "api_key")
         panel = {}
         for k, lo, hi in (("panel_cols", 8, 256), ("panel_rows", 8, 64), ("panel_chain", 1, 12), ("panel_parallel", 1, 3),
                           ("gpio_slowdown", 0, 5), ("pwm_bits", 1, 11), ("pwm_lsb_ns", 50, 3000), ("multiplexing", 0, 22),
@@ -323,9 +303,6 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
                         if (panel.get(k, c.get(k)) is not None) and str(panel.get(k, c.get(k))) != str(s[k])]
         c.update(panel)
         s.update(c)
-        a = f.get("a")
-        if a == "notetest":
-            app.engine.show_message(note.text_to_board("HELLO FROM|TURBODMD|COLOUR ♥"))
         if restart_keys and not app.simulate:
             app.log.add("Panel settings changed (%s): restarting" % ", ".join(restart_keys))
             app.updater.restart()
@@ -416,7 +393,10 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
         return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Updates ----------------
+    # 2.6.0: the version, what is new in at most four lines, one Revert button, and the
+    # button that finishes the page at the bottom of the screen.
     def updates(req):
+        from ..updates import summary_lines
         u = app.updater
         if req.method == "POST":
             a = req.arg("a")
@@ -428,59 +408,29 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>
                 u.install(u.latest)
                 return install_page(u.latest["version"])
             elif a == "rollback":
+                prev = u.previous
                 if u.switch_back():
-                    return page("Switching back", "<p>Switching back and restarting...</p>", refresh="20;url=/updates")
-            elif a == "older":
-                for r in u.older_releases():
-                    if r.get("version") == req.arg("ver"):
-                        if u.available():
-                            s.update({"skip_version": u.latest["version"]})
-                        u.install(r)
-                        return install_page(r["version"])
-            elif a == "unskip":
-                s.update({"skip_version": ""})
-            elif a == "save":
-                s.update({"update_url": req.arg("url").strip(), "auto_update": form_bool(req, "auto")})
+                    return page("Reverting", "<p>Going back to version %s and restarting...</p>" % esc(prev), refresh="20;url=/updates")
             return ("redirect", "/updates")
-        parts = ["<p>This board runs version <b>%s</b>.</p>" % VERSION]
+        parts = ["<div class=urow>This board runs version <b>%s</b></div>" % VERSION]
         if u.error:
-            parts.append("<p class=bad-t>%s</p>" % esc(u.error))
-        if u.latest:
-            if u.available():
-                L = u.latest
-                d = u.auto_days()
-                when = ("This release won't install by itself (it is new or on hold)." if d is None else
-                        "It installs by itself %s (between 3 and 5 am) unless you install it now." % ("after " + L.get("auto_install_after") if d > 0 else "tonight")
-                        if s["auto_update"] else "Automatic updates are off.")
-                parts.append("<p class=ok>Version <b>%s</b> is available (released %s).</p><pre>%s</pre><p>%s</p>"
-                             "<form method=post action=/updates><button name=a value=install>Install version %s now</button></form>" % (
-                                 esc(L["version"]), esc(L.get("date", "")), esc(L.get("notes", "")), when, esc(L["version"])))
-            else:
-                parts.append("<p class=ok>You have the latest version (%s).</p>" % esc(u.latest["version"]))
-        parts.append("<form method=post action=/updates><button class=alt name=a value=check>Check for updates</button></form>")
-        back = "<fieldset><legend>Go back to an earlier version</legend>"
-        if u.trial:
-            back += "<p>This version is new and on trial: if it restarts in its first minute, the board goes back to the previous version by itself.</p>"
-        elif u.can_switch_back():
-            back += ("<form method=post action=/updates onsubmit=\"return confirm('Switch back to v%s and restart?')\">"
-                     "<button class=alt name=a value=rollback>Switch back to v%s</button> <small>(instant, no download)</small></form>") % (esc(u.previous), esc(u.previous))
-        else:
-            back += "<p><small>There is no other version stored on the board.</small></p>"
-        older = u.older_releases()
-        if older:
-            back += "<form method=post action=/updates>Or download %s <button class=alt name=a value=older>Install</button></form>" % select("ver", [r["version"] for r in older], "")
-        if s["skip_version"]:
-            back += "<p><small>Version %s won't install by itself because you went back from it. <button class=alt form=unskip>Allow it again</button></small></p>" % esc(s["skip_version"])
-            back += "<form id=unskip method=post action=/updates><input type=hidden name=a value=unskip></form>"
-        back += "<p><small>Installed here: %s</small></p></fieldset>" % esc(", ".join(u.installed()) or VERSION)
-        parts.append(back)
-        parts.append("""<fieldset><legend>Where updates come from</legend><form method=post action=/updates>
-%s<br>%s <small>(between 3 and 5 am, never during a held message)</small><br>
-<button class=alt name=a value=save>Save</button></form></fieldset>
-<p><small>Raspberry Pi OS security updates are installed separately by the system (unattended upgrades).</small></p>""" % (
-            text("url", s["update_url"], "Update address", 50),
-            check("auto", s["auto_update"], "Install updates automatically (30 days after a release comes out, or sooner once it has been confirmed as good)")))
-        return page("Updates", "".join(parts), "/updates")
+            parts.append("<div class=\"urow bad-t\">%s</div>" % esc(u.error))
+        avail = bool(u.latest and u.available())
+        if avail:
+            lines, more = summary_lines(u.latest.get("notes", ""))
+            parts.append("<div class=urow>Version <b>%s</b> is available%s%s</div>" % (
+                esc(u.latest["version"]),
+                "<ul class=ulist>%s</ul>" % "".join("<li>%s</li>" % esc(ln) for ln in lines) if lines else "",
+                "<div class=umore>and other changes</div>" if more else ""))
+        elif u.latest:
+            parts.append("<div class=urow>You have the latest version</div>")
+        if u.can_switch_back():
+            parts.append("<div class=urow><form method=post action=/updates onsubmit=\"return confirm('Revert to version %s? "
+                         "Settings go back to how they were before this version.')\">"
+                         "<button class=wide name=a value=rollback>Revert to version %s</button></form></div>" % (esc(u.previous), esc(u.previous)))
+        parts.append("<form method=post action=/updates class=actbar><button class=send name=a value=%s>%s</button></form>" % (
+            ("install", "Install version %s" % esc(u.latest["version"])) if avail else ("check", "Check for updates")))
+        return page("Updates", "".join(parts), "/updates", one=True, heading=False)
 
     # ---------------- Diagnostics ----------------
     def diag(req):

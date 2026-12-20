@@ -64,12 +64,12 @@ def page(base, path):
 def test_brightness_is_80_and_an_old_schedule_becomes_the_dark_period(board):
     app, _base, up = board
     s = app.settings
-    assert s["brightness"] == 80 and s["schema"] == 5
+    assert s["brightness"] == 80 and s["schema"] == 6
     if up:
         assert (s["dark_on"], s["dark_from"], s["dark_to"]) == (True, "01:00", "06:00")
         assert app.bright.scheduled(THREE_AM) == 0 and app.bright.scheduled(NOON) == 80
         assert s["night_theme_on"] is False and s["schedule_on"] is False
-        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-5.json"))
+        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-6.json"))
     else:
         assert s["dark_on"] is False and app.bright.scheduled(THREE_AM) == 80
 
@@ -117,23 +117,28 @@ def test_display_page(board):
     s = app.settings
     body = page(base, "/display")
     assert "<h1>" not in body and 'class=hpv' in body and "Showing" not in body and 'id=showing' not in body
-    assert "Dark period" in body and "Screen stays on all the time" in body and "Turn off the screen between these times" in body
-    assert '<option value="80" selected>80%</option>' in body and body.count('<option value="00:30"') == 2
+    # 2.6.0: Dark period is a row that opens its own page, just above the Clock row
+    assert "Dark period" in body and 'href=/display/dark' in body and body.index('href=/display/dark') < body.index('href=/display/clock')
+    assert '<option value="80" selected>80%</option>' in body and '<option value="00:30"' not in body
+    dark = page(base, "/display/dark")
+    assert "Screen stays on all the time" in dark and "Turn off the screen between these times" in dark and dark.count('<option value="00:30"') == 2
+    assert ("id=dk checked" in dark) is up and dark.rstrip().count("<button class=send>Save</button>") == 1
     for gone in ("Colours", "Night theme", "Use a schedule", "Hour by hour", "Wake to", "lights a dark panel", "type=color name=colour ",
                  "<legend>Clock</legend>", "Smooth edges", "Pattern", "hb0", "ps0", "clock_pick"):
         assert gone not in body, gone
     assert 'href=/display/clock' in body and ("Run 18 · Red · 24h" if up else "Run 18 · Red · 12h") in body
     assert "<legend>What plays</legend>" in body and "<legend>Panel" in body and body.rstrip().count("<button class=send>Save</button>") == 1
-    assert ("id=dk checked" in body) is up
     # saving the page: brightness and the dark period change, and nothing of the clock or the old colours does
     before = {k: s[k] for k in ("clock_on", "clock_style", "clock_colour", "clock_secs", "colour", "colour_mode", "themes", "info_colours", "wake_pct")}
-    post(base, "/display", brightness="60", dark_on="1", dark_from="23:30", dark_to="06:30", gif_on="1", anim_every_min="0",
-         anim_speed_pct="100", transition="cut", info_secs="20.5", hold_min="10", flap_ms="80", tile_grey="22", note_text_colour="#fff0c8")
+    post(base, "/display", brightness="60", gif_on="1", anim_every_min="0", anim_speed_pct="100", transition="cut", info_secs="20.5")
+    post(base, "/display/dark", dark_on="1", dark_from="23:30", dark_to="06:30")
     assert (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (60, True, "23:30", "06:30")
     assert before == {k: s[k] for k in before} and s["info_secs"] == 20.5
-    post(base, "/display", brightness="100", dark_from="nonsense", dark_to="25:00", gif_on="1")
+    post(base, "/display", brightness="100", gif_on="1")
+    assert (s["brightness"], s["dark_on"]) == (100, True)                 # saving the Display tab leaves the dark period alone
+    post(base, "/display/dark", dark_from="nonsense", dark_to="25:00")
     assert (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (100, False, "23:30", "06:30")
-    assert "Screen stays on all the time" in page(base, "/display")
+    assert "Screen stays on all the time" in page(base, "/display/dark")
     # Home Assistant may leave a level that is not a round ten: the drop-down still shows it
     s.update({"brightness": 37})
     assert '<option value="37" selected>37%</option>' in page(base, "/display")

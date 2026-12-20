@@ -4,7 +4,7 @@ the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, messages, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, messages, note, system
 from ..screens import PANEL_TESTS
 from .feeds_pages import svg
 
@@ -109,18 +109,33 @@ def routes(app, page, esc):
         font, size, colour = messages.clean(*((it["font"], it["size"], it["colour"]) if it else (s["msg_font"], s["msg_size"], s["msg_colour"])), media_dir=app.media_dir)
         hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
         in_n, in_unit = 15, "minutes"
+        vesta = (it.get("as") if it else s["msg_as"]) == "vesta"
+        flap, strategy = bool(s["flip_effect"]), s["msg_strategy"]
+        vmin = int(s["hold_min"] or 10)
         if it:
             hs = int(it["hold_s"])
             hold_n, hold_unit = (30, "forever") if hs <= 0 else ((hs // 3600, "hours") if hs % 3600 == 0 else (max(1, hs // 60), "minutes"))
             left = max(60, it["at"] - time.time())
             in_n, in_unit = (max(1, int(round(left / 3600.0))), "hours") if left >= 5400 else (max(1, int(round(left / 60.0))), "minutes")
+            if vesta:
+                flap, strategy, vmin = bool(it.get("flap", True)), it.get("strategy", strategy), max(1, hs // 60)
+                hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
+        if strategy not in note.STANDARD:
+            strategy = note.STANDARD[0]
         waiting = len(app.scheduled.list())
         label = "Schedule" if it else "Send"
         body = ("""<form method=post action=/message/send class="f mform" id=mf>
 <input type=hidden name=edit value="%(edit)s">
 <textarea name=text id=mt rows=2 maxlength=255 required>%(text)s</textarea>
+<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd%(asd)s> DMD</label><label><input type=radio name=as value=vesta%(asv)s> Vestaboard</label></div>
+<div id=dmd>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Text size</span>%(size)s</label></div>
 <div class=two>%(colour)s<label><span>Display message for</span><span class=pair>%(hn)s%(hu)s</span></label></div>
+</div>
+<div id=vb hidden>
+<label class=drow><b>Virtual flip flaps</b><input type=checkbox name=flap value=1%(flap)s></label>
+<div class=two><label><span>Transition</span>%(strategy)s</label><label><span>Show a message for</span>%(vmin)s</label></div>
+</div>
 <div class=mled id=ml style="aspect-ratio:%(ratio)s"><img id=mp alt="Preview"></div>
 <div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; %(waiting)d of %(max)d waiting &rsaquo;</a>
 <button type=button class=send id=sb>%(label)s</button></div>
@@ -130,13 +145,24 @@ def routes(app, page, esc):
 <button class=send>Schedule</button></div>
 </form>
 <script>(function(){var f=document.getElementById("mf"),b=document.getElementById("sb"),sheet=document.getElementById("st"),
-shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,edit=%(isedit)s,pw=%(pw)d,ph=%(ph)d,d;
+shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,edit=%(isedit)s,pw=%(pw)d,ph=%(ph)d,d,
+ta=f.elements.text,good=ta.value;
 function q(n){return encodeURIComponent(f.elements[n].value)}
-function draw(){img.src="/message/preview.png?t="+q("text")+"&f="+q("font")+"&z="+q("size")+"&c="+q("colour")}
-img.onload=function(){var long=img.naturalWidth/img.naturalHeight>pw/ph+0.01;box.className=long?"mled sc":"mled";
+function vesta(){return f.elements.as.value=="vesta"}
+function vfit(s){var L=[];s.replace(/\\|/g,"\\n").split("\\n").forEach(function(p){var cur="";
+p.split(/\\s+/).filter(Boolean).forEach(function(w){while(w.length>15){if(cur){L.push(cur);cur=""}L.push(w.slice(0,15));w=w.slice(15)}
+if(cur&&cur.length+1+w.length>15){L.push(cur);cur=""}cur=cur?cur+" "+w:w});L.push(cur)});
+while(L.length&&!L[L.length-1])L.pop();return L.length<=3}
+function draw(){img.src=vesta()?"/message/preview.png?as=vesta&t="+q("text"):
+"/message/preview.png?t="+q("text")+"&f="+q("font")+"&z="+q("size")+"&c="+q("colour")}
+img.onload=function(){var long=!vesta()&&img.naturalWidth/img.naturalHeight>pw/ph+0.01;box.className=long?"mled sc":"mled";
 if(long){box.style.setProperty("--w",box.clientWidth+"px");box.style.setProperty("--d",((pw+img.naturalWidth/4)/60)+"s")}};
 function later(){clearTimeout(d);d=setTimeout(draw,250)}
-f.elements.text.oninput=later;f.elements.font.onchange=draw;f.elements.size.onchange=draw;
+function mode(){var v=vesta();document.getElementById("dmd").hidden=v;document.getElementById("vb").hidden=!v;
+if(v){while(ta.value&&!vfit(ta.value))ta.value=ta.value.slice(0,-1);good=ta.value}draw()}
+ta.oninput=function(){if(vesta()){if(vfit(ta.value))good=ta.value;else ta.value=good}later()};
+f.elements.font.onchange=draw;f.elements.size.onchange=draw;
+Array.prototype.forEach.call(f.elements.as,function(r){r.onchange=mode});
 var cb=document.getElementById("cb"),cm=document.getElementById("cm");
 cb.onclick=function(){cm.hidden=!cm.hidden};
 Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;
@@ -149,8 +175,12 @@ b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textC
 b.oncontextmenu=function(){return false};
 b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();if(edit)open();else now()}};
 shade.onclick=function(){sheet.hidden=true;shade.hidden=true};
-draw()})()</script>""") % {
+mode()})()</script>""") % {
             "edit": esc(it["id"]) if it else "", "text": esc(it["text"]) if it else "",
+            "asd": "" if vesta else " checked", "asv": " checked" if vesta else "",
+            "flap": " checked" if flap else "",
+            "strategy": sel("strategy", [(k, note.STANDARD_NAMES[k]) for k in note.STANDARD], strategy),
+            "vmin": sel("vmin", [(v, "%d minute%s" % (v, "" if v == 1 else "s")) for v, _l in numbers(vmin)], vmin),
             "font": sel("font", messages.font_choices(app.media_dir), font), "size": sel("size", messages.SIZES, size),
             "colour": colour_select(colour), "hn": sel("hold_n", numbers(hold_n), hold_n), "hu": sel("hold_unit", HOLD_UNITS, hold_unit),
             "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING, "label": label,
@@ -173,15 +203,32 @@ draw()})()</script>""") % {
         if not text:
             return ("redirect", "/message")
         font, size, colour = messages.clean(req.form.get("font"), req.form.get("size"), req.form.get("colour"), app.media_dir)
+        edit = req.form.get("edit", "")
+        later = req.form.get("when") == "in"
+        at = time.time() + _int(req.form.get("in_n"), 15, 1, 999) * UNIT_S.get(req.form.get("in_unit", "minutes"), 60)
+        if req.form.get("as") == "vesta":
+            # As a Vestaboard (2.6.0): 3 rows of 15 tiles, flap flips or not, one of its six transitions.
+            if not note.fits(text):
+                return ("redirect", "/message")
+            flap = req.form.get("flap") == "1"
+            strategy = req.form.get("strategy") if req.form.get("strategy") in note.STANDARD else note.STANDARD[0]
+            vmin = _int(req.form.get("vmin"), 10, 1, 999)
+            s.update({"msg_as": "vesta", "flip_effect": flap, "msg_strategy": strategy, "hold_min": vmin})
+            if later:
+                if not app.scheduled.add(text, font, size, colour, vmin * 60, at, replace=edit or None,
+                                         extra={"as": "vesta", "flap": flap, "strategy": strategy}):
+                    return ("redirect", "/message?full=1")
+                return ("redirect", "/message/scheduled")
+            if edit:
+                app.scheduled.cancel(edit)
+            app.show_vesta_message(text, flap, strategy, vmin * 60)
+            return ("redirect", "/")
         unit = req.form.get("hold_unit", "minutes")
         unit = unit if unit in ("minutes", "hours", "forever") else "minutes"
         n = _int(req.form.get("hold_n"), 30, 1, 999)
         hold_s = 0 if unit == "forever" else n * UNIT_S[unit]
-        s.update({"msg_font": font, "msg_size": size, "msg_colour": colour, "msg_hold_n": n, "msg_hold_unit": unit})
-        edit = req.form.get("edit", "")
-        if req.form.get("when") == "in":
-            iu = req.form.get("in_unit", "minutes")
-            at = time.time() + _int(req.form.get("in_n"), 15, 1, 999) * UNIT_S.get(iu, 60)
+        s.update({"msg_as": "dmd", "msg_font": font, "msg_size": size, "msg_colour": colour, "msg_hold_n": n, "msg_hold_unit": unit})
+        if later:
             if not app.scheduled.add(text, font, size, colour, hold_s, at, replace=edit or None):
                 return ("redirect", "/message?full=1")
             return ("redirect", "/message/scheduled")
@@ -193,8 +240,12 @@ draw()})()</script>""") % {
     def message_preview(req):
         import io
         from PIL import Image
-        kind, img = messages.preview(req.arg("t", "")[:messages.MAX_TEXT], req.arg("f", ""), req.arg("z", ""), req.arg("c", ""),
-                                     app.size, app.media_dir)
+        if req.arg("as") == "vesta":                     # the grid of tiles, as the panel will show it
+            img = note.render(note.text_to_board(req.arg("t", "")[:messages.MAX_TEXT]), app.size, note.TEXT_RGB,
+                              int(s["tile_grey"]), bool(s["hinge"]))
+        else:
+            _kind, img = messages.preview(req.arg("t", "")[:messages.MAX_TEXT], req.arg("f", ""), req.arg("z", ""), req.arg("c", ""),
+                                          app.size, app.media_dir)
         if req.arg("crop"):                              # the list of waiting messages: the start of the line is enough
             img = img.crop((0, 0, app.size[0], app.size[1]))
         img = img.resize((img.width * 4, img.height * 4), Image.NEAREST)
@@ -217,7 +268,8 @@ draw()})()</script>""") % {
     def scheduled(req):
         rows = ""
         for i in app.scheduled.list():
-            q = urllib.parse.urlencode({"t": i["text"], "f": i["font"], "z": i["size"], "c": i["colour"], "crop": 1})
+            q = urllib.parse.urlencode({"t": i["text"], "f": i["font"], "z": i["size"], "c": i["colour"], "crop": 1,
+                                        **({"as": "vesta"} if i.get("as") == "vesta" else {})})
             rows += ('<div class=sched><div class=l><img style="aspect-ratio:%s" src="/message/preview.png?%s" alt="%s"><small>%s &middot; %s</small></div>'
                      '<a class="btn alt" href="/message?edit=%s">Edit</a>'
                      '<form method=post action=/message/cancel><input type=hidden name=id value="%s"><button class=bad>Cancel</button></form></div>') % (

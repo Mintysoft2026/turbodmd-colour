@@ -20,7 +20,7 @@ def main(argv=None):
     p.add_argument("--root", default="/opt/rpi2dmd-plus", help="where the versions are installed")
     p.add_argument("--simulate", action="store_true", help="no panel, no Wi-Fi changes (for testing on a PC)")
     p.add_argument("--web-port", type=int, default=None)
-    p.add_argument("--api-port", type=int, default=7000)
+    p.add_argument("--api-port", type=int, default=7000)      # no longer used (2.6.0); accepted so old start commands still work
     p.add_argument("--version", action="version", version="%s %s" % (APP_NAME, VERSION))
     a = p.parse_args(argv)
     web_port = a.web_port or (8080 if a.simulate else 80)
