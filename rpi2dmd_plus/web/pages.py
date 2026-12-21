@@ -203,7 +203,7 @@ def routes(app):
                 app.log.add("Switching to the old system from the web page")
                 threading.Timer(1.5, system.switch_to_old).start()
                 return page("Switching", "<p>Restarting into the old system: back in about a minute at the usual address. "
-                            "To come back to %s, SSH in and run <code>sudo bash /boot/rpi2dmd-switch.sh plus</code>.</p>" % APP_NAME)
+                            "To come back to %s, SSH in and run <code>sudo bash /boot/*-switch.sh plus</code>.</p>" % APP_NAME)
             elif do in ("reboot", "shutdown"):
                 app.log.add("%s from the web page" % do.capitalize())
                 threading.Timer(1.5, system.reboot if do == "reboot" else system.shutdown).start()
@@ -284,7 +284,7 @@ def routes(app):
         body = """%s<fieldset><legend>Network</legend><p>%s</p><p>IP address: <b>%s</b> · Name: <b>%s.local</b></p>
 <form method=post action=/wifi><input type=hidden name=a value=hotspot>
 <button class=alt onclick="return confirm('Open the setup hotspot? This page will stop working until the Wi-Fi is set again.')">Open the Wi-Fi setup hotspot</button></form>
-<small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>rpi2dmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
+<small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>turbodmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
 <fieldset><legend>Admin password</legend><form method=post action=/wifi><input type=hidden name=a value=password>
 <p>User name: <b>%s</b></p>%s %s <button>Change</button></form>
 <small>At least 6 characters. Changing it signs out every device.</small></fieldset>

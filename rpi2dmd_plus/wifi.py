@@ -5,7 +5,7 @@ details from a text file on the card's Windows-readable boot partition.
   opens the setup page (all web addresses lead to it). It closes when the Wi-Fi returns.
 - Force it: the Wi-Fi page button, or an empty file called "wifi-setup" (any extension)
   on the boot partition.
-- rpi2dmd-wifi.txt on the boot partition (lines "ssid=...", "password=...", "country=GB")
+- turbodmd-wifi.txt on the boot partition (rpi2dmd-wifi.txt, its name before 2.7.0, still works) (lines "ssid=...", "password=...", "country=GB")
   adds that network, then the password is wiped from the file.
 No Wi-Fi password is ever built into the software.
 """
@@ -163,7 +163,7 @@ class Wifi:
         return ok, out
 
     def _boot_files(self):
-        f = boot_file("rpi2dmd-wifi")
+        f = boot_file("turbodmd-wifi") or boot_file("rpi2dmd-wifi")
         if f:
             vals = {}
             try:

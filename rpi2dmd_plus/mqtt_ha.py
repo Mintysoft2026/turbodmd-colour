@@ -21,8 +21,13 @@ class HomeAssistant:
         self.connected = False
         self.last_error = ""
         self.dirty = threading.Event()
-        self.dev_id = "rpi2dmd_" + system.board_id()[3:].lower()
-        self.base = "rpi2dmd/" + self.dev_id
+        # 2.7.0: the board's own topics are turbodmd_colour/<id> (shared-contract.md v0.10).
+        # dev_id keeps its old form on purpose: Home Assistant knows the device and every
+        # entity by it, so their names, history and automations survive the change.
+        bid = system.board_id()[3:].lower()
+        self.dev_id = "rpi2dmd_" + bid
+        self.base = "turbodmd_colour/" + bid
+        self.old_base = "rpi2dmd/" + self.dev_id       # still listened to, for automations written before 2.7.0
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._cfg = None
@@ -67,9 +72,9 @@ class HomeAssistant:
             return
         on, host, port, user, pw, _prefix, _ha = self._cfg = self._wanted()
         try:
-            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=self.dev_id)
+            c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="turbodmd_colour_" + self.base.rsplit("/", 1)[1])
         except AttributeError:          # paho-mqtt 1.x
-            c = mqtt.Client(client_id=self.dev_id)
+            c = mqtt.Client(client_id="turbodmd_colour_" + self.base.rsplit("/", 1)[1])
         if user:
             c.username_pw_set(user, pw)
         c.will_set(self.base + "/status", "offline", retain=True)
@@ -105,8 +110,11 @@ class HomeAssistant:
         self.connected = True
         self.last_error = ""
         self.app.log.add("Home Assistant: connected to " + self.app.settings["mqtt_host"])
-        client.subscribe(self.base + "/+/set")
-        client.subscribe(self.base + "/feature/+/set")
+        for base in (self.base, self.old_base):
+            client.subscribe(base + "/+/set")
+            client.subscribe(base + "/feature/+/set")
+        for t in ("status", "capabilities", "state", "light"):      # nothing is left behind under the old name
+            client.publish("%s/%s" % (self.old_base, t), b"", retain=True)
         self._feed_prefix = self.feed_prefix()
         self.app.feed.clear()                    # the broker sends every retained piece again
         if self._feed_prefix:
@@ -114,6 +122,7 @@ class HomeAssistant:
             client.subscribe(feed.STATUS_TOPIC)
         if self.app.settings["use_ha"]:
             client.subscribe(self.base + "/feed/+")        # readings sent by Home Assistant
+            client.subscribe(self.old_base + "/feed/+")
         client.publish(self.base + "/capabilities", json.dumps(self.capabilities()), retain=True)
         self._discovery(client)
         client.publish(self.base + "/status", "online", retain=True)
@@ -125,12 +134,15 @@ class HomeAssistant:
         self.connected = False
 
     def _on_message(self, client, userdata, msg):
-        if not msg.topic.startswith(self.base + "/"):
+        topic = msg.topic
+        if topic.startswith(self.old_base + "/"):
+            topic = self.base + topic[len(self.old_base):]
+        if not topic.startswith(self.base + "/"):
             prefix = getattr(self, "_feed_prefix", "")
             if prefix:
                 self.app.feed.message(msg.topic, msg.payload, prefix)
             return
-        t = msg.topic[len(self.base) + 1:]
+        t = topic[len(self.base) + 1:]
         if t.startswith("feed/"):
             item = t[5:]
             if self.app.settings["use_ha"] and item and "/" not in item and not any(ch.isspace() for ch in item):

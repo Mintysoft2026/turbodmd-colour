@@ -120,6 +120,7 @@ DEFAULTS = {
     "timezone": "Europe/London",
     "update_url": "https://mintysoft2026.github.io/turbodmd-colour/latest.json",
     "auto_update": True, "skip_version": "",
+    "urgent_done": "",                # the last version installed because it was marked urgent (forced once only)
     "show_ip_on_change": True,
     "schema": SCHEMA,
     "written_by": VERSION,            # the version that last wrote the file (2.6.0)

@@ -4,7 +4,7 @@ the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, messages, note, playing, system
+from .. import APP_NAME, STARTING_PASSWORDS, VERSION, messages, note, playing, system
 from ..screens import PANEL_TESTS
 from .feeds_pages import svg
 
@@ -51,7 +51,7 @@ def routes(app, page, esc):
     # ---------------- Home ----------------
     def banners():
         out = ""
-        if s["admin_password"] == DEFAULT_PASSWORD:
+        if s["admin_password"] in STARTING_PASSWORDS:
             out += '<div class="banner warn"><a href=/wifi><b>Change the password</b></a></div>'
         u = app.updater
         if u.trial:

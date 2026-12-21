@@ -28,10 +28,11 @@ import threading
 import time
 import urllib.request
 
-from . import PRODUCT, VERSION
+from . import PRODUCT, VERSION, system
 from .system import run
 
 ROOT = "/opt/rpi2dmd-plus"
+CHECK_EVERY_S = 3600           # 2.7.0: hourly (was every 6 hours), so an urgent release arrives within the hour
 KEY_FILE = os.path.join(os.path.dirname(__file__), "release_key.pem")
 KEEP_VERSIONS = 3          # the running one and the 2 before it
 TMP_PREFIX = "rpi2dmd-update-"
@@ -124,6 +125,7 @@ class Updater:
         self.busy = False
         self.progress = None
         self.last_auto_try = 0
+        self.checkin_at = 0         # when this board last told the update service its ID and version
         self.trial = self._read_trial()
         self.clean_temp()
         self.clean_stage()
@@ -216,6 +218,34 @@ class Updater:
         if not 3 <= time.localtime().tm_hour < 5:
             return False
         return not self.app.engine.busy() and not self.busy
+
+    def urgent_due(self):
+        """An "urgent" release (release-notes/urgent.txt) is installed as soon as it is seen: at
+        any hour, whatever the automatic-update choice, and even if this version was reverted
+        from before. It is forced once only: a Revert afterwards sticks. A version on hold is
+        never marked urgent by the release workflow."""
+        s = self.app.settings
+        if not (self.available() and self.latest.get("urgent") is True):
+            return False
+        if s["urgent_done"] == self.latest["version"]:
+            return False
+        return not self.busy and not self.trial
+
+    def check_in(self):
+        """Once a day: this board's ID, product and version, sent to the address the update
+        feed gives ("checkin"). Nothing else is sent, and a failure changes nothing."""
+        url = (self.latest or {}).get("checkin")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            return False
+        try:
+            body = json.dumps({"id": system.board_id(), "product": PRODUCT, "version": VERSION}).encode()
+            req = urllib.request.Request(url, data=body, method="POST",
+                                         headers={"Content-Type": "application/json", "User-Agent": "TurboDMD-Colour/" + VERSION})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                r.read(200)
+            return True
+        except Exception:
+            return False
 
     # ---- installing ----
     def install(self, rel):
@@ -423,9 +453,17 @@ class Updater:
                     self.switch_to(prev)
                     self.restart()
                 self.trial = None
-        if time.time() - self.checked_at > 6 * 3600 and self.app.network_ok() and not self.busy:
+        if time.time() - self.checked_at > CHECK_EVERY_S and self.app.network_ok() and not self.busy:
             self.checked_at = time.time()
             threading.Thread(target=self.check, daemon=True).start()
+        if self.latest and time.time() - self.checkin_at > 86400 and self.app.network_ok():
+            self.checkin_at = time.time()
+            threading.Thread(target=self.check_in, daemon=True).start()
+        if self.urgent_due():
+            self.app.settings.update({"urgent_done": self.latest["version"]})
+            self.app.log.add("Urgent update to v%s" % self.latest["version"])
+            self.install(self.latest)
+            return
         if self.auto_due() and time.time() - self.last_auto_try > 3600:
             self.last_auto_try = time.time()
             self.app.log.add("Automatic update to v%s" % self.latest["version"])
