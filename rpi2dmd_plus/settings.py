@@ -288,7 +288,6 @@ class Settings:
             # 2.7.0: the Display order. Clock, Animations, then each feed in use, 45 seconds each.
             from . import order
             d["order"] = order.starting(d)
-            d["gif_on"] = True                 # the Animations step is the switch now
             d["anim_speed_pct"] = 100
             self.migrated.append("The Display order page (Display tab) now decides what shows and for how long")
         d["schema"] = SCHEMA

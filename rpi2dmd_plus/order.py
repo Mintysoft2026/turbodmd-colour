@@ -37,7 +37,7 @@ def offered(app):
     and Built-in feeds is listed greyed out while none is switched on."""
     s = app.settings
     out = [("clock", NAMES["clock"], True), ("anim", NAMES["anim"], True),
-           ("builtin", NAMES["builtin"], any(s[app.live.feature(p)] for p in app.live.PAGES))]
+           ("builtin", NAMES["builtin"], any(app.live.feature(p) for p in app.live.PAGES))]
     if s["feat_feed"]:
         out.append(("minty", NAMES["minty"], True))
     if s["use_ha"]:

@@ -10,7 +10,9 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 - **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
 - **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)
 - **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
-- **Wi-Fi setup hotspot** `RPI2DMD-Setup` when no Wi-Fi is found for 3 minutes
+- **Wi-Fi setup hotspot** `TurboDMD-Colour-Setup` when no Wi-Fi is found for 3 minutes
+- **Display order** (2.7.0): up to six steps of clock, animations and feeds, each for a set time, round and round
+- **Show what's playing** (2.7.0): the Spotify track from the data feed's five `spotify` pieces, with a progress bar and album picture
 - **Safe updates** from GitHub releases: 30-day automatic install, hold list, switch back, automatic roll-back
 - **Diagnostics**: panel tests, event log, a report you can email
 
@@ -22,7 +24,7 @@ On Raspberry Pi OS Lite (64-bit):
 curl -sSL https://mintysoft2026.github.io/turbodmd-colour/install.sh | sudo bash
 ```
 
-Then open `http://turbodmd-colour.local` (user `admin`, password `rpi2dmd`: change it on the Wi-Fi page).
+Then open `http://turbodmd-colour.local` (user `admin`, password `turbodmd`: change it on the Wi-Fi page).
 
 To put it next to an old RPI2DMD system on the same card instead, see `deploy/dualboot/add-plus-system.sh`.
 
@@ -44,8 +46,15 @@ Releases: bump `VERSION` in `rpi2dmd_plus/__init__.py`, add `release-notes/vX.Y.
 `main`. List a version in `release-notes/hold.txt` to stop boards installing it on their own.
 `scripts/check_no_secrets.sh` refuses any build containing keys, Wi-Fi passwords, fonts or GIFs.
 
-Optional signing: put an Ed25519 public key in `rpi2dmd_plus/release_key.pem` and the matching
-private key in the repository secret `RELEASE_SIGNING_KEY`.
+Signing (from 2.7.0): the Ed25519 public key is `rpi2dmd_plus/release_key.pem` and the matching
+private key is the repository secret `RELEASE_SIGNING_KEY`. Boards from 2.7.0 refuse an update file
+that is not signed with it, and the release workflow refuses to build without the secret.
+
+An urgent release: put its version number on a line of `release-notes/urgent.txt`. Boards on 2.7.0
+or later look for updates hourly and install an urgent one as soon as they see it.
+
+The daily check-in (board ID, product, version) goes to the address in
+`release-notes/checkin-url.txt`; the service is in `service/checkin/`.
 
 ## Licence
 

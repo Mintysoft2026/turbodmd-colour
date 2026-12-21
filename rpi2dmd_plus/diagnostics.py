@@ -113,7 +113,7 @@ def report(app):
     # belt and braces: no secret may ever appear in a report
     for k in ("admin_password", "openweather_key", "football_key", "trains_key", "mqtt_password"):
         v = s[k]
-        if v and len(str(v)) >= 4:
+        if v and len(str(v)) >= 4 and v not in STARTING_PASSWORDS:      # a starting password is no secret (and is part of the product's name)
             text = text.replace(str(v), "***")
     return text
 

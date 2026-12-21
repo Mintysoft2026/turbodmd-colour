@@ -26,7 +26,7 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "e2b181a3f271d2b623fa236288ac5802d06bbd1ec41f18ebea6f7ad1976d0238"
+FAMILY_CSS_SHA256 = "6846fb1e381a4d9a41d3793ee48fd5ebda3cd0a80d6e18926f4cef9264fffb78"
 
 
 def test_names():
@@ -173,7 +173,7 @@ def web(tmp_path_factory):
     return app, "http://127.0.0.1:%d" % port
 
 
-def get(url, pw="rpi2dmd"):
+def get(url, pw="turbodmd"):
     req = urllib.request.Request(url)
     req.add_header("Authorization", "Basic " + base64.b64encode(("admin:" + pw).encode()).decode())
     try:
@@ -205,7 +205,7 @@ def test_home_warns_until_password_changed_and_shows_updates(web):
     app.settings.update({"admin_password": "something-else"})
     code, body = get(base + "/", pw="something-else")
     assert code == 200 and "Change the password" not in body
-    app.settings.update({"admin_password": "rpi2dmd"})
+    app.settings.update({"admin_password": "turbodmd"})
 
 
 def test_report_counts_only_folders_that_play(web):
@@ -217,7 +217,7 @@ def test_report_counts_only_folders_that_play(web):
     app.library.scan()
     app.settings.update({"gif_off": ["Halloween"]})
     rep = diagnostics.report(app)
-    assert "GIFs: 2 in 2 folders (1 in rotation)" in rep
+    assert "Animations: 2 in 2 folders (1 in rotation)" in rep
     assert "Scoreboard" not in rep and "Board ID: TC-" in rep and "Network name: turbodmd-colour.local" in rep
     code, body = get(base + "/diag.txt")
     assert code == 200 and "Scoreboard" not in body
@@ -229,12 +229,12 @@ def test_password_with_a_stray_space_is_refused(web):
 
     def change(p1, p2):
         req = urllib.request.Request(base + "/wifi", data=urllib.parse.urlencode({"a": "password", "p1": p1, "p2": p2}).encode())
-        req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+        req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
         with urllib.request.urlopen(req) as r:
             return r.read().decode()
     assert "NOT changed: the password has a space" in change("secret1 ", "secret1 ")
     assert "NOT changed: the two passwords" in change("secret1", "secret2")
     assert "NOT changed: the password needs" in change("abc", "abc")
-    assert app.settings["admin_password"] == "rpi2dmd"
+    assert app.settings["admin_password"] == "turbodmd"
     assert "Password changed." in change("secret1", "secret1") and app.settings["admin_password"] == "secret1"
-    app.settings.update({"admin_password": "rpi2dmd"})
+    app.settings.update({"admin_password": "turbodmd"})

@@ -12,7 +12,7 @@ from rpi2dmd_plus import VERSION
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 
-PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/feeds/schedule", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/diag", "/info",
+PAGES = ["/", "/display", "/feeds", "/feeds/builtin", "/feeds/group?g=sport", "/feeds/set?f=weather", "/display/order", "/feeds/setup", "/feeds/connection", "/mintyserver", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/diag", "/info",
          "/config.txt", "/api/state", "/diag.txt", "/preview.png"]
 
 
@@ -30,7 +30,7 @@ def web(tmp_path_factory):
 def get(url, auth=True, data=None, method=None):
     req = urllib.request.Request(url, data=data, method=method)
     if auth:
-        req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+        req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, r.read()
@@ -109,7 +109,7 @@ def test_feeds_menu_rows_follow_the_setup(web):
     app, base = web
     app.settings.update({"feat_feed": False, "use_ha": False, "feat_mqtt": False})
     body = get(base + "/feeds")[1].decode()
-    assert "TurboDMD Colour built-in feeds" in body and "Feed display schedule" in body
+    assert "TurboDMD Colour built-in feeds" in body and "Feed display schedule" not in body
     assert "Mintyserver" not in body and "Home Assistant feeds" not in body and ">Home Assistant<" in body and "Not used" in body
     assert "class=one" in body and "ive info" not in body
     app.settings.update({"feat_feed": True})
@@ -149,7 +149,7 @@ def test_builtin_feed_buttons(web):
     assert app.settings["feat_football"] is False and app.settings["football_key"] == ""
     # the toggle never sends the browser anywhere else
     req = urllib.request.Request(base + "/feeds/toggle", data=b"k=x&back=//evil.example/")
-    req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+    req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **k):
@@ -171,18 +171,6 @@ def test_feed_settings_pages_save_and_go_back(web):
     post(base, "/feeds/set?f=countdown", countdown_name="holiday", countdown_date="2099-01-01")
     assert app.settings["countdown_name"] == "HOLIDAY"
     assert 'class="oo off"' in get(base + "/feeds/builtin")[1].decode()
-
-
-def test_schedule_page_takes_whole_and_part_seconds(web):
-    app, base = web
-    app.settings.update({"info_secs": 3.5})
-    body = get(base + "/feeds/schedule")[1].decode()
-    assert "Feed display schedule" in body and "step=any" in body and 'value="3.5"' in body and "min=3 max=600" in body
-    post(base, "/feeds/schedule", info_every_min="4", info_secs="20")
-    assert app.settings["info_secs"] == 20 and app.settings["info_every_min"] == 4
-    post(base, "/feeds/schedule", info_every_min="4", info_secs="1000")
-    assert app.settings["info_secs"] == 600
-    assert "step=any" in get(base + "/display")[1].decode()
 
 
 def test_readings_by_group_and_single(web):
