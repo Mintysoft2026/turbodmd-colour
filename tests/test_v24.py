@@ -74,7 +74,7 @@ def test_upload_page(board):
     assert "Drop files here" in body and "Animations: Halloween" in body and "Or a new animation folder" in body
     req = __import__("urllib.request").request.Request(base + "/files/upload?dir=fonts&name=New.ttf", method="PUT",
                                                        data=open(os.path.join(app.media_dir, "fonts", "Polices", "Chunky.ttf"), "rb").read())
-    req.add_header("Authorization", "Basic YWRtaW46cnBpMmRtZA==")
+    req.add_header("Authorization", "Basic " + __import__("base64").b64encode(b"admin:turbodmd").decode())
     assert __import__("urllib.request").request.urlopen(req).status == 200
     assert "<b>New</b>" in page(base, "/files/fonts?p=1")
 

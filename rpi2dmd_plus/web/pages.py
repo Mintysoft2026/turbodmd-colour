@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, clockfonts, diagnostics, fonts, gfx, note, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, clockfonts, diagnostics, fonts, gfx, note, order, system
 from ..brightness import LEVELS, TIMES, parse_hhmm, fmt_hhmm
 from ..live import outcode_to_place, postcode_to_place
 from ..screens import PANEL_TESTS
@@ -203,7 +203,7 @@ def routes(app):
                 app.log.add("Switching to the old system from the web page")
                 threading.Timer(1.5, system.switch_to_old).start()
                 return page("Switching", "<p>Restarting into the old system: back in about a minute at the usual address. "
-                            "To come back to %s, SSH in and run <code>sudo bash /boot/rpi2dmd-switch.sh plus</code>.</p>" % APP_NAME)
+                            "To come back to %s, SSH in and run <code>sudo bash /boot/*-switch.sh plus</code>.</p>" % APP_NAME)
             elif do in ("reboot", "shutdown"):
                 app.log.add("%s from the web page" % do.capitalize())
                 threading.Timer(1.5, system.reboot if do == "reboot" else system.shutdown).start()
@@ -229,43 +229,10 @@ def routes(app):
 <div class=drow><b>Brightness</b>%s</div>
 <a class=srow href=/display/dark><span class=ic>%s</span><span class=tx><b>Dark period</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
-<fieldset><legend>What plays</legend>%s %s<br><label>Between screens %s</label><br>%s
-<p><small>To choose which animation folders play, use <a href=/files/folders>Your animation folders</a> on the Files tab.</small></p></fieldset>
-<fieldset><legend>Panel (rpi-rgb-led-matrix): saving these restarts the app</legend>
-<label>Panel width %s</label> <label>height %s</label> <label>Panels across %s</label> <label>Panels down %s</label><br>
-<label>GPIO slowdown %s</label> <label>RGB order %s</label> <label>PWM bits %s</label> %s<br>
-<label>Multiplexing %s</label> <label>Row address type %s</label> <label>Scan mode %s</label><br>
-<label>GPIO mapping %s</label> %s %s %s %s<br>%s<br>%s <small>e.g. --led-panel-type=FM6126A</small></fieldset>
+<a class=srow href=/display/order><span class=ic>%s</span><span class=tx><b>Display order</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <div class=dsave><button class=send>Save</button></div></form>""" % (
             select("brightness", levels, cur), svg("moon"), esc(dark_st),
-            svg("clock"), esc(clock_st),
-            check("gif_on", s["gif_on"], "GIF animations"),
-            text("anim_every_min", s["anim_every_min"], "one every N minutes", 3, "number", "min=0") +
-            " <small>(0 = a GIF between every clock, as on the old system)</small> " +
-            text("anim_speed_pct", s["anim_speed_pct"], "Speed %", 4, "number", "min=10 max=400"),
-            select("transition", [(t, t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"]),
-            check("weather_screen_on", s["weather_screen_on"], "Weather screen in the loop (needs Weather switched on under Feeds)") + " " +
-            text("info_secs", s["info_secs"], "Feed seconds", 4, "number", "min=3 max=600 step=any"),
-            select("panel_cols", [16, 32, 40, 64, 80, 128], s["panel_cols"]), select("panel_rows", [8, 16, 32, 64], s["panel_rows"]),
-            select("panel_chain", list(range(1, 13)), s["panel_chain"]), select("panel_parallel", [1, 2, 3], s["panel_parallel"]),
-            select("gpio_slowdown", list(range(0, 6)), s["gpio_slowdown"]), select("rgb_order", ["RGB", "RBG", "BRG", "BGR", "GRB", "GBR"], s["rgb_order"]),
-            select("pwm_bits", list(range(1, 12)), s["pwm_bits"]),
-            text("pwm_lsb_ns", s["pwm_lsb_ns"], "PWM LSB ns", 4, "number"),
-            select("multiplexing", list(enumerate(["0 direct", "1 Stripe", "2 Checkered", "3 Spiral", "4 ZStripe", "5 ZnMirrorZStripe",
-                                                   "6 Coreman", "7 Kaler2Scan", "8 ZStripeUneven", "9 P10-128x4-Z", "10 QiangLiQ8",
-                                                   "11 InversedZStripe", "12 P10Outdoor1R1G1-1", "13 P10Outdoor1R1G1-2",
-                                                   "14 P10Outdoor1R1G1-3", "15 P10CoremanMapper", "16 P8Outdoor1R1G1",
-                                                   "17 FlippedStripe", "18 P10Outdoor32x16HalfScan", "19 P10Outdoor32x16QuarterScan",
-                                                   "20 P3Outdoor64x64MultiplexMapper", "21 DoubleZMultiplex", "22 P4Outdoor80x40Mapper"])),
-                   s["multiplexing"]),
-            select("row_addr_type", list(range(0, 6)), s["row_addr_type"]), select("scan_mode", [(0, "progressive"), (1, "interlaced")], s["scan_mode"]),
-            select("hardware_mapping", ["regular", "adafruit-hat", "adafruit-hat-pwm", "regular-pi1", "classic", "classic-pi1", "compute-module"], s["hardware_mapping"]),
-            text("limit_refresh_hz", s["limit_refresh_hz"], "Refresh limit Hz", 4, "number"),
-            check("disable_hw_pulsing", s["disable_hw_pulsing"], "No hardware pulsing"),
-            check("inverse_colors", s["inverse_colors"], "Inverse colours"),
-            text("fps", s["fps"], "Frames a second", 3, "number", "min=5 max=60"),
-            text("pixel_mapper", s["pixel_mapper"], "Pixel mapper", 18) + " " + text("panel_type", s["panel_type"], "Panel type", 10),
-            text("led_extra_options", s["led_extra_options"], "Extra options", 30))
+            svg("clock"), esc(clock_st), svg("list"), esc(order.summary(s["order"])))
         return page("Display", body, "/display", heading=False)
 
     def clock_font_name(f):
@@ -274,40 +241,10 @@ def routes(app):
         return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
-        f = req.form
-        c = {}
-        # The clock has its own page (display_pages.py), so nothing of it is saved from here.
-        # Nor of the dark period (2.6.0), nor of Vestaboard messages: their choices are on Send a message.
-        for k in ("gif_on", "weather_screen_on", "disable_hw_pulsing", "inverse_colors"):
-            c[k] = form_bool(req, k)
-        c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
-        for k in ("transition", "rgb_order", "hardware_mapping", "pixel_mapper", "panel_type", "led_extra_options"):
-            if k in f:
-                c[k] = f[k].strip()
-        for k, lo, hi in (("anim_every_min", 0, 1440), ("anim_speed_pct", 10, 400), ("fps", 5, 60)):
-            if k in f:
-                c[k] = form_int(req, k, lo, hi, s[k])
-        for k in ("info_secs",):
-            try:
-                c[k] = max(1.0, min(3600.0, float(f.get(k, s[k]))))
-            except ValueError:
-                pass
-        panel = {}
-        for k, lo, hi in (("panel_cols", 8, 256), ("panel_rows", 8, 64), ("panel_chain", 1, 12), ("panel_parallel", 1, 3),
-                          ("gpio_slowdown", 0, 5), ("pwm_bits", 1, 11), ("pwm_lsb_ns", 50, 3000), ("multiplexing", 0, 22),
-                          ("row_addr_type", 0, 5), ("scan_mode", 0, 1), ("limit_refresh_hz", 0, 1000)):
-            if k in f:
-                panel[k] = form_int(req, k, lo, hi, s[k])
-        restart_keys = [k for k in list(panel) + ["rgb_order", "hardware_mapping", "pixel_mapper", "panel_type",
-                                                    "led_extra_options", "disable_hw_pulsing", "inverse_colors", "fps"]
-                        if (panel.get(k, c.get(k)) is not None) and str(panel.get(k, c.get(k))) != str(s[k])]
-        c.update(panel)
-        s.update(c)
-        if restart_keys and not app.simulate:
-            app.log.add("Panel settings changed (%s): restarting" % ", ".join(restart_keys))
-            app.updater.restart()
-            return page("Restarting", "<p>The panel settings changed, so the app is restarting. This page goes back in 15 seconds.</p>",
-                        refresh="15;url=/display")
+        # Only the brightness is on the page itself. The dark period, the clock and the Display
+        # order have their own pages (display_pages.py); the panel's hardware settings moved to
+        # the Settings tab in 2.7.0 (panel_pages.py).
+        s.update({"brightness": form_int(req, "brightness", 0, 100, s["brightness"])})
         return ("redirect", "/display")
 
     # ---------------- Files: see files_pages.py ----------------
@@ -347,7 +284,7 @@ def routes(app):
         body = """%s<fieldset><legend>Network</legend><p>%s</p><p>IP address: <b>%s</b> · Name: <b>%s.local</b></p>
 <form method=post action=/wifi><input type=hidden name=a value=hotspot>
 <button class=alt onclick="return confirm('Open the setup hotspot? This page will stop working until the Wi-Fi is set again.')">Open the Wi-Fi setup hotspot</button></form>
-<small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>rpi2dmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
+<small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>turbodmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
 <fieldset><legend>Admin password</legend><form method=post action=/wifi><input type=hidden name=a value=password>
 <p>User name: <b>%s</b></p>%s %s <button>Change</button></form>
 <small>At least 6 characters. Changing it signs out every device.</small></fieldset>
@@ -490,10 +427,11 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
-    from . import display_pages, feeds_pages, files_pages, home_pages
+    from . import display_pages, feeds_pages, files_pages, home_pages, panel_pages
     return {
         **feeds_pages.routes(app, page, esc),
         **display_pages.routes(app, page, esc, clock_font_name),
+        **panel_pages.routes(app, page, esc),
         **home_pages.routes(app, page, esc),
         **files_pages.routes(app, page, esc),
         "/action": (do_action, False),

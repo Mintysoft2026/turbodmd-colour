@@ -1,16 +1,17 @@
-"""The Clock page (2.5.0) and the Dark period page (2.6.0), reached from their rows on the
-Display page. Each fits a phone screen without scrolling and its Save button sits at the
+"""The Clock page (2.5.0), the Dark period page (2.6.0) and the Display order page (2.7.0),
+reached from their rows on the Display page. Each fits a phone screen without scrolling and its Save button sits at the
 bottom of the screen. The Clock page shows the clock as it is set up while you change it."""
 import io
 import json
 
 from PIL import Image
 
-from .. import clockfonts, fonts
+from .. import clockfonts, fonts, gfx, order
 from ..brightness import TIMES, fmt_hhmm, parse_hhmm
 
 
 def routes(app, page, esc, font_name):
+    from .feeds_pages import svg
     s = app.settings
 
     def font_list():
@@ -33,7 +34,6 @@ def routes(app, page, esc, font_name):
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (
             k, esc(clockfonts.swatch(k)), esc(clockfonts.swatch(k)), esc(names[k])) for k in clockfonts.COLOUR_KEYS)
         h24 = "%H" in s["clock_format"]
-        secs = min(clockfonts.SECONDS, key=lambda v: abs(v - float(s["clock_secs"])))
         body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Clock</div>
 <form method=post action=/display/clock class="f cform" id=cf>
 <label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co%(on)s></label>
@@ -45,7 +45,6 @@ def routes(app, page, esc, font_name):
 <button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%(sw)s"></i><span>%(cname)s</span><b></b></button>
 <div class=cmenu id=cm hidden>%(menu)s</div></div></label>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Size</span>%(size)s</label></div>
-<label><span>Show the clock for</span>%(secs)s</label>
 </div>
 <div class=actbar><button class=send>Save</button></div></form>
 <script>(function(){var f=document.getElementById("cf"),img=document.getElementById("cp"),co=document.getElementById("co"),
@@ -67,7 +66,6 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
             "colour": colour, "sw": esc(clockfonts.swatch(colour)), "cname": esc(names[colour]), "menu": menu,
             "font": sel("font", [(k, font_name(k)) for k in fl], font),
             "size": sel("size", [(v, str(v)) for v in clockfonts.sizes_for(font)], size),
-            "secs": sel("secs", [(v, "%d seconds" % v) for v in clockfonts.SECONDS], secs),
             "sizes": json.dumps({k: list(clockfonts.sizes_for(k)) for k in fl}),
         }
         return page("Clock", body, "/display", one=True)
@@ -81,11 +79,6 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
                 c["clock_colour"] = f["colour"]
             if f.get("font") in font_list():
                 c.update(clockfonts.store(f["font"], f.get("size", 18)))
-            try:
-                if int(f.get("secs", "")) in clockfonts.SECONDS:
-                    c["clock_secs"] = int(f["secs"])
-            except ValueError:
-                pass
             c.update(clock_fill="colour", clock_background="None", clock_align=4, clock_x=1, clock_y=1)
         s.update(c)
         return ("redirect", "/display")
@@ -121,4 +114,52 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
         return page("Dark period", body, "/display", one=True)
 
-    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (dark, False)}
+    # ---------------- Display order (2.7.0) ----------------
+    def order_page(req):
+        if req.method == "POST":
+            f = req.form
+            steps = [[f.get("k%d" % i, ""), f.get("t%d" % i, order.DEFAULT_SECS)] for i in range(1, order.MAX_STEPS + 1)]
+            c = {"order": order.clean([st for st in steps if st[0]])}
+            if f.get("transition") in gfx.TRANSITIONS + ["random"]:
+                c["transition"] = f["transition"]
+            s.update(c)
+            app.engine.order_changed()
+            return ("redirect", "/display")
+        steps = order.clean(s["order"])
+        kinds = order.offered(app)
+        listed = [k for k, _n, _u in kinds]
+        kinds += [(k, order.NAMES[k], False) for k, _t in steps if k not in listed and not listed.append(k)]
+        rows = []
+        for i in range(order.MAX_STEPS):
+            kind, secs = steps[i] if i < len(steps) else ("", order.DEFAULT_SECS)
+            opts = '<option value=""></option>' + "".join(
+                '<option value="%s"%s%s>%s</option>' % (k, " selected" if k == kind else "", "" if usable else " data-off=1", esc(n))
+                for k, n, usable in kinds)
+            times = "".join('<option value="%d"%s>%s</option>' % (v, " selected" if v == secs else "", order.secs_name(v)) for v in order.SECONDS)
+            rows.append('<div class=ostp><span class=n>%d</span><select class=k name=k%d aria-label="Step %d shows">%s</select>'
+                        '<select class=t name=t%d aria-label="Step %d time">%s</select>'
+                        '<button type=button class=bin title="Remove" aria-label="Remove step %d">%s</button></div>' % (
+                            i + 1, i + 1, i + 1, opts, i + 1, i + 1, times, i + 1, svg("bin")))
+        trans = sel("transition", [(t, "None" if t == "cut" else t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"])
+        body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Display order</div>
+<form method=post action=/display/order class="f cform oform" id=of>%s
+<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; then it starts again</div>
+<label class=otr><span>Transition effect</span>%s</label>
+<div class=actbar><button class=send>Save</button></div></form>
+<script>(function(){var rows=[].slice.call(document.querySelectorAll(".ostp")),n=%d,add=document.getElementById("oa");
+function K(i){return rows[i].querySelector(".k")}function T(i){return rows[i].querySelector(".t")}
+function usable(o){return o.value&&o.dataset.off!="1"}
+function free(){var a=K(n-1).value,b=K(0).value;return [].filter.call(K(0).options,function(o){return usable(o)&&o.value!=a&&o.value!=b})[0]}
+function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value="";r.querySelector(".bin").style.visibility=n>1?"":"hidden"});
+for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%%n).value:"",x=n>1?K((i+1)%%n).value:"";
+[].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}
+add.hidden=n>=%d||!free()}
+function tidy(){for(var i=n-1;i>=0&&n>1;i--){if(K(i).value==K((i+n-1)%%n).value)drop(i)}}
+function drop(i){for(var j=i;j<n-1;j++){K(j).value=K(j+1).value;T(j).value=T(j+1).value}n--;K(n).value=""}
+rows.forEach(function(r,i){r.querySelector(".bin").onclick=function(){if(n>1){drop(i);tidy();paint()}};K(i).onchange=paint});
+add.onclick=function(){var o=free();if(!o||n>=%d)return;K(n).value=o.value;T(n).value="%d";n++;paint()};paint()})()</script>""") % (
+            "".join(rows), trans, len(steps), order.MAX_STEPS, order.MAX_STEPS, order.DEFAULT_SECS)
+        return page("Display order", body, "/display", one=True)
+
+    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (dark, False),
+            "/display/order": (order_page, False)}

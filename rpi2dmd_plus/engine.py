@@ -42,6 +42,11 @@ class Engine:
         self.idle = None
         self.idle_queue = []
         self.last_anim = time.time()
+        self.step_i = -1                    # where the Display order has got to
+        self.step_kind = ""
+        self.step_end = 0.0
+        self.step_queue = []                # the pages still to come in a feeds step
+        self.playing = None                 # "Show what's playing": None, or {"mode": ..., "until": ...}
         self.gif_bag = []
         # drawing
         self.current = None
@@ -130,7 +135,47 @@ class Engine:
                 self.exit_note()
             else:
                 return self.note_screen, False
+        if self.playing:
+            if self._playing_over(now):
+                self.playing = None
+                self.app.changed()
+            else:
+                return self._keep(screens.PlayingScreen), False
         return self._loop(now), False
+
+    def _playing_over(self, now):
+        """Has "Show what's playing" run its course? A set time ends on the clock; "until the music
+        stops" ends once nothing has played for two minutes, so a pause does not end it."""
+        from . import playing
+        pl, st = self.playing, self.app.playing.state(now)
+        if st is None:
+            return True
+        if pl["mode"] == "time":
+            return now >= pl["until"]
+        if pl["mode"] == "stop":
+            if st["playing"]:
+                pl["quiet"] = None
+            elif pl.get("quiet") is None:
+                pl["quiet"] = now
+            return pl["quiet"] is not None and now - pl["quiet"] >= playing.QUIET_S
+        return False
+
+    def show_playing(self, how):
+        """how: "stop" (until the music stops), a number of minutes, or "forever"."""
+        if not self.app.playing.available():
+            return False
+        with self.lock:
+            if str(how).isdigit():
+                self.playing = {"mode": "time", "until": time.time() + int(how) * 60}
+            else:
+                self.playing = {"mode": "forever" if how == "forever" else "stop", "quiet": None}
+        self.app.changed()
+        return True
+
+    def stop_playing(self):
+        with self.lock:
+            self.playing = None
+        self.app.changed()
 
     def _keep(self, cls):
         if isinstance(self.current, cls):
@@ -140,34 +185,17 @@ class Engine:
         return sc
 
     def _loop(self, now):
-        """The feeds when due, else the normal loop."""
-        app = self.app
+        """The Display order (2.7.0): the steps the owner listed, one after another, round and
+        round. A "Show the feeds now" request runs first."""
         if self.info and not self.info.done((now - self.info.t0) * 1000):
             return self.info
         if self.info:
             self.info = None
-            self.last_info_end = now
             self._next_info()
             if self.info:
                 return self.info
-        every = float(self.s["info_every_min"] or 0)
-        if every > 0 and now - self.last_info_end >= every * 60 and self.idle_boundary(now):
-            self.last_info_end = now
-            # every switched-on feed, one after another
-            self.info_queue = [p for p in app.info_pages() if app.info_available(p)]
-            self._next_info()
-            if self.info:
-                return self.info
-        # GIF every N minutes (Runboard style)
-        every_anim = float(self.s["anim_every_min"] or 0)
-        if self.s["gif_on"] and every_anim > 0 and now - self.last_anim >= every_anim * 60 and self.idle_boundary(now):
-            self.last_anim = now
-            g = self._gif()
-            if g:
-                self.idle = g
-                return g
         if self.idle is None or self.idle.done((now - self.idle.t0) * 1000):
-            self.idle = self._next_idle()
+            self.idle = self._next_step(now)
         return self.idle
 
     def idle_boundary(self, now):
@@ -189,33 +217,59 @@ class Engine:
                 return g
         return None
 
-    def _next_idle(self):
-        s, app = self.s, self.app
-        if not self.idle_queue:
-            q = []
-            if s["weather_screen_on"] and app.live.available("weather"):
-                q.append("weather")
-            if s["gif_on"] and float(s["anim_every_min"] or 0) <= 0:
-                q.append("gif")
-            if s["clock_on"]:
-                q.append("clock")
-            self.idle_queue = q or ["clock"]
-        kind = self.idle_queue.pop(0)
-        sc = None
-        if kind == "gif":
-            sc = self._gif()
-        elif kind == "weather":
-            sc = screens.WeatherScreen(app, "weather", int(float(s["info_secs"]) * 1000))
-        elif kind == "date":
-            sc = screens.TextStyleScreen(app, "date", int(float(s["date_secs"]) * 1000))
-        if sc is None:
-            only_clock = not (s["gif_on"] or s["weather_screen_on"])
-            ms = None if only_clock and float(s["info_every_min"] or 0) <= 0 else int(float(s["clock_secs"]) * 1000)
-            sc = screens.ClockScreen(app, ms if ms is None else max(1000, ms))
-            if ms is None:
-                sc.length_ms = 60000           # rebuilt each minute so setting changes show
+    def _next_step(self, now):
+        """The next screen of the Display order. Inside an Animations step animations follow each
+        other until the step's time is up, and the one playing then is allowed to finish. A
+        feeds step shares its time equally between its pages. A step with nothing to show
+        (switched off, no animations, no readings) is passed over."""
+        from . import order as order_mod
+        if self.step_kind == "anim" and now < self.step_end:
+            g = self._gif()
+            if g:
+                return g
+        if self.step_queue:
+            sc = self.step_queue.pop(0)()
+            sc.t0 = time.time()
+            return sc
+        steps = order_mod.clean(self.s["order"])
+        for _ in range(len(steps)):
+            self.step_i = (self.step_i + 1) % len(steps)
+            kind, secs = steps[self.step_i]
+            sc = self._start_step(kind, secs, now)
+            if sc is not None:
+                self.step_kind = kind
+                sc.t0 = time.time()
+                return sc
+        self.step_kind = ""
+        if self.s["clock_on"]:
+            sc = screens.ClockScreen(self.app, 60000)       # nothing else to show: the clock, rebuilt each minute
+        else:
+            sc = screens.BlankScreen(self.app)
         sc.t0 = time.time()
         return sc
+
+    def _start_step(self, kind, secs, now):
+        app, s = self.app, self.s
+        ms = int(secs * 1000)
+        self.step_queue = []
+        if kind == "clock":
+            return screens.ClockScreen(app, ms) if s["clock_on"] else None
+        if kind == "anim":
+            g = self._gif() if s["gif_on"] else None
+            if g:
+                self.step_end = now + secs
+            return g
+        if kind == "builtin":
+            pages = [p for p in app.live.PAGES if app.live.available(p)]
+            if not pages:
+                return None
+            each = max(1000, ms // len(pages))
+            self.step_queue = [lambda p=p: screens.INFO_SCREENS[p](app, p, each) for p in pages[1:]]
+            return screens.INFO_SCREENS[pages[0]](app, pages[0], each)
+        src = {"minty": "m", "ha": "h"}.get(kind)
+        if src and any(p["src"] == src for p in app.feed.shown()):
+            return screens.FeedScreen(app, "feed", None, src=src, total_ms=ms)
+        return None
 
     def _next_info(self, one=False):
         app = self.app
@@ -239,7 +293,7 @@ class Engine:
         self.info = None
 
     def _info_screen(self, page):
-        ms = int(float(self.s["info_secs"]) * 1000)
+        ms = 10000
         cls = screens.INFO_SCREENS[page]
         sc = cls(self.app, page, ms)
         sc.t0 = time.time()
@@ -396,6 +450,12 @@ class Engine:
         self.app.changed()
         return True
 
+    def order_changed(self):
+        """The Display order was saved: start it again from its first step."""
+        with self.lock:
+            self.step_i, self.step_kind, self.step_queue, self.step_end = -1, "", [], 0.0
+            self.idle = None
+
     def show_info_now(self):
         """Run through every switched-on feed once."""
         with self.lock:
@@ -417,7 +477,7 @@ class Engine:
             self.info = None
             self.info_queue = []
             self.anim = None
-            sc = screens.ClockScreen(self.app, int(float(self.s["clock_secs"]) * 1000))
+            sc = screens.ClockScreen(self.app, 30000)
             sc.t0 = time.time()
             self.idle = sc
         self.app.changed()

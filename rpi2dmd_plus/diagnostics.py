@@ -2,7 +2,7 @@
 email link to support."""
 import time
 
-from . import APP_NAME, DEFAULT_PASSWORD, VERSION, system
+from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
 
 SUPPORT_EMAIL = "support@mintysoft.com"
 
@@ -19,7 +19,7 @@ def problems(app):
         p.append("The clock hasn't got the time from the internet yet. It needs Wi-Fi with internet access." +
                  (" The clock chip on the hat is keeping time meanwhile." if system.rtc_present() else ""))
     if app.library.total == 0:
-        p.append("No GIF animations found in %s/gif. Copy the gif folder from the old card (see the Files page)." % app.media_dir)
+        p.append("No animations found. Add some on the Files tab.")
     if not app.backend.ok:
         p.append("The panel didn't start: %s" % app.backend.error)
     if app.backend.name == "preview":
@@ -54,7 +54,7 @@ def problems(app):
         p.append("Trains is on but has no Rail Data key.")
     if app.updater.error:
         p.append("Updates: " + app.updater.error)
-    if s["admin_password"] == DEFAULT_PASSWORD:
+    if s["admin_password"] in STARTING_PASSWORDS:
         p.append("The web pages still use the starting password. Change it on the Wi-Fi page.")
     return p
 
@@ -90,12 +90,12 @@ def report(app):
     add("Update trial: %s" % ("this version is new and not yet confirmed" if app.updater.trial else "confirmed"))
     add("Previous version: %s" % (app.updater.previous or "none"))
     add("Panel: %s, %dx%d (%d x %d panels of %dx%d), slowdown %s, PWM %s bits, %s, multiplexing %s, row type %s, %.0f fps" % (
-        app.backend.name, app.size[0], app.size[1], s["panel_chain"], s["panel_parallel"], s["panel_cols"], s["panel_rows"],
+        "preview only" if app.backend.name == "preview" else "LED panels", app.size[0], app.size[1], s["panel_chain"], s["panel_parallel"], s["panel_cols"], s["panel_rows"],
         s["gpio_slowdown"], s["pwm_bits"], s["rgb_order"], s["multiplexing"], s["row_addr_type"], app.engine.fps_measured))
     add("Brightness: %s" % app.bright.status())
     add("Colour: %s %s, info colours %s" % (s["colour_mode"], s["colour"], s["info_colours"]))
-    add("GIFs: %d in %d folders (%d in rotation), media folder %s" % (
-        app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"], s["gif_off"])), app.media_dir))
+    add("Animations: %d in %d folders (%d in rotation)" % (
+        app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"], s["gif_off"]))))
     add("Showing: %s" % app.engine.showing())
     add("Home Assistant: %s" % app.mqtt.status())
     add("Data feed: %s" % app.feed.status())
@@ -113,7 +113,7 @@ def report(app):
     # belt and braces: no secret may ever appear in a report
     for k in ("admin_password", "openweather_key", "football_key", "trains_key", "mqtt_password"):
         v = s[k]
-        if v and len(str(v)) >= 4:
+        if v and len(str(v)) >= 4 and v not in STARTING_PASSWORDS:      # a starting password is no secret (and is part of the product's name)
             text = text.replace(str(v), "***")
     return text
 

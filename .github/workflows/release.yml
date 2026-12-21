@@ -89,6 +89,13 @@ jobs:
             echo "Package signed."
           else
             echo "No RELEASE_SIGNING_KEY secret: package not signed (checksum only)."
+            # From 2.7.0 every board carries the public key and refuses a package with no signature,
+            # so a later version must never be published unsigned. 2.7.0 itself is the one exception:
+            # it is installed by boards that do not check yet.
+            if [ -f rpi2dmd_plus/release_key.pem ] && [ "$v" != "2.7.0" ]; then
+              echo "::error::Add the RELEASE_SIGNING_KEY secret (Settings > Secrets and variables > Actions) before publishing v$v: boards would refuse it."
+              exit 1
+            fi
           fi
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
@@ -135,13 +142,18 @@ jobs:
             if grep -qxF "$pv" release-notes/hold.txt 2>/dev/null; then auto=""
             elif grep -qxF "$pv" release-notes/confirmed.txt 2>/dev/null; then auto=$date
             else auto=$(date -u -d "$date + 30 days" +%F); fi
+            # urgent: boards on 2.7.0 or later install it within the hour (release-notes/urgent.txt). Never a version on hold.
+            urgent=false
+            if [ -n "$auto" ] && grep -qxF "$pv" release-notes/urgent.txt 2>/dev/null; then urgent=true; fi
             jq --arg v "$pv" --arg d "$date" --arg n "$notes" --arg p "$base/packages/$pkg" --arg s "$sum" --arg sig "$sig" \
-               --arg auto "$auto" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$t" \
+               --arg auto "$auto" --argjson urgent "$urgent" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$t" \
                '. + [{product:"turbodmd-colour", version:$v, date:$d, notes:$n, package:$p, sha256:$s, sig:(if $sig=="" then null else $sig end),
-                      auto_install_after:(if $auto=="" then null else $auto end), release_url:$url}]' all.json > a.tmp && mv a.tmp all.json
+                      auto_install_after:(if $auto=="" then null else $auto end), urgent:$urgent, release_url:$url}]' all.json > a.tmp && mv a.tmp all.json
           done
           test "$(jq length all.json)" -gt 0 || { echo "No releases yet"; exit 1; }
-          jq '.[0] + {previous: .[1:]}' all.json > $site/latest.json
+          # the daily check-in address (release-notes/checkin-url.txt, one https line); absent = boards send nothing
+          checkin=$(grep -m1 -E '^https://[^[:space:]]+$' release-notes/checkin-url.txt 2>/dev/null || true)
+          jq --arg c "$checkin" '.[0] + {previous: .[1:]} + (if $c=="" then {} else {checkin:$c} end)' all.json > $site/latest.json
           v=$(jq -r .version $site/latest.json); date=$(jq -r .date $site/latest.json)
           sed -i "s/{{VERSION}}/$v/g; s/{{DATE}}/$date/g" $site/index.html
           cat $site/latest.json

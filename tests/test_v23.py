@@ -45,7 +45,7 @@ def board(request, tmp_path, monkeypatch):
 
 def get(url, data=None):
     req = urllib.request.Request(url, data=data)
-    req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:rpi2dmd").decode())
+    req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, r.read()
@@ -58,7 +58,7 @@ def post(base, path, **form):
 
 
 ALL_PAGES = ["/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
-             "/display", "/feeds", "/feeds/builtin", "/feeds/setup", "/feeds/schedule", "/feeds/connection", "/feeds/source?src=m",
+             "/display", "/feeds", "/feeds/builtin", "/feeds/setup", "/display/order", "/feeds/connection", "/feeds/source?src=m",
              "/files", "/wifi", "/updates", "/diag", "/info", "/mintyserver"]
 
 
@@ -85,7 +85,7 @@ def test_clock_styles_hold_every_digit():
 def test_clock_is_run_18_and_the_date_is_gone(board):
     app, base, up = board
     s = app.settings
-    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 6
+    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 7
     assert (s["clock_align"], s["clock_x"], s["clock_y"]) == (4, 1, 1)
     assert s["corner_clock_size"] == "regular"
     sc = screens.ClockScreen(app)
@@ -93,10 +93,10 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
     box = img.getbbox()
     assert box and box[3] - box[1] == 18 and abs((box[0] + box[2]) - 128) <= 2                    # 18 lights high, centred
     s.update({"date_on": True})
-    app.engine.idle_queue = []
+    app.engine.order_changed()
     kinds = set()
     for _ in range(6):
-        kinds.add(app.engine._next_idle().name)
+        kinds.add(app.engine._next_step(0).name)
     assert "date" not in kinds
     body = get(base + "/display")[1].decode()
     assert "Run 18" in body and "<legend>Date</legend>" not in body and "date_format" not in body
@@ -292,5 +292,5 @@ def test_settings_file_from_2_2_1_is_copied_aside(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text(json.dumps(SAVED_BY_2_2_1))
     s = Settings(str(p))
-    assert (tmp_path / "settings.before-schema-6.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
+    assert (tmp_path / "settings.before-schema-7.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
     assert s["splash_on"] is True and s["splash_secs"] == 3 and s["msg_font"] == "arcade"

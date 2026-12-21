@@ -49,6 +49,8 @@ class App:
         self.live = Live(self.settings, self.log, os.path.join(state_dir, "feeds-cache.json"))
         self.engine = Engine(self)
         self.feed = Feed(self)
+        from .playing import Playing
+        self.playing = Playing(self)          # Show what's playing (the Spotify pieces of the feed)
         self.scheduled = messages.Scheduler(self, os.path.join(state_dir, "scheduled.json"))
         self.mqtt = HomeAssistant(self)
         self.wifi = Wifi(self) if not simulate else _NoWifi()

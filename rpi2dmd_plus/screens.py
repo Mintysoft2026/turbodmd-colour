@@ -9,6 +9,7 @@ import time
 
 from PIL import Image, ImageDraw
 
+from .playing import fmt as playing_fmt
 from . import APP_NAME, VERSION, clockfonts, fonts, gfx, note
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
@@ -197,7 +198,7 @@ class GifScreen(Screen):
         self.path = path
         self.title = os.path.splitext(os.path.basename(path))[0]
         self.frames = app.library.load(path, self.size, fit="fit")
-        speed = max(10, int(app.settings["anim_speed_pct"])) / 100.0
+        speed = 1.0                    # 2.7.0: always the speed the animation was made at
         self.speed = speed
         if self.frames:
             self.length_ms = max(min_ms, int(self.frames.total * loops / speed))
@@ -631,14 +632,18 @@ class FeedScreen(InfoScreen):
     STALE_DIM = 0.35
     BAR_BACK = 0.22           # the unfilled part of a bar, as a fraction of its colour
 
-    def __init__(self, app, page, length_ms):
+    def __init__(self, app, page, length_ms, src=None, total_ms=None):
+        """src: only that source's readings ("m" Mintyserver, "h" Home Assistant).
+        total_ms: the time for all the pages together, shared equally (the Display order)."""
         super().__init__(app, page, length_ms)
         self.name = "data feed"
-        self.pieces = app.feed.shown()
+        self.pieces = [p for p in app.feed.shown() if src is None or p["src"] == src]
         self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
         self.cols = max(6, (self.W + 1) // 6)
         self.pages = max(1, -(-len(self.pieces) // self.rows))
         self.page_ms = max(1000, int(length_ms or 10000))
+        if total_ms:
+            self.page_ms = max(1000, int(total_ms) // self.pages)
         self.length_ms = self.page_ms * self.pages
 
     def level_colour(self, level):
@@ -924,6 +929,67 @@ class ColourTestScreen(Screen):
         for i, col in enumerate((c.text, c.head, c.up, c.warn)):
             img.paste(col, (i * bw, self.H // 2 + 2, i * bw + bw - 2, self.H))
         return img
+
+
+class PlayingScreen(Screen):
+    """Show what's playing: the album picture on the left (if wanted and it has arrived), the track
+    and the artist, and along the bottom a bar of how far through the song it is with the
+    song's length at its right. A name too long for its line moves along."""
+    name = "what's playing"
+    GREEN = (30, 215, 96)
+
+    def line(self, img, text, x0, y, colour, ms):
+        room = self.W - x0
+        w = text_width(text)
+        if w <= room:
+            draw_text(img, text, x0, y, colour)
+            return
+        strip = Image.new("RGB", (room, 7))
+        gap = 24
+        off = int(max(0, ms - 2000) * 30 / 1000) % (w + gap)       # a pause, then 30 lights a second
+        draw_text(strip, text, -off, 0, colour)
+        draw_text(strip, text, -off + w + gap, 0, colour)
+        img.paste(strip, (x0, y))
+
+    def frame(self, ms):
+        img = self.blank()
+        st = self.app.playing.state()
+        if not st or not (st["track"] or st["artist"]):
+            draw_text(img, "NOTHING PLAYING", 0, (self.H - 7) // 2, (150, 150, 150), align=1, width=self.W)
+            return img
+        x0 = 0
+        if self.app.settings["spotify_art"] and st["art"]:
+            pic = self.app.playing.picture(st["art"], self.H)
+            if pic is not None:
+                img.paste(pic, (0, 0))
+                x0 = self.H + 3
+        top = max(0, (self.H - 30) // 2)
+        self.line(img, st["track"], x0, top + 1, (255, 255, 255), ms)
+        self.line(img, st["artist"], x0, top + 11, (150, 150, 150), ms)
+        if st["length"]:
+            total = playing_fmt(st["length"])
+            tw = text_width(total)
+            y = top + 22
+            draw_text(img, total, self.W - tw, y, (150, 150, 150))
+            x1 = self.W - tw - 4
+            d = ImageDraw.Draw(img)
+            col = self.GREEN if st["playing"] else (150, 150, 150)
+            d.rectangle([x0, y + 2, x1, y + 4], fill=gfx.dim(col, 0.22))
+            full = int(round((x1 - x0 + 1) * st["pos"] / float(st["length"])))
+            if full > 0:
+                d.rectangle([x0, y + 2, x0 + full - 1, y + 4], fill=col)
+        elif st["paused"]:
+            draw_text(img, "PAUSED", x0, top + 22, (150, 150, 150))
+        return img
+
+
+class BlankScreen(Screen):
+    """A dark panel: the Display order has nothing it can show."""
+    name = "nothing"
+    length_ms = 5000
+
+    def frame(self, ms):
+        return self.blank()
 
 
 class PausedScreen(Screen):

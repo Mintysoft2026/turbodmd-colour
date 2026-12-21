@@ -1,0 +1,83 @@
+"""Show what's playing (2.7.0): the track playing on Spotify, from the five "spotify" pieces of the
+data feed (shared-contract.md v0.9): spotify.track, .artist, .playing, .progress and .art.
+Mintyserver sends them; a Home Assistant automation can send the same five. The board uses
+them whether or not they are switched on as readings, and only listens: it never asks Spotify
+anything itself, except to download the small album picture from the address it is given."""
+import io
+import threading
+import time
+import urllib.request
+
+NAMES = ("track", "artist", "playing", "progress", "art")
+QUIET_S = 120                     # "Until the music stops": this long with nothing playing
+HOW_LONG = (("stop", "Until the music stops"), ("30", "30 minutes"), ("60", "1 hour"), ("120", "2 hours"),
+            ("forever", "Until I stop it"))
+ART_MAX_BYTES = 400000
+
+
+def fmt(secs):
+    secs = max(0, int(secs))
+    return "%d:%02d" % (secs // 60, secs % 60)
+
+
+class Playing:
+    def __init__(self, app):
+        self.app = app
+        self._art = {}                # address -> picture, None while it cannot be had
+        self._lock = threading.Lock()
+
+    def pieces(self):
+        """The five pieces from the first source that sends them: Mintyserver, then Home Assistant."""
+        fp = self.app.feed.pieces
+        for src in ("m", "h"):
+            if self.app.feed.source_on(src) and (src + ":spotify.playing") in fp:
+                return {n: fp.get("%s:spotify.%s" % (src, n)) for n in NAMES}
+        return None
+
+    def available(self):
+        return self.pieces() is not None
+
+    def state(self, now=None):
+        """What to draw: None if no source sends the pieces."""
+        ps = self.pieces()
+        if ps is None:
+            return None
+        now = time.time() if now is None else now
+        word = lambda n: (ps[n]["text"] if ps[n] and ps[n]["text"] != "--" else "")
+        on = bool(ps["playing"]["value"] == 1 and not self.app.feed.stale(ps["playing"], now))
+        st = {"track": word("track"), "artist": word("artist"), "playing": on, "pos": None, "length": None,
+              "art": word("art") if word("art").startswith("https://") else "",
+              "paused": not on and ps["playing"]["text"] == "PAUSED" and not self.app.feed.stale(ps["playing"], now)}
+        pr = ps["progress"]
+        if pr and pr["value"] is not None and pr["max"]:
+            pos = pr["value"] + (now - pr["ts"] if on and pr["ts"] else 0)
+            st["length"] = pr["max"]
+            st["pos"] = max(0, min(pr["max"], pos))
+        return st
+
+    def picture(self, url, size):
+        """The album picture at this address, size x size, or None while it is not here yet.
+        It is fetched once, in the background, and only from an https address."""
+        if not url.startswith("https://"):
+            return None
+        with self._lock:
+            if url in self._art:
+                return self._art[url]
+            self._art = {url: None}                # one picture kept: the address changes with the track
+        threading.Thread(target=self._fetch, args=(url, size), daemon=True).start()
+        return None
+
+    def _fetch(self, url, size):
+        img = None
+        try:
+            from PIL import Image
+            req = urllib.request.Request(url, headers={"User-Agent": "TurboDMD-Colour"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                data = r.read(ART_MAX_BYTES + 1)
+            if len(data) <= ART_MAX_BYTES:
+                img = Image.open(io.BytesIO(data)).convert("RGB").resize((size, size), Image.LANCZOS)
+        except Exception as e:                     # no picture is never a fault: the track still shows
+            self.app.log.add("Album picture not loaded (%s)" % type(e).__name__)
+        with self._lock:
+            if url in self._art:
+                self._art[url] = img

@@ -8,7 +8,6 @@ status, a cog for its settings, and an ON/OFF button that never changes size).
   /feeds/set?f=weather        one feed's settings (Save at the bottom left, then back)
   /feeds/source?src=m|h       readings sent by Mintyserver / Home Assistant, by group
   /feeds/readings?src=&g=     the single readings of one group
-  /feeds/schedule             how often and how long
   /feeds/setup                colour of the feeds, Always show clock, Clock size
   /feeds/connection           the broker (Home Assistant setup / Mintyserver connection)
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
@@ -42,6 +41,9 @@ _ICONS = {
     "dot": '<circle cx="12" cy="12" r="3"/>',
     # a toothed cog wheel (2.5.0; the first one, a ring with spokes, read as a sun)
     "cog": '<path d="M9.9 4.9L10 2.2L14 2.2L14.1 4.9L15.5 5.5L17.6 3.7L20.3 6.4L18.5 8.5L19.1 9.9L21.8 10L21.8 14L19.1 14.1L18.5 15.5L20.3 17.6L17.6 20.3L15.5 18.5L14.1 19.1L14 21.8L10 21.8L9.9 19.1L8.5 18.5L6.4 20.3L3.7 17.6L5.5 15.5L4.9 14.1L2.2 14L2.2 10L4.9 9.9L5.5 8.5L3.7 6.4L6.4 3.7L8.5 5.5z"/><circle cx="12" cy="12" r="3"/>',
+    "list": '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/>',
+    "bin": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    "chip": '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
     "font": '<path d="M4 20l6-16h4l6 16M7 13h10"/>',
 }
 
@@ -243,10 +245,6 @@ def routes(app, page, esc):
             rows += nav_row("server", "Mintyserver feeds", source_status("m")[0], "/feeds/source?src=m", source_status("m")[1])
         if s["use_ha"]:
             rows += nav_row("home", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1])
-        every = float(s["info_every_min"] or 0)
-        sched = ("Every %g minute%s" % (every, "" if every == 1 else "s") if every > 0 else "Only when asked") + \
-            " · %g seconds each" % float(s["info_secs"])
-        rows += nav_row("clock", "Feed display schedule", sched, "/feeds/schedule")
         colours = {"follow": "Clock colour", "mixed": "Mixed colours", "red": "Red only"}.get(s["info_colours"], "Clock colour")
         rows += nav_row("cog", "Feeds setup", "%s · %s" % (colours, "%s clock always shown" % s["corner_clock_size"].capitalize()
                                                          if s["always_clock"] else "Clock not shown"), "/feeds/setup")
@@ -438,31 +436,6 @@ def routes(app, page, esc):
             s.update({"feat_feed": not s["feat_feed"]})
         return ("redirect", back)
 
-    # ---------------- schedule ----------------
-    def schedule(req):
-        if req.method == "POST":
-            if req.form.get("a") == "now":
-                app.engine.show_info_now()
-                return ("redirect", "/feeds/schedule")
-            c = {}
-            try:
-                c["info_every_min"] = max(0, min(1440, int(float(req.form.get("info_every_min", 2)))))
-            except ValueError:
-                pass
-            try:
-                c["info_secs"] = max(3.0, min(600.0, float(req.form.get("info_secs", 10))))
-            except ValueError:
-                pass
-            s.update(c)
-            return ("redirect", "/feeds")
-        body = ('<form method=post action=/feeds/schedule class=f>%s%s'
-                '<p><button class=alt name=a value=now formnovalidate>Show the feeds now</button></p>%s</form>') % (
-            field("Show all the switched-on feeds every &hellip; minutes (0 = only when asked)", "info_every_min",
-                  "%g" % float(s["info_every_min"] or 0), "number", "min=0 max=1440 step=1 inputmode=numeric"),
-            field("Show each feed for &hellip; seconds (any number from 3 to 600)", "info_secs", "%g" % float(s["info_secs"]),
-                  "number", "min=3 max=600 step=any inputmode=decimal"), SAVE)
-        return frame("Feed display schedule", ("/feeds", "Feeds"), body)
-
     # ---------------- setup: colours and the always-on clock ----------------
     def opt_select(label, name, items, cur):
         return "<label><span>%s</span><select name=%s>%s</select></label>" % (label, name, "".join(
@@ -548,6 +521,6 @@ def routes(app, page, esc):
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": (group, False),
         "/feeds/set": (feed_set, False), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
-        "/feeds/toggle": (toggle, False), "/feeds/schedule": (schedule, False), "/feeds/connection": (connection, False), "/feeds/setup": (setup, False),
+        "/feeds/toggle": (toggle, False), "/feeds/connection": (connection, False), "/feeds/setup": (setup, False),
         "/mintyserver": (mintyserver, False), "/features": (lambda req: ("redirect", "/feeds"), False),
     }
