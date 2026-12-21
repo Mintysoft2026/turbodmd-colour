@@ -4,7 +4,7 @@ the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, messages, note, system
+from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, messages, note, playing, system
 from ..screens import PANEL_TESTS
 from .feeds_pages import svg
 
@@ -61,7 +61,7 @@ def routes(app, page, esc):
         return out
 
     def what_summary():
-        on = [n for k, n in (("gif_on", "Animations"), ("clock_on", "Clock"), ("weather_screen_on", "Weather")) if s[k]]
+        on = [n for k, n in (("gif_on", "Animations"), ("clock_on", "Clock")) if s[k]]
         return ", ".join(on) if on else "Clock"
 
     def home(req):
@@ -75,13 +75,30 @@ def routes(app, page, esc):
         if app.engine.note_mode:      # a command, not a way into a page, so it is a button
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
                       '<button>Remove message now</button></form>')
+        if app.engine.playing:
+            remove += ('<form method=post action=/playing class=acts><input type=hidden name=a value=stop>'
+                       '<button>Stop showing Spotify</button></form>')
+        elif app.playing.available():
+            remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
+                       '<select name=how aria-label="For how long">%s</select><button>Show what&#39;s playing</button></form>') % "".join(
+                '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
         return frame("Home", None, banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
+    def playing_action(req):
+        if req.method == "POST":
+            if req.form.get("a") == "stop":
+                app.engine.stop_playing()
+            elif req.form.get("how") in dict(playing.HOW_LONG):
+                s.update({"playing_for": req.form["how"]})
+                app.engine.show_playing(req.form["how"])
+        return ("redirect", "/")
+
     # ---------------- What to display ----------------
-    WHAT = (("gif_on", "GIF animations"), ("clock_on", "Clock"), ("weather_screen_on", "Weather"))
+    WHAT = (("gif_on", "Animations"), ("clock_on", "Clock"), ("spotify_art", "Album picture with what's playing"))
 
     def what(req):
-        rows = "".join(switch_row(n, "/what/toggle", k, bool(s[k]), "/what") for k, n in WHAT)
+        rows = "".join(switch_row(n, "/what/toggle", k, bool(s[k]), "/what") for k, n in WHAT
+                       if k != "spotify_art" or app.playing.available())
         return frame("What to display", ("/", "Home"), "<div class=stack>%s</div>" % rows)
 
     def what_toggle(req):
@@ -286,6 +303,8 @@ mode()})()</script>""") % {
     # ---------------- Settings ----------------
     def settings_menu(req):
         rows = nav_row("sun", "Splash screen", "%d seconds" % int(s["splash_secs"]) if s["splash_on"] else "Off", "/settings/splash")
+        from .panel_pages import summary as panel_summary
+        rows += nav_row("chip", "Display panel hardware", panel_summary(s), "/settings/panel")
         rows += nav_row("grid", "Tests", "", "/settings/tests")
         rows += nav_row("bolt", "System", "Paused" if app.engine.paused else "", "/settings/system")
         return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
@@ -330,6 +349,7 @@ mode()})()</script>""") % {
         "/": (home, False), "/what": (what, False), "/what/toggle": (what_toggle, False),
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
+        "/playing": (playing_action, False),
         "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/tests": (tests, False),
         "/settings/system": (system_page, False),
     }

@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 6
+SCHEMA = 7
 
 SECRET_KEYS = {
     "admin_password", "openweather_key", "football_key", "trains_key",
@@ -47,6 +47,11 @@ DEFAULTS = {
     "gif_off": [],                    # GIF folders turned off on the Files page
     "anim_every_min": 0,              # 0 = a GIF between every clock (old RPI2DMD); N = one every N minutes
     "anim_speed_pct": 100,
+    # 2.7.0 "Display order": up to six steps of [what, seconds], round and round (order.py).
+    # It replaced clock_secs, anim_every_min, weather_screen_on, info_every_min and info_secs.
+    "order": [["clock", 45], ["anim", 45]],
+    "playing_for": "stop",            # the "how long" last chosen with Show what's playing (playing.HOW_LONG)
+    "spotify_art": True,              # "Show what's playing": the album picture beside the track
     "transition": "cut",              # cut, wipe-left, wipe-right, slide-left, slide-up, fade, dissolve, random
 
     # --- clock ---
@@ -278,6 +283,13 @@ class Settings:
             d["note_text_colour"] = DEFAULTS["note_text_colour"]
             if _num(d.get("hold_min")) < 1:
                 d["hold_min"] = 10
+        if old < 7:
+            # 2.7.0: the Display order. Clock, Animations, then each feed in use, 45 seconds each.
+            from . import order
+            d["order"] = order.starting(d)
+            d["gif_on"] = True                 # the Animations step is the switch now
+            d["anim_speed_pct"] = 100
+            self.migrated.append("The Display order page (Display tab) now decides what shows and for how long")
         d["schema"] = SCHEMA
         self.save()
 
@@ -314,6 +326,8 @@ class Settings:
         if not isinstance(d.get("periods"), list):
             d["periods"] = []
         d["periods"] = d["periods"][:6]
+        from . import order
+        d["order"] = order.clean(d.get("order"))
         if not isinstance(d.get("gif_categories"), list):
             d["gif_categories"] = []
         if not isinstance(d.get("gif_off"), list):

@@ -148,7 +148,13 @@ class Feed:
         if not isinstance(d, dict):
             self._warn("bad:" + item, "Data feed: piece %s ignored, it is not a JSON object" % item[:40])
             return None
-        text = clean_text(d.get("text"), 15) or "--"
+        # shared-contract.md v0.9: the track and the artist may be 60 characters, and the album
+        # picture's piece carries a web address, kept exactly as sent
+        if item == "spotify.art":
+            text = str(d.get("text") or "").strip()[:120]
+            text = text if text.startswith("https://") and not any(ch.isspace() for ch in text) else "--"
+        else:
+            text = clean_text(d.get("text"), 60 if item in ("spotify.track", "spotify.artist") else 15) or "--"
         label = clean_text(d.get("label"), 15)
         short = clean_text(d.get("short"), 4)
         level = d.get("level") if d.get("level") in LEVELS else ""

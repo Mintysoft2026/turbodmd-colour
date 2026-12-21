@@ -1,4 +1,4 @@
-/* TurboDMD Family web style, version 5.
+/* TurboDMD Family web style, version 6.
    The SAME file is kept in both products (turbodmd: firmware/Runboard/family.css,
    turbodmd-colour: rpi2dmd_plus/web/static/family.css). Change it in both or in neither:
    each product's tests check its SHA-256. Each product sets only its own --accent
@@ -146,3 +146,12 @@ select{-webkit-appearance:none;appearance:none;background-image:var(--dd);backgr
 .umore{color:var(--dim);font-size:15px;margin-left:22px}
 button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}
 .mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}
+/* --- version 6: the Display order page, Display panel hardware, Show what's playing. --- */
+.ostp{display:flex;gap:8px;align-items:center;margin:0 0 6px}.ostp[hidden]{display:none}
+.ostp .n{flex:0 0 18px;text-align:center;color:var(--dim);font-weight:600}
+.ostp select{flex:1 1 auto;min-width:0;min-height:42px;margin:0}.ostp select.t{flex:0 0 128px}
+.ostp .bin{flex:0 0 42px;height:42px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}
+.oadd{width:100%;margin:2px 0 4px;padding:9px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}
+.oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}
+.oform .otr{margin-top:4px}.pform .two{margin-bottom:2px}.pform label{margin:4px 0}
+.hplay{display:flex;gap:8px;align-items:stretch;margin:8px 0}.hplay select{flex:0 0 46%;min-width:0;margin:0}.hplay button{flex:1;margin:0}
