@@ -147,10 +147,10 @@ select{-webkit-appearance:none;appearance:none;background-image:var(--dd);backgr
 button.wide{display:block;width:100%;min-height:48px;margin:0;border-radius:12px;background:none;border:2px solid var(--dim);color:var(--text);font-weight:700;font-size:17px}
 .mform .rad{align-items:center;gap:18px;margin:6px 0 2px}.mform .rad>span{font-size:13px;color:var(--dim)}.mform label.drow{border-top:0;min-height:48px}
 /* --- version 6: the Display order page, Display panel hardware, Show what's playing. --- */
-.ostp{display:flex;gap:8px;align-items:center;margin:0 0 6px}.ostp[hidden]{display:none}
-.ostp .n{flex:0 0 18px;text-align:center;color:var(--dim);font-weight:600}
-.ostp select{flex:1 1 auto;min-width:0;min-height:42px;margin:0}.ostp select.t{flex:0 0 138px}
-.ostp .bin{flex:0 0 42px;height:42px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}
+.ostp{display:flex;gap:5px;align-items:center;margin:0 0 6px}.ostp[hidden]{display:none}
+.ostp .n{flex:0 0 14px;text-align:center;color:var(--dim);font-weight:600}
+.ostp select{flex:1 1 auto;min-width:0;min-height:42px;margin:0;font-size:13px}.ostp select.t{flex:0 0 116px}
+.ostp .bin{flex:0 0 34px;height:42px;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;color:var(--accent);display:flex;align-items:center;justify-content:center}
 .oadd{width:100%;margin:2px 0 4px;padding:9px;background:var(--card);border:1px dashed var(--dim);color:var(--text);border-radius:10px;font-size:16px;font-weight:600}
 .oadd[hidden]{display:none}.oagain{color:var(--dim);text-align:center;font-size:13px;margin:2px 0 6px}
 .oform .otr{margin-top:4px}.pform .two{margin-bottom:0}.pform label{margin:2px 12px 2px 0;white-space:nowrap}.pform input,.pform select{min-height:38px}
