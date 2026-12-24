@@ -14,7 +14,7 @@
 #      the clock chip and the pictures partition.
 #   5. Does NOT switch over. Switch when ready with:  sudo bash /boot/rpi2dmd-switch.sh plus
 #
-# Going back at any time: from the new system's web page (Info > Switch to the old RPI2DMD),
+# Going back at any time: from the new system's hidden web page, turbodmd-colour.local/old-system,
 # or `sudo rpi2dmd-switch old` over SSH. If the new system ever fails to start: take the card
 # out, open it on a PC, delete config.txt and rename config-rpi2dmd.txt to config.txt.
 set -euo pipefail

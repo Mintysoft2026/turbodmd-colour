@@ -64,12 +64,12 @@ def page(base, path):
 def test_brightness_is_80_and_an_old_schedule_becomes_the_dark_period(board):
     app, _base, up = board
     s = app.settings
-    assert s["brightness"] == 80 and s["schema"] == 7
+    assert s["brightness"] == 80 and s["schema"] == 8
     if up:
         assert (s["dark_on"], s["dark_from"], s["dark_to"]) == (True, "01:00", "06:00")
         assert app.bright.scheduled(THREE_AM) == 0 and app.bright.scheduled(NOON) == 80
         assert s["night_theme_on"] is False and s["schedule_on"] is False
-        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-7.json"))
+        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-8.json"))
     else:
         assert s["dark_on"] is False and app.bright.scheduled(THREE_AM) == 80
 
@@ -116,9 +116,9 @@ def test_display_page(board):
     app, base, up = board
     s = app.settings
     body = page(base, "/display")
-    assert "<h1>" not in body and 'class=hpv' in body and "Showing" not in body and 'id=showing' not in body
+    assert "<h1>" not in body and '<div class=title>Board setup</div>' in body and "Showing" not in body and 'id=showing' not in body
     # 2.6.0: Dark period is a row that opens its own page, just above the Clock row
-    assert "Dark period" in body and 'href=/display/dark' in body and body.index('href=/display/dark') < body.index('href=/display/clock')
+    assert "Dark period" in body and 'href=/display/dark' in body and body.index('href=/display/clock') < body.index('href=/display/dark')
     assert '<option value="80" selected>80%</option>' in body and '<option value="00:30"' not in body
     dark = page(base, "/display/dark")
     assert "Screen stays on all the time" in dark and "Turn off the screen between these times" in dark and dark.count('<option value="00:30"') == 2
@@ -127,7 +127,7 @@ def test_display_page(board):
                  "<legend>Clock</legend>", "Smooth edges", "Pattern", "hb0", "ps0", "clock_pick"):
         assert gone not in body, gone
     assert 'href=/display/clock' in body and ("Run 18 · Red · 24h" if up else "Run 18 · Red · 12h") in body
-    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "href=/display/order" in body and body.rstrip().count("<button class=send>Save</button>") == 1
+    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "/display/order" not in body and body.rstrip().count("<button class=send>Save</button>") == 1
     # saving the page: brightness and the dark period change, and nothing of the clock or the old colours does
     before = {k: s[k] for k in ("clock_on", "clock_style", "clock_colour", "clock_secs", "colour", "colour_mode", "themes", "info_colours", "wake_pct")}
     post(base, "/display", brightness="60", gif_on="1", anim_every_min="0", anim_speed_pct="100", transition="cut", info_secs="20.5")
@@ -189,7 +189,7 @@ def test_clock_page(board):
     post(base, "/display/clock")
     assert s["clock_on"] is False and s["clock_colour"] == "ice" and s["clock_format"] == "%H:%M"
     assert "<span>Off</span>" in page(base, "/display") and "id=co>" in page(base, "/display/clock")
-    assert s["clock_on"] is False and "Clock" in page(base, "/what")
+    assert s["clock_on"] is False and "Clock setup" in page(base, "/display")
 
 
 def test_clock_preview_follows_the_choices(board):

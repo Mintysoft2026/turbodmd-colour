@@ -1,12 +1,11 @@
-"""Home, Send a message, What to display and Settings (2.3.0). Like the Feeds pages, each
+"""Home, Send a message and Settings (2.3.0; 2.8.0: every page is reached from one of the two). Like the Feeds pages, each
 one fits a phone screen without scrolling, and the button that finishes a page sits at
 the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import APP_NAME, STARTING_PASSWORDS, VERSION, messages, note, playing, system
-from ..screens import PANEL_TESTS
-from .feeds_pages import svg
+from .. import APP_NAME, STARTING_PASSWORDS, VERSION, diagnostics, messages, note, order, playing
+from .feeds_pages import BUILTIN, svg
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
@@ -52,7 +51,7 @@ def routes(app, page, esc):
     def banners():
         out = ""
         if s["admin_password"] in STARTING_PASSWORDS:
-            out += '<div class="banner warn"><a href=/wifi><b>Change the password</b></a></div>'
+            out += '<div class="banner warn"><a href=/wifi/password><b>Change the password</b></a></div>'
         u = app.updater
         if u.trial:
             out += "<div class=banner><b>Version %s is on trial</b></div>" % VERSION
@@ -60,9 +59,13 @@ def routes(app, page, esc):
             out += '<div class=banner><a href=/updates><b>Version %s is available</b></a></div>' % esc(u.latest["version"])
         return out
 
-    def what_summary():
-        on = [n for k, n in (("gif_on", "Animations"), ("clock_on", "Clock")) if s[k]]
-        return ", ".join(on) if on else "Clock"
+    def feeds_summary():
+        n = sum(1 for f in BUILTIN if s["feat_" + f["k"]])
+        out = ["%d built-in on" % n] if n else []
+        for src, name, used in (("m", "Mintyserver", s["feat_feed"]), ("h", "Home Assistant", s["use_ha"])):
+            if used:
+                out.append("%s %d of %d on" % ((name,) + tuple(app.feed.on_of(src))))
+        return " · ".join(out) or "None on"
 
     def home(req):
         pv = ('<img id=pv class=hpv style="aspect-ratio:%s" src="/preview.png" alt="What the panel shows">'
@@ -70,7 +73,10 @@ def routes(app, page, esc):
               'i.src="/preview.png?"+Date.now()},700)</script>') % ratio()
         rows = nav_row("news", "Send a message to your " + APP_NAME, "%d waiting" % len(app.scheduled.list())
                        if app.scheduled.list() else "", "/message")
-        rows += nav_row("grid", "What to display", what_summary(), "/what")
+        rows += nav_row("list", "Display order", order.summary(s["order"]), "/display/order")
+        rows += nav_row("grid", "Feeds", feeds_summary(), "/feeds")
+        rows += nav_row("cog", "Board setup", "Brightness %d%% · Dark period %s" % (
+            int(s["brightness"]), "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "off"), "/display")
         remove = ""
         if app.engine.note_mode:      # a command, not a way into a page, so it is a button
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
@@ -82,7 +88,7 @@ def routes(app, page, esc):
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
                        '<select name=how aria-label="For how long">%s</select><button>Show what&#39;s playing</button></form>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
-        return frame("Home", None, banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
+        return frame("Home", None, "<style>.one main{padding-bottom:6px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     def playing_action(req):
         if req.method == "POST":
@@ -92,20 +98,6 @@ def routes(app, page, esc):
                 s.update({"playing_for": req.form["how"]})
                 app.engine.show_playing(req.form["how"])
         return ("redirect", "/")
-
-    # ---------------- What to display ----------------
-    WHAT = (("gif_on", "Animations"), ("clock_on", "Clock"), ("spotify_art", "Album picture with what's playing"))
-
-    def what(req):
-        rows = "".join(switch_row(n, "/what/toggle", k, bool(s[k]), "/what") for k, n in WHAT
-                       if k != "spotify_art" or app.playing.available())
-        return frame("What to display", ("/", "Home"), "<div class=stack>%s</div>" % rows)
-
-    def what_toggle(req):
-        k = req.form.get("k", "")
-        if req.method == "POST" and k in dict(WHAT):
-            s.update({k: not s[k]})
-        return ("redirect", "/what")
 
     # ---------------- Send a message ----------------
     def colour_select(cur):
@@ -302,11 +294,17 @@ mode()})()</script>""") % {
 
     # ---------------- Settings ----------------
     def settings_menu(req):
-        rows = nav_row("sun", "Splash screen", "%d seconds" % int(s["splash_secs"]) if s["splash_on"] else "Off", "/settings/splash")
-        from .panel_pages import summary as panel_summary
-        rows += nav_row("chip", "Display panel hardware", panel_summary(s), "/settings/panel")
-        rows += nav_row("grid", "Tests", "", "/settings/tests")
-        rows += nav_row("bolt", "System", "Paused" if app.engine.paused else "", "/settings/system")
+        u, probs = app.updater, len(diagnostics.problems(app))
+        rows = nav_row("film", "Animation and font manager", "%d animations · %d fonts" % (
+            app.library.total, len(messages.font_choices(app.media_dir))), "/files")
+        rows += nav_row("link", "Wi-Fi settings", "Connected" if app.network_ok() else "Not connected", "/wifi")
+        rows += nav_row("down", "Updates", "Version %s is available" % u.latest["version"] if u.latest and u.available()
+                        else "You have the latest version" if u.latest else "Version " + VERSION, "/updates")
+        rows += nav_row("pulse", "Diagnostics", "Paused" if app.engine.paused else "No problems found" if not probs
+                        else "%d thing%s to look at" % (probs, "" if probs == 1 else "s"), "/diag")
+        rows += nav_row("sun", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
+                        if s["splash_on"] else "Off", "/settings/splash")
+        rows += nav_row("info", "About", "Version " + VERSION, "/info")
         return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
 
     def splash(req):
@@ -323,33 +321,10 @@ mode()})()</script>""") % {
             sel("splash_secs", [(v, str(v)) for v in SPLASH_SECONDS], int(s["splash_secs"])))
         return frame("Splash screen", ("/settings", "Settings"), body, "/settings")
 
-    def tests(req):
-        btn = lambda v, n: '<button class=alt name=t value="%s">%s</button>' % (esc(v), esc(n))
-        buttons = btn("colour", "Colour test") + "".join(btn(k, n) for k, n, _e, _f in PANEL_TESTS[:5]) + btn("logo", "Show logo")
-        body = ('<form method=post action=/action class="acts two"><input type=hidden name=a value=test>'
-                '<input type=hidden name=back value=/settings/tests>%s</form>'
-                '<form method=post action=/action class=acts><input type=hidden name=a value=stoptest>'
-                '<input type=hidden name=back value=/settings/tests><button class=alt>Stop the test</button></form>'
-                '<a class=slim href=/diag>More panel tests &rsaquo;</a>') % buttons
-        return frame("Tests", ("/settings", "Settings"), body, "/settings")
-
-    def system_page(req):
-        paused = app.engine.paused
-        old = ('<button class=alt name=do value=old onclick="return confirm(\'Restart into the old system?\')">Switch to the old system</button>'
-               if system.can_switch_old() else "")
-        body = ('<form method=post action=/action class=acts><input type=hidden name=a value=system>'
-                '<input type=hidden name=back value=/settings/system>'
-                '<button class=alt name=do value=%s>%s</button>'
-                '<button class=alt name=do value=reboot onclick="return confirm(\'Restart the Raspberry Pi?\')">Restart</button>'
-                '<button class=bad name=do value=shutdown onclick="return confirm(\'Shut down? Switch the power off and on to start it again.\')">Shut down</button>'
-                '%s</form>') % ("resume" if paused else "pause", "Resume display" if paused else "Pause display", old)
-        return frame("System", ("/settings", "Settings"), body, "/settings")
-
     return {
-        "/": (home, False), "/what": (what, False), "/what/toggle": (what_toggle, False),
+        "/": (home, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False),
-        "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/tests": (tests, False),
-        "/settings/system": (system_page, False),
+        "/settings": (settings_menu, False), "/settings/splash": (splash, False),
     }

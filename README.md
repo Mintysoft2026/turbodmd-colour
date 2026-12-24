@@ -24,7 +24,7 @@ On Raspberry Pi OS Lite (64-bit):
 curl -sSL https://mintysoft2026.github.io/turbodmd-colour/install.sh | sudo bash
 ```
 
-Then open `http://turbodmd-colour.local` (user `admin`, password `turbodmd`: change it on the Wi-Fi page).
+Then open `http://turbodmd-colour.local` (user `admin`, password `turbodmd`: change it under Settings, Wi-Fi settings).
 
 To put it next to an old RPI2DMD system on the same card instead, see `deploy/dualboot/add-plus-system.sh`.
 

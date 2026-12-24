@@ -57,7 +57,7 @@ def post(base, path, **form):
     return get(base + path, data=urllib.parse.urlencode(form).encode())
 
 
-ALL_PAGES = ["/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
              "/display", "/feeds", "/feeds/builtin", "/feeds/setup", "/display/order", "/feeds/connection", "/feeds/source?src=m",
              "/files", "/wifi", "/updates", "/diag", "/info", "/mintyserver"]
 
@@ -85,7 +85,7 @@ def test_clock_styles_hold_every_digit():
 def test_clock_is_run_18_and_the_date_is_gone(board):
     app, base, up = board
     s = app.settings
-    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 7
+    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 8
     assert (s["clock_align"], s["clock_x"], s["clock_y"]) == (4, 1, 1)
     assert s["corner_clock_size"] == "regular"
     sc = screens.ClockScreen(app)
@@ -106,7 +106,6 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
     for name in (">Run<", ">Bold<", ">Arcade<", ">Silkscreen<", ">Terminal<"):
         assert name in body
     assert 'value="run" selected' in body
-    assert "Date" not in get(base + "/what")[1].decode()
     s.update({"clock_style": "own"})
     assert screens.ClockScreen(app).frame(0).getbbox()
     post(base, "/display/clock", font="bold", size="15", h24="1", clock_on="1")
@@ -137,18 +136,13 @@ def test_home_and_settings(board):
     app, base, _up = board
     app.engine.exit_note()
     body = get(base + "/")[1].decode()
-    assert "class=one" in body and "Send a message to your TurboDMD Colour" in body and "What to display" in body
+    assert "class=one" in body and "Send a message to your TurboDMD Colour" in body and "What to display" not in body
+    assert "Display order" in body and "<b>Feeds</b>" in body and "Board setup" in body
     for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Remove message now"):
         assert gone not in body, gone
     st = get(base + "/settings")[1].decode()
-    assert "Splash screen" in st and "/settings/tests" in st and "/settings/system" in st and 'href="/settings" class=on' in st
+    assert "Splash screen" in st and "/diag" in st and 'href="/settings" class=on' in st
     assert "Colour test" in get(base + "/settings/tests")[1].decode() and "Shut down" in get(base + "/settings/system")[1].decode()
-    was = app.settings["gif_on"]
-    post(base, "/what/toggle", k="gif_on")
-    assert app.settings["gif_on"] is (not was)
-    post(base, "/what/toggle", k="admin_password")
-    post(base, "/what/toggle", k="gif_on")
-    assert app.settings["gif_on"] is was
 
 
 def test_preview_is_at_full_brightness(board):
@@ -292,5 +286,5 @@ def test_settings_file_from_2_2_1_is_copied_aside(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text(json.dumps(SAVED_BY_2_2_1))
     s = Settings(str(p))
-    assert (tmp_path / "settings.before-schema-7.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
+    assert (tmp_path / "settings.before-schema-8.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
     assert s["splash_on"] is True and s["splash_secs"] == 3 and s["msg_font"] == "arcade"

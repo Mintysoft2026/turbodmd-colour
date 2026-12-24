@@ -3,7 +3,7 @@ details from a text file on the card's Windows-readable boot partition.
 
 - No known Wi-Fi (or Wi-Fi missing for 3 minutes): open hotspot "TurboDMD-Colour-Setup"; joining it
   opens the setup page (all web addresses lead to it). It closes when the Wi-Fi returns.
-- Force it: the Wi-Fi page button, or an empty file called "wifi-setup" (any extension)
+- Force it: the button under Wi-Fi settings, Network, or an empty file called "wifi-setup" (any extension)
   on the boot partition.
 - turbodmd-wifi.txt on the boot partition (rpi2dmd-wifi.txt, its name before 2.7.0, still works) (lines "ssid=...", "password=...", "country=GB")
   adds that network, then the password is wiped from the file.
@@ -154,7 +154,7 @@ class Wifi:
             self.ap = self.forced = False
             self.app.engine.set_setup(False)
             self.app.log.add("Joined Wi-Fi " + ssid)
-            self.app.engine.show_startup()
+            self.app.engine.show_connected()
         else:
             self.last_error = out
             self.app.log.add("Couldn't join %s: %s" % (ssid, out[:120]))

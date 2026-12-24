@@ -1,5 +1,5 @@
-"""The Clock page (2.5.0), the Dark period page (2.6.0) and the Display order page (2.7.0),
-reached from their rows on the Display page. Each fits a phone screen without scrolling and its Save button sits at the
+"""The Clock setup page (2.5.0) and the Dark period page (2.6.0), reached from Board setup, and
+the Display order page (2.7.0), reached from Home. Each fits a phone screen without scrolling and its Save button sits at the
 bottom of the screen. The Clock page shows the clock as it is set up while you change it."""
 import io
 import json
@@ -34,7 +34,7 @@ def routes(app, page, esc, font_name):
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (
             k, esc(clockfonts.swatch(k)), esc(clockfonts.swatch(k)), esc(names[k])) for k in clockfonts.COLOUR_KEYS)
         h24 = "%H" in s["clock_format"]
-        body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Clock</div>
+        body = ("""<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Clock setup</div>
 <form method=post action=/display/clock class="f cform" id=cf>
 <label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co%(on)s></label>
 <div id=cbody>
@@ -68,7 +68,7 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
             "size": sel("size", [(v, str(v)) for v in clockfonts.sizes_for(font)], size),
             "sizes": json.dumps({k: list(clockfonts.sizes_for(k)) for k in fl}),
         }
-        return page("Clock", body, "/display", one=True)
+        return page("Clock setup", body, "/", one=True)
 
     def save(req):
         f = req.form
@@ -93,7 +93,7 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
         img.save(out, "PNG")
         return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
 
-    # ---------------- Dark period (2.6.0: its own page, reached from its row on the Display tab) ----------------
+    # ---------------- Dark period (2.6.0: its own page, reached from Board setup) ----------------
     def dark(req):
         if req.method == "POST":
             c = {"dark_on": req.form.get("dark_on") == "1"}
@@ -103,7 +103,7 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
             s.update(c)
             return ("redirect", "/display")
         times = lambda k: sel(k, [(v, v) for v in TIMES], fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
-        body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Dark period</div>
+        body = ("""<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Dark period</div>
 <form method=post action=/display/dark class="f cform">
 <label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk%s></label>
 <div class=dnote id=dk0>Screen stays on all the time</div>
@@ -112,7 +112,7 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
 <script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
 document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""") % (
             " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
-        return page("Dark period", body, "/display", one=True)
+        return page("Dark period", body, "/", one=True)
 
     # ---------------- Display order (2.7.0) ----------------
     def order_page(req):
@@ -122,9 +122,11 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             c = {"order": order.clean([st for st in steps if st[0]])}
             if f.get("transition") in gfx.TRANSITIONS + ["random"]:
                 c["transition"] = f["transition"]
+            if any(k == "anim" for k, _t in c["order"]):
+                c["gif_on"] = True                       # listing Animations is what switches them on
             s.update(c)
             app.engine.order_changed()
-            return ("redirect", "/display")
+            return ("redirect", "/")
         steps = order.clean(s["order"])
         kinds = order.offered(app)
         listed = [k for k, _n, _u in kinds]
@@ -141,7 +143,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
                         '<button type=button class=bin title="Remove" aria-label="Remove step %d">%s</button></div>' % (
                             i + 1, i + 1, i + 1, opts, i + 1, i + 1, times, i + 1, svg("bin")))
         trans = sel("transition", [(t, "None" if t == "cut" else t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"])
-        body = ("""<a class=back href=/display>&lsaquo; Display</a><div class=title>Display order</div>
+        body = ("""<a class=back href=/>&lsaquo; Home</a><div class=title>Display order</div>
 <form method=post action=/display/order class="f cform oform" id=of>%s
 <button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; then it starts again</div>
 <label class=otr><span>Transition effect</span>%s</label>
@@ -159,7 +161,7 @@ function drop(i){for(var j=i;j<n-1;j++){K(j).value=K(j+1).value;T(j).value=T(j+1
 rows.forEach(function(r,i){r.querySelector(".bin").onclick=function(){if(n>1){drop(i);tidy();paint()}};K(i).onchange=paint});
 add.onclick=function(){var o=free();if(!o||n>=%d)return;K(n).value=o.value;T(n).value="%d";n++;paint()};paint()})()</script>""") % (
             "".join(rows), trans, len(steps), order.MAX_STEPS, order.MAX_STEPS, order.DEFAULT_SECS)
-        return page("Display order", body, "/display", one=True)
+        return page("Display order", body, "/", one=True)
 
     return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (dark, False),
             "/display/order": (order_page, False)}

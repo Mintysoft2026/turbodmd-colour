@@ -12,14 +12,14 @@ def problems(app):
     s = app.settings
     ssid, dbm = system.wifi_signal()
     if not app.network_ok():
-        p.append("Not on Wi-Fi. Check the router, or open the Wi-Fi page (or join the TurboDMD-Colour-Setup hotspot) to set it again.")
+        p.append("Not on Wi-Fi. Check the router, or open Wi-Fi settings (or join the TurboDMD-Colour-Setup hotspot) to set it again.")
     elif dbm is not None and dbm < -80:
         p.append("The Wi-Fi signal is very weak (%d dBm). Move the board or the router closer." % dbm)
     if not system.time_synced():
         p.append("The clock hasn't got the time from the internet yet. It needs Wi-Fi with internet access." +
                  (" The clock chip on the hat is keeping time meanwhile." if system.rtc_present() else ""))
     if app.library.total == 0:
-        p.append("No animations found. Add some on the Files tab.")
+        p.append("No animations found. Add some under Settings, Animation and font manager.")
     if not app.backend.ok:
         p.append("The panel didn't start: %s" % app.backend.error)
     if app.backend.name == "preview":
@@ -41,9 +41,9 @@ def problems(app):
     if r:
         p.append("The app has restarted by itself %d time(s) since the Pi started (see the event log)." % r)
     if s["feat_mqtt"] and not app.mqtt.connected:
-        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the address, user name and password: Feeds in the top menu, then the last row." % app.mqtt.status())
+        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the address, user name and password: Feeds on Home, then the last row." % app.mqtt.status())
     if s["feat_feed"] and not s["feat_mqtt"]:
-        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Switch the connection on: Feeds in the top menu, then the last row.")
+        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Switch the connection on: Feeds on Home, then the last row.")
     for page in ("weather", "news", "football", "trains"):
         e = app.live.err.get(page, "")
         if s["feat_" + page] and e and not e.startswith("ok"):
@@ -55,7 +55,7 @@ def problems(app):
     if app.updater.error:
         p.append("Updates: " + app.updater.error)
     if s["admin_password"] in STARTING_PASSWORDS:
-        p.append("The web pages still use the starting password. Change it on the Wi-Fi page.")
+        p.append("The web pages still use the starting password. Change it under Settings, Wi-Fi settings, Admin password.")
     return p
 
 

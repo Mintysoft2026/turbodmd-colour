@@ -32,6 +32,14 @@ def clean(steps):
     return out or [["clock", DEFAULT_SECS]]
 
 
+def with_animations(steps):
+    """The list with an Animations step in it: as it is, or with one added at the end."""
+    steps = clean(steps)
+    if any(k == "anim" for k, _s in steps):
+        return steps
+    return clean(steps[:MAX_STEPS - 1] + [["anim", DEFAULT_SECS]])
+
+
 def offered(app):
     """(kind, name, usable) for the drop-downs: a feed source that is not in use is not listed,
     and Built-in feeds is listed greyed out while none is switched on."""

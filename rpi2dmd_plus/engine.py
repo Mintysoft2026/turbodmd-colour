@@ -497,12 +497,23 @@ class Engine:
     def show_startup(self, ip_only=False):
         sc = (screens.IpScreen if ip_only else screens.StartupScreen)(self.app)
         with self.lock:
+            if ip_only and isinstance(self.startup, screens.ConnectedScreen):
+                return                        # it shows the new address already
+            sc.t0 = time.time()
+            self.startup = sc
+
+    def show_connected(self):
+        """The board has just joined the home Wi-Fi network: say so, with the address to open."""
+        sc = screens.ConnectedScreen(self.app)
+        with self.lock:
             sc.t0 = time.time()
             self.startup = sc
 
     def set_setup(self, on, ssid="TurboDMD-Colour-Setup", addr="10.42.0.1"):
         with self.lock:
             self.setup = screens.SetupScreen(self.app, ssid, addr) if on else None
+            if on:
+                self.setup.t0 = time.time()         # from the first step
 
     def set_progress(self, pct=None, msg="UPDATING..."):
         with self.lock:

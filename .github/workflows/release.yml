@@ -86,7 +86,13 @@ jobs:
             printf '%s\n' "$SIGNING_KEY" > key.pem
             openssl pkeyutl -sign -inkey key.pem -rawin -in "out/$name.tar.gz" -out "out/$name.tar.gz.sig"
             rm -f key.pem
-            echo "Package signed."
+            # Boards check the signature with the public key they carry. If the secret is not its
+            # other half they would refuse the update, so such a version must never be published.
+            openssl pkeyutl -verify -pubin -inkey rpi2dmd_plus/release_key.pem -rawin -in "out/$name.tar.gz" -sigfile "out/$name.tar.gz.sig" || {
+              echo "::error::The signature does not match rpi2dmd_plus/release_key.pem: boards would refuse v$v. Check the RELEASE_SIGNING_KEY secret."
+              exit 1
+            }
+            echo "Package signed, and the signature matches the key the boards carry."
           else
             echo "No RELEASE_SIGNING_KEY secret: package not signed (checksum only)."
             # From 2.7.0 every board carries the public key and refuses a package with no signature,

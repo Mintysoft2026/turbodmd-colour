@@ -1,5 +1,5 @@
 """Display panel hardware (2.7.0): what LED panels are wired to the board. Set once when the
-board is built, so it lives under the Settings tab, not on the Display tab. Two pages, each
+board is built, so it lives under Settings, Diagnostics. Two pages, each
 one phone screen: the size and wiring, and the finer timing settings. Saving a change restarts
 the app, because the panel driver takes these only when it starts."""
 from .pages import check, select, text
@@ -57,7 +57,7 @@ def routes(app, page, esc):
     def panel(req):
         if req.method == "POST":
             return save(req, "/settings/panel")
-        body = ("""<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Display panel hardware</div>
+        body = ("""<a class=back href=/diag>&lsaquo; Diagnostics</a><div class=title>Display panel hardware</div>
 <form method=post action=/settings/panel class="f cform">
 <div class=dnote>Only change these if you have fitted different panels.</div>
 <div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div>
