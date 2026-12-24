@@ -370,7 +370,7 @@ def routes(app, page, esc):
         n = app.feed.chosen()
         full = n >= feed.MAX_SHOWN
         sq = "".join('<i class="%s"></i>' % (("f full" if full else "f") if i < n else "") for i in range(feed.MAX_SHOWN))
-        msg = ('<div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>'
+        msg = ('<style>.srow{min-height:50px;padding:2px 0}</style><div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>'
                if req.arg("full") else "")
         return '<div class=gauge>%s<div class=gcap><b>%d of %d</b> readings chosen</div><div class=gsq>%s</div></div>' % (
             msg, n, feed.MAX_SHOWN, sq)

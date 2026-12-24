@@ -170,8 +170,8 @@ dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDef
                 '<form method=post action=/files/folders id=reff><input type=hidden name=a value=refresh><input type=hidden name=p value=%d></form>'
                 '<form method=post action=/files/folders><input type=hidden name=a value=save><input type=hidden name=p value=%d>'
                 '<div class=stack>%s%s</div>'
-                '<div class=savebar><button class=alt form=reff style="display:block;margin:0 0 8px">Refresh</button>'
-                '<button class=big>Save</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
+                '<div class=savebar><button class=big>Save</button> '
+                '<button class="alt big" form=reff>Refresh</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
         return frame("Installed animations", BACK, body)
 
     # ---------------- Fonts ----------------
@@ -214,7 +214,7 @@ dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDef
                      '<img src="/files/font.png?f=%s" alt="" width=236 height=40 style="display:block;margin-top:3px;image-rendering:pixelated;'
                      'background:#000;border:1px solid var(--line);border-radius:4px"></span>%s</div>') % (
                 esc(shown), esc(urlquote(key)), delete)
-        return frame("Installed fonts", BACK, "<style>.one main{padding-bottom:10px}</style><div class=stack>%s%s</div>" % (
+        return frame("Installed fonts", BACK, "<style>.one main{padding-bottom:82px}</style><div class=stack>%s%s</div>" % (
             rows, more_row("/files/fonts", p, last)))
 
     def font_png(req):

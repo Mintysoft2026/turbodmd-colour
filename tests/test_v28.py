@@ -23,11 +23,11 @@ from test_v26 import free_port
 HERE = os.path.dirname(__file__)
 SAVED_BY_2_7_0 = os.path.join(HERE, "data", "settings-saved-by-2.7.0.json")
 
-HOME = ["/message", "/message/scheduled", "/display", "/display/clock", "/display/dark", "/display/order", "/feeds", "/feeds/builtin",
+HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/builtin",
         "/feeds/setup", "/feeds/connection"]
-SETTINGS = ["/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/wifi/password",
-            "/wifi/name", "/wifi/timezone", "/updates", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
-            "/settings/panel", "/settings/panel/more", "/settings/splash", "/info"]
+SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/wifi/password",
+            "/wifi/name", "/wifi/timezone", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
+            "/settings/panel", "/settings/panel/more", "/settings/splash"]
 
 
 class Board:
@@ -71,17 +71,19 @@ def b(request, tmp_path, monkeypatch):
 
 
 # ---------------- the menus ----------------
-def test_two_tabs_and_the_right_one_is_lit(b):
-    for tab, paths in (("/", ["/"] + HOME), ("/settings", ["/settings"] + SETTINGS)):
+def test_four_tabs_and_the_right_one_is_lit(b):
+    for tab, paths in (("/", ["/"] + HOME), ("/settings", ["/settings"] + SETTINGS), ("/updates", ["/updates"]), ("/info", ["/info"])):
         for p in paths:
             nav = b.page(p).split("<nav>")[1].split("</nav>")[0]
-            assert re.findall(r">([^<]+)</a>", nav) == ["Home", "Settings"], p
+            assert re.findall(r"<span>(.*?)</span></a>", nav) == ["Home", "Settings", "Firmware<br>update", "About"], p
             assert re.findall(r'href="([^"]+)" class=on', nav) == [tab], p
 
 
 def test_every_page_has_a_way_back_and_can_be_reached(b):
     for p in HOME + SETTINGS:
         assert "class=back" in b.page(p), p
+    for p in ("/", "/settings", "/updates", "/info"):
+        assert "class=back" not in b.page(p), p
     seen, todo = set(), ["/", "/settings"]
     while todo:
         p = todo.pop()
@@ -92,7 +94,7 @@ def test_every_page_has_a_way_back_and_can_be_reached(b):
             if not h.startswith(("/static", "/apple", "/manifest", "/diag.txt")):
                 todo.append(h.replace("&amp;", "&"))
     assert set(HOME + SETTINGS) <= seen, set(HOME + SETTINGS) - seen
-    assert not any("old-system" in p or "mintyserver" in p for p in seen)
+    assert not any("old-system" in p or "revert" in p or "mintyserver" in p for p in seen)
 
 
 def rows(body):
@@ -101,9 +103,10 @@ def rows(body):
 
 def test_the_rows_of_each_menu(b):
     home = rows(b.page("/"))
-    assert [r for r in home if r != "Change the password"] == ["Send a message to your TurboDMD Colour", "Display order", "Feeds", "Board setup"]
-    assert rows(b.page("/display")) == ["Brightness", "Clock setup", "Dark period"]
-    assert rows(b.page("/settings")) == ["Animation and font manager", "Wi-Fi settings", "Updates", "Diagnostics", "Splash screen", "About"]
+    assert [r for r in home if r != "Change the password"] == ["Display order", "Feeds", "Display a custom message"]
+    assert rows(b.page("/display")) == ["Display brightness", "Dark period"]
+    assert rows(b.page("/settings")) == ["Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
+                                           "Diagnostics", "Splash screen"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
     assert rows(b.page("/diag")) == ["Panel tests", "Status report", "Display panel hardware", "Settings readout", "Pause, restart or shut down"]
     assert rows(b.page("/wifi")) == ["Network", "Admin password", "Name on the network", "Time zone"]
@@ -118,7 +121,7 @@ def test_what_to_display_is_gone(b):
 # ---------------- animations: the Display order is their only switch ----------------
 def test_animations_that_were_off_stay_off_and_can_be_switched_on(b):
     s = b.app.settings
-    assert s["schema"] == 8 and "spotify_art" not in s.snapshot()
+    assert s["schema"] == 9 and "spotify_art" not in s.snapshot()
     if not b.up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["gif_on"] is True
         return
@@ -150,8 +153,8 @@ def test_home_assistants_animations_switch_adds_the_step(b):
     assert s["gif_on"] is True and s["order"] == [["clock", 45], ["builtin", 60], ["anim", 45]]
     b.app.set_feature("animations", True)
     assert len(s["order"]) == 3
-    full = [["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45]]
-    assert order.with_animations(full) == full[:5] + [["anim", 45]]
+    full = [["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45]]
+    assert order.with_animations(full) == full[:7] + [["anim", 45]]
 
 
 # ---------------- Diagnostics ----------------
@@ -197,20 +200,21 @@ def test_wifi_pages(b):
 def test_old_system_page_is_hidden_and_shows_the_way_back(b, monkeypatch):
     ran = []
     monkeypatch.setattr(system, "switch_to_old", lambda: ran.append(1))
-    assert "not on this card" in b.page("/old-system")
-    b.post("/old-system")
+    assert "Original software" not in b.page("/old-system")          # 2.9.0: this address leads to /revert
+    b.post("/revert", a="original")
     assert "old system" not in b.page("/settings/system").lower() + b.page("/diag").lower()
     monkeypatch.setattr(system, "can_switch_old", lambda: True)
     b.app.ip = "192.168.1.50"
-    assert b.get("/old-system", auth=False)[0] == 401
-    body = b.page("/old-system")
+    assert b.get("/revert", auth=False)[0] == 401
+    body = b.page("/revert")
     for want in ("ssh pi@192.168.1.50", "ssh-keygen -R 192.168.1.50", "sudo bash /boot/*-switch.sh plus", "confirm("):
         assert want in body, want
     assert "old system" not in b.page("/settings/system").lower() + b.page("/diag").lower()
+    b.post("/old-system")
     b.post("/action", a="system", do="old")                # the old button's address no longer does it
     time.sleep(1.7)
     assert ran == []
-    assert "ssh pi@192.168.1.50" in b.post("/old-system")[1]
+    assert "ssh pi@192.168.1.50" in b.post("/revert", a="original")[1]
     time.sleep(1.7)
     assert ran == [1]
 

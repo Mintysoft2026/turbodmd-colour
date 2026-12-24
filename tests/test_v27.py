@@ -88,13 +88,13 @@ def test_every_page_opens(board):
     for p in ALL_PAGES:
         code, body = get(base + p)
         assert code == 200 and b"Something went wrong" not in body, p
-        assert b"TurboDMD Colour v2.8.0" in body, p
+        assert ("TurboDMD Colour v" + VERSION).encode() in body, p
 
 
 def test_upgrade_keeps_what_the_owner_set(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 8 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
+    assert s["schema"] == 9 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
     assert s["playing_for"] == "stop" and "spotify_art" not in s.snapshot() and s["urgent_done"] == ""
     if not up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["admin_password"] == DEFAULT_PASSWORD == "turbodmd"
@@ -118,7 +118,7 @@ def test_clean_keeps_the_rules():
     c = order.clean
     assert c([["clock", 20], ["clock", 30], ["anim", 44], ["clock", 300]]) == [["clock", 20], ["anim", 45]]   # no neighbours, wrap too
     assert c([["clock", 7], ["x", 20], ["anim", 9999]]) == [["clock", 20], ["anim", 300]]
-    assert len(c([["clock", 45], ["anim", 45]] * 6)) == 6 and c([]) == [["clock", 45]] and c("junk") == [["clock", 45]]
+    assert len(c([["clock", 45], ["anim", 45]] * 6)) == 8 and c([]) == [["clock", 45]] and c("junk") == [["clock", 45]]
     assert c([["clock", 45], ["anim", 45], ["builtin", 45], ["clock", 45]]) == [["clock", 45], ["anim", 45], ["builtin", 45]]
     assert [order.secs_name(v) for v in order.SECONDS] == ["20 seconds", "30 seconds", "45 seconds", "1 minute", "2 minutes",
                                                           "3 minutes", "5 minutes"]
@@ -138,7 +138,7 @@ def test_order_page_offers_only_what_is_in_use(board):
     app, base, up = board
     o = page(base, "/display/order")
     assert "Display order" in o and "Transition effect" in o and "then it starts again" in o and "Add another" in o
-    assert o.count("class=k") == 6 or o.count('class="k"') == 6 or len(re.findall(r"name=k[1-6]\b", o)) == 6
+    assert len(re.findall(r"name=k[1-8]\b", o)) == o.count("class=ostp") == 8
     for t in ("20 seconds", "45 seconds", "1 minute", "5 minutes"):
         assert t in o
     assert "Clock" in o and "Animations" in o and "Built-in feeds" in o
@@ -176,7 +176,7 @@ def kinds(app, n, now=1000.0, step=1.0):
 def test_rotation_follows_the_list_and_skips_what_cannot_show(board):
     app, _base, _up = board
     e = app.engine
-    app.settings.update({"order": [["clock", 20], ["anim", 30], ["builtin", 45], ["minty", 45]], "gif_on": True, "clock_on": True,
+    app.settings.update({"order": [["clock", 20], ["anim", 30], ["builtin", 45], ["minty", 45]], "gif_on": True,
                          "feat_weather": False, "feat_feed": False})
     e.order_changed()
     a = e._next_step(1000.0)
@@ -186,9 +186,9 @@ def test_rotation_follows_the_list_and_skips_what_cannot_show(board):
     assert isinstance(e._next_step(1049.0), screens.GifScreen)          # time left: another animation
     c = e._next_step(1050.5)                                            # time up: the one playing finished, on to the next step
     assert isinstance(c, screens.ClockScreen)                           # built-in and Mintyserver have nothing: passed over
-    app.settings.update({"clock_on": False, "gif_on": False})
+    app.settings.update({"order": [["anim", 20], ["minty", 20]], "gif_on": False})
     e.order_changed()
-    assert isinstance(e._next_step(2000.0), screens.BlankScreen)
+    assert isinstance(e._next_step(2000.0), screens.ClockScreen)        # 2.9.0: nothing it can show, so the clock, never a dark panel
 
 
 def test_an_animation_is_not_cut_short(board):
@@ -252,22 +252,34 @@ def test_spotify_pieces_are_read(board):
 
 def test_home_button_and_how_long(board):
     app, base, _up = board
-    assert "Show what's playing" not in page(base, "/").replace("&#39;", "'")
-    app.settings.update({"feat_feed": True, "feat_mqtt": True})
+    button = "Show what&#39;s playing on Spotify now</button>"
+    assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False}
+    app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})
     spotify(app)
-    home = page(base, "/").replace("&#39;", "'")
-    assert "Show what's playing" in home
-    for name in ("Until the music stops", "30 minutes", "1 hour", "2 hours", "Until I stop it"):
+    home = page(base, "/")
+    assert button in home and "Until the music stops" not in home and "Stop showing Spotify" not in home      # 2.9.0: no drop-down yet
+    post(base, "/playing", a="how", how="60")                              # a choice from an old page starts nothing
+    assert app.engine.playing is None
+    post(base, "/playing", a="show")
+    assert app.engine.playing["mode"] == "stop" and app.settings["playing_for"] == "stop"
+    home = page(base, "/")
+    assert "Stop showing Spotify" in home and button not in home and '<option value="stop" selected>Until the music stops</option>' in home
+    for name in ("30 minutes", "1 hour", "2 hours", "Until I stop it"):
         assert name in home
-    assert "Stop showing Spotify" not in home
-    post(base, "/playing", a="show", how="60")
+    post(base, "/playing", a="how", how="60")
     assert app.engine.playing["mode"] == "time" and 3500 < app.engine.playing["until"] - time.time() <= 3600
-    assert app.settings["playing_for"] == "60"
-    assert "Stop showing Spotify" in page(base, "/")
+    assert app.settings["playing_for"] == "60" and '<option value="60" selected>' in page(base, "/")
+    assert json.loads(page(base, "/api/playing")) == {"on": True, "can": True}
     sc, _dark = app.engine._owner(time.time())
     assert isinstance(sc, screens.PlayingScreen)
     post(base, "/playing", a="stop")
-    assert app.engine.playing is None and "Stop showing Spotify" not in page(base, "/")
+    assert app.engine.playing is None and "Stop showing Spotify" not in page(base, "/") and "Until the music stops" not in page(base, "/")
+    # a set time that runs out: the drop-down goes with it
+    post(base, "/playing", a="show")
+    post(base, "/playing", a="how", how="30")
+    app.engine.playing["until"] = time.time() - 1
+    app.engine._owner(time.time())
+    assert button in page(base, "/") and "Until the music stops" not in page(base, "/")
 
 
 def test_until_the_music_stops_and_the_other_ways(board):

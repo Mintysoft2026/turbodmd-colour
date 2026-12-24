@@ -77,7 +77,7 @@ def routes(app, page, esc):
         body = ("""<a class=back href=/settings/panel>&lsaquo; Display panel hardware</a><div class=title>More panel settings</div>
 <form method=post action=/settings/panel/more class="f cform pform">
 <div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div>
-<div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div>
+<div class=two>%s%s</div><div class=two>%s<div class=ptick>%s%s</div></div>
 <div class=actbar><button class=send>Save</button></div></form>""") % (
             lab("Signal slowdown", select("gpio_slowdown", list(range(0, 6)), s["gpio_slowdown"])),
             lab("Frames a second", box("fps", "number", "min=5 max=60")),
@@ -89,7 +89,6 @@ def routes(app, page, esc):
             lab("Refresh limit (Hz)", box("limit_refresh_hz", "number", "min=0 max=1000")),
             lab("Pixel mapper", box("pixel_mapper")), lab("Panel type", box("panel_type")),
             lab("Extra options", box("led_extra_options")),
-            "<label><span>&nbsp;</span></label>",
             check("disable_hw_pulsing", s["disable_hw_pulsing"], "No hardware pulsing"),
             check("inverse_colors", s["inverse_colors"], "Inverse colours"))
         return page("More panel settings", body, "/settings", one=True)

@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 8
+SCHEMA = 9
 
 SECRET_KEYS = {
     "admin_password", "openweather_key", "football_key", "trains_key",
@@ -42,12 +42,12 @@ DEFAULTS = {
     "wake_pct": 40, "wake_secs": 60,
 
     # --- what plays when nothing else is showing (old RPI2DMD loop) ---
-    "gif_on": True, "clock_on": True, "date_on": False, "weather_screen_on": False,
+    "gif_on": True, "date_on": False, "weather_screen_on": False,
     "gif_categories": [],             # old rule (1.0): empty = every folder; replaced by gif_off
     "gif_off": [],                    # GIF folders turned off under Installed animations
     "anim_every_min": 0,              # 0 = a GIF between every clock (old RPI2DMD); N = one every N minutes
     "anim_speed_pct": 100,
-    # 2.7.0 "Display order": up to six steps of [what, seconds], round and round (order.py).
+    # 2.7.0 "Display order": up to eight steps of [what, seconds], round and round (order.py).
     # It replaced clock_secs, anim_every_min, weather_screen_on, info_every_min and info_secs.
     "order": [["clock", 45], ["anim", 45]],
     "playing_for": "stop",            # the "how long" last chosen with Show what's playing (playing.HOW_LONG)
@@ -209,7 +209,7 @@ class Settings:
 
     def _keep_copy(self, stored):
         """The first time this version reads settings an older version wrote, the file is
-        copied to settings.before-X.Y.Z.json. "Revert" on the Updates page puts it back."""
+        copied to settings.before-X.Y.Z.json. "Revert" on the hidden /revert page puts it back."""
         from .updates import cmp_version, snapshot_path
         by = stored.get("written_by")
         if by == VERSION or (by and cmp_version(by, VERSION) > 0):
@@ -273,7 +273,7 @@ class Settings:
             d["clock_style"] = "run18"
             d["clock_align"], d["clock_x"], d["clock_y"] = 4, 1, 1
             d["date_on"] = False
-            self.migrated.append("The clock now uses the Run 18 style. You can change it under Board setup")
+            self.migrated.append("The clock now uses the Run 18 style. You can change it under Settings, Clock setup")
         if old < 5:
             self._to_2_5_0(d)
         if old < 6:
@@ -296,6 +296,9 @@ class Settings:
             if not d.get("gif_on", True):
                 d["order"] = order.clean([st for st in order.clean(d.get("order")) if st[0] != "anim"])
             d.pop("spotify_art", None)             # the album picture always shows
+        if old < 9:
+            # 2.9.0: the clock has no off switch. The Display order alone says whether it shows.
+            d.pop("clock_on", None)
         d["schema"] = SCHEMA
         self.save()
 
@@ -318,7 +321,7 @@ class Settings:
             d["clock_size"] = clockfonts.nearest_size(d.get("clock_font", ""), d.get("clock_size", 16))
         if d.get("feat_feed") or d.get("use_ha"):
             d["feed_learn_until"] = -1         # readings already on stay on
-        self.migrated.append("Brightness is now 80%%%s. The clock is red: change it under Board setup, Clock setup" % (
+        self.migrated.append("Brightness is now 80%%%s. The clock is red: change it under Settings, Clock setup" % (
             ", with the screen off from %s to %s" % dark if dark else ""))
 
     def _fix(self):

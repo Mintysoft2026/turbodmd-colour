@@ -85,7 +85,7 @@ def test_clock_styles_hold_every_digit():
 def test_clock_is_run_18_and_the_date_is_gone(board):
     app, base, up = board
     s = app.settings
-    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 8
+    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 9
     assert (s["clock_align"], s["clock_x"], s["clock_y"]) == (4, 1, 1)
     assert s["corner_clock_size"] == "regular"
     sc = screens.ClockScreen(app)
@@ -98,7 +98,7 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
     for _ in range(6):
         kinds.add(app.engine._next_step(0).name)
     assert "date" not in kinds
-    body = get(base + "/display")[1].decode()
+    body = get(base + "/settings")[1].decode()
     assert "Run 18" in body and "<legend>Date</legend>" not in body and "date_format" not in body
     body = get(base + "/display/clock")[1].decode()                  # 2.5.0: the clock has its own page
     # one Font list: Run and Bold, then Arcade, Silkscreen and Terminal (and any fonts on the card)
@@ -108,14 +108,14 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
     assert 'value="run" selected' in body
     s.update({"clock_style": "own"})
     assert screens.ClockScreen(app).frame(0).getbbox()
-    post(base, "/display/clock", font="bold", size="15", h24="1", clock_on="1")
+    post(base, "/display/clock", font="bold", size="15", h24="1")
     assert s["clock_style"] == "bold15"
-    post(base, "/display/clock", font="nonsense", size="15", h24="1", clock_on="1")
+    post(base, "/display/clock", font="nonsense", size="15", h24="1")
     assert s["clock_style"] == "bold15"
-    post(base, "/display/clock", font="builtin:VT323-Regular.ttf", size="16", h24="1", clock_on="1")
+    post(base, "/display/clock", font="builtin:VT323-Regular.ttf", size="16", h24="1")
     assert s["clock_style"] == "own" and s["clock_font"] == "builtin:VT323-Regular.ttf"
     assert 'value="builtin:VT323-Regular.ttf" selected>Terminal<' in get(base + "/display/clock")[1].decode()
-    post(base, "/display/clock", font="run", size="18", h24="1", clock_on="1")
+    post(base, "/display/clock", font="run", size="18", h24="1")
     assert s["clock_style"] == "run18" and s["clock_font"] == "builtin:VT323-Regular.ttf"
 
 
@@ -136,12 +136,12 @@ def test_home_and_settings(board):
     app, base, _up = board
     app.engine.exit_note()
     body = get(base + "/")[1].decode()
-    assert "class=one" in body and "Send a message to your TurboDMD Colour" in body and "What to display" not in body
-    assert "Display order" in body and "<b>Feeds</b>" in body and "Board setup" in body
+    assert "class=one" in body and "Display a custom message" in body and "What to display" not in body
+    assert "Display order" in body and "<b>Feeds</b>" in body and "Board setup" not in body
     for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Remove message now"):
         assert gone not in body, gone
     st = get(base + "/settings")[1].decode()
-    assert "Splash screen" in st and "/diag" in st and 'href="/settings" class=on' in st
+    assert "Splash screen" in st and "Board setup" in st and "Clock setup" in st and "/diag" in st and 'href="/settings" class=on' in st
     assert "Colour test" in get(base + "/settings/tests")[1].decode() and "Shut down" in get(base + "/settings/system")[1].decode()
 
 
@@ -188,7 +188,7 @@ def test_fonts_on_the_card_are_listed_with_the_others(board):
     post(base, "/message/send", text="From the card", font="Polices/Chunky.ttf", size="small", colour="white", hold_n="5", hold_unit="minutes", when="now")
     assert app.settings["msg_font"] == "Polices/Chunky.ttf" and app.engine.note_mode
     assert 'value="Polices/Chunky.ttf" selected>Chunky<' in get(base + "/message")[1].decode()
-    post(base, "/display/clock", font="Polices/Chunky.ttf", size="16", h24="1", clock_on="1")
+    post(base, "/display/clock", font="Polices/Chunky.ttf", size="16", h24="1")
     assert app.settings["clock_style"] == "own" and app.settings["clock_font"] == "Polices/Chunky.ttf"
     assert messages.clean("../../etc/passwd", "small", "red", app.media_dir)[0] == "arcade"
 
@@ -286,5 +286,5 @@ def test_settings_file_from_2_2_1_is_copied_aside(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text(json.dumps(SAVED_BY_2_2_1))
     s = Settings(str(p))
-    assert (tmp_path / "settings.before-schema-8.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
+    assert (tmp_path / "settings.before-schema-9.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
     assert s["splash_on"] is True and s["splash_secs"] == 3 and s["msg_font"] == "arcade"

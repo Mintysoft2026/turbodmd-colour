@@ -241,10 +241,7 @@ class Engine:
                 sc.t0 = time.time()
                 return sc
         self.step_kind = ""
-        if self.s["clock_on"]:
-            sc = screens.ClockScreen(self.app, 60000)       # nothing else to show: the clock, rebuilt each minute
-        else:
-            sc = screens.BlankScreen(self.app)
+        sc = screens.ClockScreen(self.app, 60000)           # nothing else to show: the clock, rebuilt each minute
         sc.t0 = time.time()
         return sc
 
@@ -253,7 +250,7 @@ class Engine:
         ms = int(secs * 1000)
         self.step_queue = []
         if kind == "clock":
-            return screens.ClockScreen(app, ms) if s["clock_on"] else None
+            return screens.ClockScreen(app, ms)
         if kind == "anim":
             g = self._gif() if s["gif_on"] else None
             if g:

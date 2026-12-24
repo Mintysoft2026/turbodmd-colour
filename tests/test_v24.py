@@ -86,7 +86,7 @@ def test_folders_tick_refresh_and_save(board):
     body = page(base, "/files/folders")
     assert body.count("type=checkbox") == 5 and "Page 1 of 2" in body            # eight folders: five, then three
     assert ('value="Halloween" checked' in body) is (not up)                       # a folder switched off in 2.3.0 stays off
-    assert body.index(">Refresh<") < body.index(">Save<") and "class=savebar" in body
+    assert body.index(">Save<") < body.index(">Refresh<") and "class=savebar" in body
     second = page(base, "/files/folders?p=1")
     assert second.count("type=checkbox") == 3 and "<b>Sport</b>" in second and "Back to the first" in second
     # Save on the second page changes only the folders shown there

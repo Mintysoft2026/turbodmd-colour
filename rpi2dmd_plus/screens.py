@@ -1032,14 +1032,5 @@ class PlayingScreen(Screen):
         return img
 
 
-class BlankScreen(Screen):
-    """A dark panel: the Display order has nothing it can show."""
-    name = "nothing"
-    length_ms = 5000
-
-    def frame(self, ms):
-        return self.blank()
-
-
 class PausedScreen(Screen):
     name = "paused"

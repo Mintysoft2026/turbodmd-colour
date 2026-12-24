@@ -5,10 +5,11 @@ import json
 import os
 import threading
 
-from .. import APP_NAME, VERSION, clockfonts, system
-from ..brightness import LEVELS
+from .. import APP_NAME, VERSION, system
+from ..brightness import LEVELS, TIMES, fmt_hhmm, parse_hhmm
 
-NAV = [("/", "Home"), ("/settings", "Settings")]       # 2.8.0: two tabs; every other page is reached from a row on one of them
+# 2.9.0: four tabs at the bottom of the screen; every other page is reached from a row on Home or Settings
+NAV = [("/", "Home", "home"), ("/settings", "Settings", "cog"), ("/updates", "Firmware<br>update", "down"), ("/info", "About", "info")]
 
 
 def esc(s):
@@ -20,16 +21,18 @@ SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button>
 
 def page(title, body, active="", refresh=None, bare=False, one=False, heading=True):
     """bare: no menu (the sign-in and Wi-Fi setup pages, and error pages). Sign out is on the Diagnostics page."""
-    nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s</a>' % (h, ' class=on' if h == active else "", n) for h, n in NAV)
+    from .feeds_pages import svg
+    nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s<span>%s</span></a>' % (
+        h, ' class=on' if h == active else "", svg(i), n) for h, n, i in NAV)
     meta = '<meta http-equiv="refresh" content="%s">' % refresh if refresh else ""
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
             "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a>%s</header>"
-            "<main>%s%s<footer>%s v%s · %s%s</footer></main></body></html>") % (
-        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), nav, "<h1>%s</h1>" % esc(title) if heading else "", body, APP_NAME, VERSION, esc(system.board_id()), "")
+            "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a></header>"
+            "<main>%s%s<footer>%s v%s · %s</footer></main>%s</body></html>") % (
+        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), "<h1>%s</h1>" % esc(title) if heading else "", body, APP_NAME, VERSION, esc(system.board_id()), nav)
 
 
 FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
@@ -64,19 +67,19 @@ def install_page(version):
     body = ("""<p id=ust>Installing version %(v)s...</p>
 <progress id=ubar max=100 value=0 style="width:100%%;height:1.6em"></progress>
 <p><small id=uhint>The panel shows the same progress. The board restarts by itself when the new version is in place, and this page then says so. Leave it open.</small></p>
-<noscript><p>Open the <a href=/updates>Updates page</a> again in a minute.</p></noscript>
+<noscript><p>Open the <a href=/updates>Firmware update page</a> again in a minute.</p></noscript>
 <script>(function(){var from="%(now)s",st=document.getElementById("ust"),bar=document.getElementById("ubar"),gone=false,stop=false;
 function end(t,cls){stop=true;st.textContent=t;if(cls)st.className=cls;bar.value=100;setTimeout(function(){location="/updates"},4000)}
 function tick(){if(stop)return;
 fetch("/api/update",{cache:"no-store"}).then(function(r){if(r.status==401){location="/updates";stop=true;throw 0}return r.json()}).then(function(d){
 if(d.version!=from)return end("Version "+d.version+" is installed and running.","ok");
-if(gone&&!d.busy)return end("The board restarted and is still on version "+d.version+". The Updates page says why.","bad-t");
+if(gone&&!d.busy)return end("The board restarted and is still on version "+d.version+". The Firmware update page says why.","bad-t");
 if(d.busy){bar.value=d.pct||0;st.textContent=d.step=="INSTALLING"?"Installing version %(v)s...":d.step=="RESTARTING"?"Restarting...":"Downloading version %(v)s: "+(d.pct||0)+"%%"}
 else if(d.error){stop=true;st.textContent="The update did not install: "+d.error;st.className="bad-t";bar.value=0;
-document.getElementById("uhint").innerHTML="Nothing has changed on the board. <a href=/updates>Back to Updates</a>"}
+document.getElementById("uhint").innerHTML="Nothing has changed on the board. <a href=/updates>Back to Firmware update</a>"}
 }).catch(function(){if(stop)return;gone=true;bar.removeAttribute("value");st.textContent="Restarting. This takes about half a minute..."})}
 setInterval(tick,1000);tick()})()</script>""") % {"v": esc(version), "now": esc(VERSION)}
-    return page("Installing", body, "/settings")
+    return page("Installing", body, "/updates")
 
 
 SHOW_JS = ("var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
@@ -179,7 +182,7 @@ def routes(app):
             app.engine.stop_test()
         elif a == "switch":
             k = req.arg("k")
-            if k in ("gif_on", "clock_on", "weather_screen_on"):
+            if k in ("gif_on", "weather_screen_on"):
                 s.update({k: req.arg("v") == "1"})
             return {"ok": True}
         elif a == "system":
@@ -195,27 +198,25 @@ def routes(app):
                     "Restarting: back in about a minute" if do == "reboot" else "Shutting down: wait 20 seconds before switching off"))
         return ("redirect", back)
 
-    # ---------------- Board setup (Home): brightness, the clock, the dark period ----------------
+    # ---------------- Board setup (Settings): brightness and the dark period ----------------
     def display(req):
         if req.method == "POST":
             return save_display(req)
-        from .feeds_pages import svg
         cur = int(s["brightness"])
         levels = [(v, "%d%%" % v) for v in sorted(set(LEVELS) | ({cur} if cur > 0 else set()))]
         if cur <= 0:
             levels.insert(0, (0, "Off"))
-        dark_st = "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "Off"
-        font, size = clockfonts.picked(s)
-        clock_st = "Off" if not s["clock_on"] else "%s %d · %s · %s" % (
-            clock_font_name(font), size, dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red"),
-            "24h" if "%H" in s["clock_format"] else "12h")
-        body = """<a class=back href=/>&lsaquo; Home</a><div class=title>Board setup</div><form method=post action=/display class=dform>
-<div class=drow><b>Brightness</b>%s</div>
-<a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock setup</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
-<a class=srow href=/display/dark><span class=ic>%s</span><span class=tx><b>Dark period</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
-<div class=dsave><button class=send>Save</button></div></form>""" % (
-            select("brightness", levels, cur), svg("clock"), esc(clock_st), svg("moon"), esc(dark_st))
-        return page("Board setup", body, "/", one=True, heading=False)
+        times = lambda k: select(k, list(TIMES), fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
+        body = """<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Board setup</div><form method=post action=/display class=dform>
+<div class=drow><b>Display brightness</b>%s</div>
+<label class=drow><b>Dark period</b><input type=hidden name=dark value=1><input type=checkbox name=dark_on value=1 id=dk%s></label>
+<div class=dnote id=dk0>Screen stays on all the time</div>
+<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
+<div class=actbar><button class=send>Save</button></div></form>
+<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
+document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""" % (
+            select("brightness", levels, cur), " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
+        return page("Board setup", body, "/settings", one=True, heading=False)
 
     def clock_font_name(f):
         """The name an owner sees: Run, Bold, the fonts that come with the board as on the Send a
@@ -223,10 +224,14 @@ def routes(app):
         return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
-        # Only the brightness is on the page itself. The clock and the dark period have their own
-        # pages (display_pages.py).
-        s.update({"brightness": form_int(req, "brightness", 0, 100, s["brightness"])})
-        return ("redirect", "/")
+        c = {"brightness": form_int(req, "brightness", 0, 100, s["brightness"])}
+        if req.form.get("dark") == "1":                  # not sent by a page still open from before 2.9.0
+            c["dark_on"] = req.form.get("dark_on") == "1"
+            for k in ("dark_from", "dark_to"):
+                if req.form.get(k) in TIMES:
+                    c[k] = req.form[k]
+        s.update(c)
+        return ("redirect", "/settings")
 
     # ---------------- Files: see files_pages.py ----------------
     def config_txt(req):
@@ -264,9 +269,9 @@ def routes(app):
             pw_field("admin", "New admin password (leave empty to keep the one you have)", "new-password", 16), esc(s["admin_user"]))
         return page("Wi-Fi setup", body, bare=True)
 
-    # ---------------- Updates ----------------
-    # 2.6.0: the version, what is new in at most four lines, one Revert button, and the
-    # button that finishes the page at the bottom of the screen.
+    # ---------------- Firmware update (called Updates before 2.9.0) ----------------
+    # The version, what is new in at most four lines, and the button that finishes the page at
+    # the bottom of the screen. Revert is on the hidden /revert page (diag_pages.py).
     def updates(req):
         from ..updates import summary_lines
         u = app.updater
@@ -279,12 +284,8 @@ def routes(app):
                     s.update({"skip_version": ""})
                 u.install(u.latest)
                 return install_page(u.latest["version"])
-            elif a == "rollback":
-                prev = u.previous
-                if u.switch_back():
-                    return page("Reverting", "<p>Going back to version %s and restarting...</p>" % esc(prev), refresh="20;url=/updates")
             return ("redirect", "/updates")
-        parts = ["<a class=back href=/settings>&lsaquo; Settings</a><div class=urow>This board runs version <b>%s</b></div>" % VERSION]
+        parts = ["<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>" % VERSION]
         if u.error:
             parts.append("<div class=\"urow bad-t\">%s</div>" % esc(u.error))
         avail = bool(u.latest and u.available())
@@ -294,19 +295,15 @@ def routes(app):
                 esc(u.latest["version"]),
                 "<ul class=ulist>%s</ul>" % "".join("<li>%s</li>" % esc(ln) for ln in lines) if lines else "",
                 "<div class=umore>and other changes</div>" if more else ""))
-        elif u.latest:
-            parts.append("<div class=urow>You have the latest version</div>")
-        if u.can_switch_back():
-            parts.append("<div class=urow><form method=post action=/updates onsubmit=\"return confirm('Revert to version %s? "
-                         "Settings go back to how they were before this version.')\">"
-                         "<button class=wide name=a value=rollback>Revert to version %s</button></form></div>" % (esc(u.previous), esc(u.previous)))
+        elif u.latest and not u.error:
+            parts.append("<div class=uok>Your board is running the latest firmware version</div>")
         parts.append("<form method=post action=/updates class=actbar><button class=send name=a value=%s>%s</button></form>" % (
             ("install", "Install version %s" % esc(u.latest["version"])) if avail else ("check", "Check for updates")))
-        return page("Updates", "".join(parts), "/settings", one=True, heading=False)
+        return page("Firmware update", "".join(parts), "/updates", one=True, heading=False)
 
     # ---------------- About (called Info before 2.8.0) ----------------
     def info(req):
-        body = """<a class=back href=/settings>&lsaquo; Settings</a><style>.one main{padding-bottom:10px}</style><div class=title>About</div><div class="card about"><p><b>%s v%s</b> · board %s · %s</p>
+        body = """<style>.one main{padding-bottom:82px}</style><div class=title>About</div><div class="card about"><p><b>%s v%s</b> · board %s · %s</p>
 <p>Full-colour LED display app for the Raspberry Pi. Free software under the GNU General Public License v3 or later:
 <a href="https://github.com/Mintysoft2026/turbodmd-colour">source code on GitHub</a>.</p>
 <p>Thanks to:</p><ul>
@@ -316,11 +313,15 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 <li>Fonts: Press Start 2P (CodeMan38), Silkscreen (Jason Kottke), VT323 (Peter Hull), all SIL Open Font Licence.</li>
 <li>Weather data by Open-Meteo.com (CC BY 4.0). Rail data from the Rail Data Marketplace. Football data by football-data.org.</li>
 </ul></div>""" % (APP_NAME, VERSION, esc(system.board_id()), esc(system.model()))
-        return page("About", body, "/settings", one=True)
+        return page("About", body, "/info", one=True)
 
     # ---------------- small JSON and picture endpoints ----------------
     def preview(req):
         return ("raw", 200, app.backend.last_png(int(req.query.get("scale", 6) or 6)), "image/png", {})
+
+    def api_playing(req):
+        """Home asks every few seconds, so its Spotify button and drop-down follow the panel."""
+        return {"on": bool(app.engine.playing), "can": app.playing.available()}
 
     def api_state(req):
         st = app.mqtt.state()
@@ -333,7 +334,7 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         **feeds_pages.routes(app, page, esc),
         **display_pages.routes(app, page, esc, clock_font_name),
         **panel_pages.routes(app, page, esc),
-        **home_pages.routes(app, page, esc),
+        **home_pages.routes(app, page, esc, clock_font_name),
         **files_pages.routes(app, page, esc),
         **wifi_pages.routes(app, page, esc),
         **diag_pages.routes(app, page, esc),
@@ -342,6 +343,6 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/setup": (setup, "setup"), "/updates": (updates, False),
         "/info": (info, False),
-        "/preview.png": (preview, False), "/api/state": (api_state, False),
+        "/preview.png": (preview, False), "/api/state": (api_state, False), "/api/playing": (api_playing, False),
         "/api/update": (lambda req: app.updater.progress_state(), False),
     }
