@@ -44,6 +44,14 @@ _ICONS = {
     "list": '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/>',
     "bin": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
     "chip": '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+    "up": '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
+    "down": '<path d="M12 4v12M7 11l5 5 5-5M4 20h16"/>',
+    "film": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14M3 12h18"/>',
+    "pulse": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+    "power": '<path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0"/>',
+    "doc": '<path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6"/>',
+    "lock": '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
     "font": '<path d="M4 20l6-16h4l6 16M7 13h10"/>',
 }
 
@@ -149,7 +157,7 @@ def routes(app, page, esc):
     def frame(title, back, inner, msg=""):
         b = '<a class=back href="%s">&lsaquo; %s</a>' % (esc(back[0]), esc(back[1])) if back else ""
         m = '<div class="banner warn">%s</div>' % esc(msg) if msg else ""
-        return page(title, b + "<div class=title>%s</div>%s%s" % (esc(title), m, inner), "/feeds", one=True)
+        return page(title, b + "<div class=title>%s</div>%s%s" % (esc(title), m, inner), "/", one=True)
 
     def nav_row(icon, name, st, href, cls=""):
         return ('<a class=srow href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span class="%s">%s</span></span>'
@@ -250,7 +258,7 @@ def routes(app, page, esc):
                                                          if s["always_clock"] else "Clock not shown"), "/feeds/setup")
         cs = conn_status()
         rows += nav_row("link", conn_title(), cs[0], "/feeds/connection", cs[1])
-        return frame("Feeds", None, "<div class=stack>%s</div>" % rows)
+        return frame("Feeds", ("/", "Home"), "<div class=stack>%s</div>" % rows)
 
     # ---------------- built-in feeds ----------------
     def builtin_row(k, back):

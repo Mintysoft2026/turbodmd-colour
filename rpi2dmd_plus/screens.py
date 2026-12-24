@@ -278,22 +278,71 @@ class StartupScreen(IpScreen):
         return self.info()
 
 
+def draw_tall(img, text, y, colour):
+    """One centred line 14 lights high: twice the size where that fits, otherwise twice the height."""
+    if text_width(text, 2) <= img.width:
+        draw_text(img, text, 0, y, colour, scale=2, align=1)
+        return
+    line = Image.new("RGB", (img.width, 7), (0, 0, 0))
+    _draw_text(line, text, 0, 0, colour, align=1)
+    img.paste(line.resize((img.width, 14), Image.NEAREST), (0, y))
+
+
+def draw_close(img, text, y, colour):
+    """One centred line; a line a little too long for the panel gets narrower gaps between its words."""
+    gap = 6
+    words = text.split(" ")
+    wide = lambda g: sum(text_width(w) + 1 for w in words) + g * (len(words) - 1) - 1
+    while wide(gap) > img.width and gap > 3:
+        gap -= 1
+    x = (img.width - wide(gap)) // 2
+    for w in words:
+        _draw_text(img, w, x, y, colour)
+        x += text_width(w) + 1 + gap
+
+
 class SetupScreen(Screen):
+    """While the setup hotspot is open: the four steps, one after another (2.8.0)."""
     name = "Wi-Fi setup"
+    STEP_MS = 5000
 
     def __init__(self, app, ssid="TurboDMD-Colour-Setup", addr="10.42.0.1"):
         super().__init__(app)
-        self.ssid, self.addr = ssid, addr
+        self.steps = (("ON YOUR PHONE", "OPEN WI-FI SETTINGS", ""),
+                      ("JOIN THIS NETWORK", ssid, ""),
+                      ("PICK YOUR", "HOME WI-FI NETWORK", "ON THE PAGE THAT OPENS"),
+                      ("NO PAGE? GO TO", addr, "IN YOUR WEB BROWSER"))
 
     def frame(self, ms):
         img = self.blank()
-        on = (ms // 700) % 2 == 0
-        join = "JOIN " + self.ssid
-        fits = text_width(join) <= self.W
-        # a long hotspot name gets the middle line to itself
-        draw_text(img, "WIFI SETUP" if fits else "WIFI SETUP: JOIN", 0, 1, gfx.ORANGE if on else gfx.RED, align=1)
-        draw_text(img, join if fits else self.ssid, 0, 12, gfx.WHITE, align=1)
-        draw_text(img, "THEN OPEN " + self.addr, 0, 23, gfx.dim(gfx.WHITE, 0.6), align=1)
+        n = int(ms // self.STEP_MS) % len(self.steps)
+        top, big, foot = self.steps[n]
+        y = max(0, (self.H - 32) // 2) + (0 if foot else 4)
+        w = text_width(top) + 12
+        x = (self.W - w) // 2
+        draw_text(img, str(n + 1), x, y, gfx.ORANGE)
+        _draw_text(img, top, x + 12, y, gfx.WHITE)
+        draw_tall(img, big, y + 9, gfx.GREEN)
+        if foot:
+            draw_close(img, foot, y + 25, gfx.WHITE)
+        return img
+
+
+class ConnectedScreen(Screen):
+    """Straight after joining the home Wi-Fi network: the address to open, for a minute."""
+    name = "Wi-Fi connected"
+    length_ms = 60000
+
+    def frame(self, ms):
+        img = self.blank()
+        ip = self.app.ip if self.app.ip and not self.app.wifi.ap else local_ip()
+        host = (self.app.settings["hostname"] or "turbodmd-colour") + ".local"
+        fits = text_width(host) <= self.W
+        y = max(0, (self.H - 32) // 2)
+        draw_text(img, "CONNECTED! NOW OPEN", 0, y, gfx.GREEN, align=1)
+        draw_tall(img, host if fits else ip or "", y + 9, gfx.WHITE)
+        if fits and ip:
+            draw_close(img, "OR " + ip, y + 25, gfx.dim(gfx.WHITE, 0.6))
         return img
 
 
@@ -816,7 +865,7 @@ PANEL_TESTS = [
     ("red", "All red", "Every dot lit red on all panels.",
      "Top half dark or patchy: the R1 line. Bottom half: R2. One whole panel dark: the ribbon between the panels."),
     ("green", "All green", "Every dot lit green.",
-     "Top half dark: G1. Bottom half dark: G2. Another colour showing: the colour order (RGB order on the Display page)."),
+     "Top half dark: G1. Bottom half dark: G2. Another colour showing: the colour order (Colour order under Display panel hardware)."),
     ("blue", "All blue", "Every dot lit blue.",
      "Top half dark: B1. Bottom half dark: B2."),
     ("white", "All white", "Every dot white, the same all over.",
@@ -831,15 +880,15 @@ PANEL_TESTS = [
     ("rowE", "Address line E (64-row panels)", "On 64-row panels: the top 16 rows of each half on, the next 16 off.",
      "Only matters for 64-row panels: the E line (and the E jumper on the hat)."),
     ("cols", "Columns", "Thin vertical lines every 8 dots, straight and evenly spaced.",
-     "Wobbly or smeared lines: CLK or LAT, try a higher GPIO slowdown. Random dots: a ground wire."),
+     "Wobbly or smeared lines: CLK or LAT, try a higher signal slowdown. Random dots: a ground wire."),
     ("walk", "Moving dot", "One bright dot travelling along the top row, then down.",
-     "Dot jumps or appears twice: CLK or LAT wiring, or GPIO slowdown too low."),
+     "Dot jumps or appears twice: CLK or LAT wiring, or signal slowdown too low."),
     ("bright", "Brightness steps", "8 blocks from very dim to full brightness.",
      "All blocks the same: the OE line. Flicker: the power supply."),
     ("gradient", "Colour gradient", "A smooth rainbow left to right, getting darker downwards.",
-     "Banding or missing colours: try more PWM bits on the Display page."),
+     "Banding or missing colours: try more colour depth (Display panel hardware, More panel settings)."),
     ("sides", "Panel order", "Each panel shows its number, 1 on the left.",
-     "Numbers in the wrong order or upside down: chain order or panel settings on the Display page."),
+     "Numbers in the wrong order or upside down: the order the panels are wired in, or the settings under Display panel hardware."),
 ]
 
 
@@ -958,7 +1007,7 @@ class PlayingScreen(Screen):
             draw_text(img, "NOTHING PLAYING", 0, (self.H - 7) // 2, (150, 150, 150), align=1, width=self.W)
             return img
         x0 = 0
-        if self.app.settings["spotify_art"] and st["art"]:
+        if st["art"]:
             pic = self.app.playing.picture(st["art"], self.H)
             if pic is not None:
                 img.paste(pic, (0, 0))

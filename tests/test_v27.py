@@ -21,7 +21,7 @@ HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
 SAVED_BY_2_6_0 = os.path.join(HERE, "data", "settings-saved-by-2.6.0.json")
 
-ALL_PAGES = ["/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
              "/settings/panel", "/settings/panel/more", "/display", "/display/clock", "/display/dark", "/display/order",
              "/feeds", "/feeds/builtin", "/feeds/setup", "/feeds/connection", "/feeds/source?src=m", "/files", "/files/add",
              "/files/folders", "/files/fonts", "/wifi", "/updates", "/diag", "/info", "/mintyserver"]
@@ -88,19 +88,19 @@ def test_every_page_opens(board):
     for p in ALL_PAGES:
         code, body = get(base + p)
         assert code == 200 and b"Something went wrong" not in body, p
-        assert b"TurboDMD Colour v2.7.0" in body, p
+        assert b"TurboDMD Colour v2.8.0" in body, p
 
 
 def test_upgrade_keeps_what_the_owner_set(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 7 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
-    assert s["playing_for"] == "stop" and s["spotify_art"] is True and s["urgent_done"] == ""
+    assert s["schema"] == 8 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
+    assert s["playing_for"] == "stop" and "spotify_art" not in s.snapshot() and s["urgent_done"] == ""
     if not up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["admin_password"] == DEFAULT_PASSWORD == "turbodmd"
         return
     # Clock, Animations, then each feed in use, 45 seconds each
-    assert s["order"] == [["clock", 45], ["anim", 45], ["builtin", 45], ["minty", 45]]
+    assert s["order"] == [["clock", 45], ["builtin", 45], ["minty", 45]]      # animations were off: 2.8.0 takes the step out
     assert s["admin_password"] == "pauls-own-pass" and s["brightness"] == 70 and s["transition"] == "fade"
     assert (s["dark_on"], s["dark_from"]) == (True, "23:00") and s["feat_weather"] is True and s["feat_feed"] is True
     assert s["gif_on"] is False                      # animations were switched off: they stay off
@@ -126,7 +126,7 @@ def test_clean_keeps_the_rules():
 
 def test_display_tab_has_the_row_and_no_what_plays(board):
     app, base, _up = board
-    d = page(base, "/display")
+    d = page(base, "/")                              # 2.8.0: on Home
     assert "Display order" in d and "/display/order" in d
     for gone in ("What plays", "Speed", "Between screens", "rpi-rgb-led-matrix", "restarts the app", "Feed display schedule"):
         assert gone not in d, gone
@@ -158,7 +158,7 @@ def test_saving_the_order(board):
     assert code in (200, 303)
     assert app.settings["order"] == [["anim", 120], ["clock", 20]] or app.settings["order"] == [["anim", 120], ["clock", 20], ["anim", 30]][:2]
     assert app.settings["transition"] == "slide-left"
-    d = page(base, "/display")
+    d = page(base, "/")
     assert "Animations \u00b7 Clock" in d
     post(base, "/display/order", k1="clock", t1="45", transition="nonsense")
     assert app.settings["order"] == [["clock", 45]] and app.settings["transition"] == "slide-left"
@@ -314,7 +314,7 @@ def test_the_playing_screen_draws(board):
 # ---------------- Display panel hardware ----------------
 def test_panel_hardware_lives_under_settings(board):
     app, base, _up = board
-    st = page(base, "/settings")
+    st = page(base, "/diag")                         # 2.8.0: under Diagnostics
     assert "Display panel hardware" in st and "/settings/panel" in st
     p = page(base, "/settings/panel")
     assert "Display panel hardware" in p and "Only change these if you have fitted different panels." in p

@@ -26,7 +26,7 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "cb8c342d1f3cfca53e7d9baace0d259102e4791a84add55cc30c9dfa97375399"
+FAMILY_CSS_SHA256 = "6dcd8d6e71094fab70e9316259e68634f51e19ed7b141d841e602ae48949181d"
 
 
 def test_names():
@@ -185,7 +185,7 @@ def get(url, pw="turbodmd"):
 
 def test_same_menu_on_every_page(web):
     _, base = web
-    want = ["Home", "Display", "Feeds", "Files", "Wi-Fi", "Updates", "Diagnostics", "Info", "Settings"]
+    want = ["Home", "Settings"]          # 2.8.0: two tabs
     import re
     for p in ("/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"):
         code, body = get(base + p)
@@ -228,7 +228,7 @@ def test_password_with_a_stray_space_is_refused(web):
     app, base = web
 
     def change(p1, p2):
-        req = urllib.request.Request(base + "/wifi", data=urllib.parse.urlencode({"a": "password", "p1": p1, "p2": p2}).encode())
+        req = urllib.request.Request(base + "/wifi/password", data=urllib.parse.urlencode({"p1": p1, "p2": p2}).encode())
         req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
         with urllib.request.urlopen(req) as r:
             return r.read().decode()

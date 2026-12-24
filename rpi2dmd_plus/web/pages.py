@@ -3,17 +3,12 @@ Wi-Fi setup page (only while the setup hotspot is open) need the admin password.
 import html
 import json
 import os
-import re
 import threading
-import time
 
-from .. import APP_NAME, DEFAULT_PASSWORD, VERSION, clockfonts, diagnostics, fonts, gfx, note, order, system
-from ..brightness import LEVELS, TIMES, parse_hhmm, fmt_hhmm
-from ..live import outcode_to_place, postcode_to_place
-from ..screens import PANEL_TESTS
+from .. import APP_NAME, VERSION, clockfonts, system
+from ..brightness import LEVELS
 
-NAV = [("/", "Home"), ("/display", "Display"), ("/feeds", "Feeds"),
-       ("/files", "Files"), ("/wifi", "Wi-Fi"), ("/updates", "Updates"), ("/diag", "Diagnostics"), ("/info", "Info"), ("/settings", "Settings")]
+NAV = [("/", "Home"), ("/settings", "Settings")]       # 2.8.0: two tabs; every other page is reached from a row on one of them
 
 
 def esc(s):
@@ -81,7 +76,7 @@ else if(d.error){stop=true;st.textContent="The update did not install: "+d.error
 document.getElementById("uhint").innerHTML="Nothing has changed on the board. <a href=/updates>Back to Updates</a>"}
 }).catch(function(){if(stop)return;gone=true;bar.removeAttribute("value");st.textContent="Restarting. This takes about half a minute..."})}
 setInterval(tick,1000);tick()})()</script>""") % {"v": esc(version), "now": esc(VERSION)}
-    return page("Installing", body, "/updates")
+    return page("Installing", body, "/settings")
 
 
 SHOW_JS = ("var i=this.previousElementSibling;i.type=i.type=='password'?'text':'password';"
@@ -161,12 +156,6 @@ def routes(app):
         elif req.form.get(k):
             changes[k] = req.form[k]
 
-    def preview_card():
-        """The panel's picture, the size it is on Home, with nothing under it."""
-        return ('<img id=pv class=hpv style="aspect-ratio:%d/%d" src="/preview.png" alt="What the panel shows">'
-                '<script>setInterval(function(){var i=document.getElementById("pv");if(i&&!document.hidden)'
-                'i.src="/preview.png?"+Date.now()},700)</script>') % (app.size[0], app.size[1])
-
     def do_action(req):
         a = req.arg("a")
         back = req.arg("back", "/")
@@ -199,11 +188,6 @@ def routes(app):
                 app.engine.set_paused(True)
             elif do == "resume":
                 app.engine.set_paused(False)
-            elif do == "old" and system.can_switch_old():
-                app.log.add("Switching to the old system from the web page")
-                threading.Timer(1.5, system.switch_to_old).start()
-                return page("Switching", "<p>Restarting into the old system: back in about a minute at the usual address. "
-                            "To come back to %s, SSH in and run <code>sudo bash /boot/*-switch.sh plus</code>.</p>" % APP_NAME)
             elif do in ("reboot", "shutdown"):
                 app.log.add("%s from the web page" % do.capitalize())
                 threading.Timer(1.5, system.reboot if do == "reboot" else system.shutdown).start()
@@ -211,7 +195,7 @@ def routes(app):
                     "Restarting: back in about a minute" if do == "reboot" else "Shutting down: wait 20 seconds before switching off"))
         return ("redirect", back)
 
-    # ---------------- Display settings ----------------
+    # ---------------- Board setup (Home): brightness, the clock, the dark period ----------------
     def display(req):
         if req.method == "POST":
             return save_display(req)
@@ -225,15 +209,13 @@ def routes(app):
         clock_st = "Off" if not s["clock_on"] else "%s %d · %s · %s" % (
             clock_font_name(font), size, dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red"),
             "24h" if "%H" in s["clock_format"] else "12h")
-        body = preview_card() + """<form method=post action=/display class=dform>
+        body = """<a class=back href=/>&lsaquo; Home</a><div class=title>Board setup</div><form method=post action=/display class=dform>
 <div class=drow><b>Brightness</b>%s</div>
+<a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock setup</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <a class=srow href=/display/dark><span class=ic>%s</span><span class=tx><b>Dark period</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
-<a class=srow href=/display/clock><span class=ic>%s</span><span class=tx><b>Clock</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
-<a class=srow href=/display/order><span class=ic>%s</span><span class=tx><b>Display order</b><span>%s</span></span><span class=go>&rsaquo;</span></a>
 <div class=dsave><button class=send>Save</button></div></form>""" % (
-            select("brightness", levels, cur), svg("moon"), esc(dark_st),
-            svg("clock"), esc(clock_st), svg("list"), esc(order.summary(s["order"])))
-        return page("Display", body, "/display", heading=False)
+            select("brightness", levels, cur), svg("clock"), esc(clock_st), svg("moon"), esc(dark_st))
+        return page("Board setup", body, "/", one=True, heading=False)
 
     def clock_font_name(f):
         """The name an owner sees: Run, Bold, the fonts that come with the board as on the Send a
@@ -241,64 +223,17 @@ def routes(app):
         return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
-        # Only the brightness is on the page itself. The dark period, the clock and the Display
-        # order have their own pages (display_pages.py); the panel's hardware settings moved to
-        # the Settings tab in 2.7.0 (panel_pages.py).
+        # Only the brightness is on the page itself. The clock and the dark period have their own
+        # pages (display_pages.py).
         s.update({"brightness": form_int(req, "brightness", 0, 100, s["brightness"])})
-        return ("redirect", "/display")
+        return ("redirect", "/")
 
     # ---------------- Files: see files_pages.py ----------------
     def config_txt(req):
         d = s.public()
         return ("raw", 200, json.dumps(d, indent=1, sort_keys=True), "text/plain; charset=utf-8", {})
 
-    # ---------------- Wi-Fi ----------------
-    def wifi_page(req):
-        msg = ""
-        if req.method == "POST":
-            a = req.arg("a")
-            if a == "hotspot":
-                threading.Thread(target=app.wifi.open_hotspot, args=(True,), daemon=True).start()
-                return page("Wi-Fi setup", "<p>The setup hotspot <b>TurboDMD-Colour-Setup</b> is opening. This page will stop working: join "
-                                           "that network on your phone and the setup page opens.</p>")
-            if a == "password":
-                p1, p2 = req.arg("p1"), req.arg("p2")
-                if p1 != p1.strip():
-                    msg = "NOT changed: the password has a space at the start or the end. Type it again without the space."
-                elif len(p1) < 6:
-                    msg = "NOT changed: the password needs at least 6 characters."
-                elif p1 != p2:
-                    msg = "NOT changed: the two passwords don't match."
-                else:
-                    s.update({"admin_password": p1})
-                    app.sessions.forget_all()          # every device signs in again
-                    app.log.add("Admin password changed")
-                    return ("redirect", "/login?changed=1")
-            if a == "hostname":
-                name = system.set_hostname(req.arg("hostname")) if not app.simulate else req.arg("hostname")
-                s.update({"hostname": name})
-                msg = "The name is now %s.local" % name
-            if a == "timezone":
-                s.update({"timezone": req.arg("timezone")})
-        ssid, dbm = system.wifi_signal()
-        body = """%s<fieldset><legend>Network</legend><p>%s</p><p>IP address: <b>%s</b> · Name: <b>%s.local</b></p>
-<form method=post action=/wifi><input type=hidden name=a value=hotspot>
-<button class=alt onclick="return confirm('Open the setup hotspot? This page will stop working until the Wi-Fi is set again.')">Open the Wi-Fi setup hotspot</button></form>
-<small>Also opens by itself if the Wi-Fi is missing for 3 minutes, or when a file called <b>wifi-setup</b> is put on the card's boot partition. Or put a file <b>turbodmd-wifi.txt</b> there with lines ssid=..., password=..., country=GB.</small></fieldset>
-<fieldset><legend>Admin password</legend><form method=post action=/wifi><input type=hidden name=a value=password>
-<p>User name: <b>%s</b></p>%s %s <button>Change</button></form>
-<small>At least 6 characters. Changing it signs out every device.</small></fieldset>
-<fieldset><legend>Name on the network</legend><form method=post action=/wifi><input type=hidden name=a value=hostname>%s <button class=alt>Save</button></form></fieldset>
-<fieldset><legend>Time zone</legend><form method=post action=/wifi><input type=hidden name=a value=timezone>%s <button class=alt>Save</button>
-<p><small>Time comes from the internet and switches between GMT and BST by itself.</small></p></form></fieldset>""" % (
-            "<div class=\"banner%s\"><b>%s</b></div>" % (" warn" if msg.startswith("NOT") else "", esc(msg)) if msg else "",
-            ("Wi-Fi <b>%s</b>, signal %s dBm" % (esc(ssid), dbm)) if ssid else ("Connected" if app.network_ok() else "<span class=bad-t>Not connected</span>"),
-            esc(app.ip or "-"), esc(s["hostname"]), esc(s["admin_user"]),
-            pw_field("p1", "New password", "new-password", 14), pw_field("p2", "Again", "new-password", 14),
-            text("hostname", s["hostname"], "", 16) + ".local",
-            select("timezone", system.timezones(), s["timezone"]))
-        return page("Wi-Fi", body, "/wifi")
-
+    # ---------------- Wi-Fi: see wifi_pages.py; this is the setup hotspot's own page ----------------
     def setup(req):
         """The page the setup hotspot leads to: pick a network, type its password."""
         msg = ""
@@ -320,7 +255,7 @@ def routes(app):
                                        "If it can't join, the hotspot opens again: try once more.</p>" % esc(ssid), bare=True)
         nets = "".join(opt(n, "%s (%d%%%s)" % (n, sig, "" if sec else ", open"), "") for n, sig, sec in app.wifi.networks)
         body = """%s<form method=post action=/setup class=card>
-<label>Network %s</label><br><label>or type its name <input name=other size=20></label><br>
+<label>Your home Wi-Fi network %s</label><br><label>or type its name <input name=other size=20></label><br>
 %s<br>%s<br>%s <small>(at least 6 characters; user name %s)</small><br>
 <button class=big>Join</button></form>""" % (
             "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
@@ -349,7 +284,7 @@ def routes(app):
                 if u.switch_back():
                     return page("Reverting", "<p>Going back to version %s and restarting...</p>" % esc(prev), refresh="20;url=/updates")
             return ("redirect", "/updates")
-        parts = ["<div class=urow>This board runs version <b>%s</b></div>" % VERSION]
+        parts = ["<a class=back href=/settings>&lsaquo; Settings</a><div class=urow>This board runs version <b>%s</b></div>" % VERSION]
         if u.error:
             parts.append("<div class=\"urow bad-t\">%s</div>" % esc(u.error))
         avail = bool(u.latest and u.available())
@@ -367,45 +302,11 @@ def routes(app):
                          "<button class=wide name=a value=rollback>Revert to version %s</button></form></div>" % (esc(u.previous), esc(u.previous)))
         parts.append("<form method=post action=/updates class=actbar><button class=send name=a value=%s>%s</button></form>" % (
             ("install", "Install version %s" % esc(u.latest["version"])) if avail else ("check", "Check for updates")))
-        return page("Updates", "".join(parts), "/updates", one=True, heading=False)
+        return page("Updates", "".join(parts), "/settings", one=True, heading=False)
 
-    # ---------------- Diagnostics ----------------
-    def diag(req):
-        if req.method == "POST":
-            t = req.arg("t")
-            if t == "stop":
-                app.engine.stop_test()
-            elif t:
-                app.engine.run_test(t)
-            return ("redirect", "/diag")
-        probs = diagnostics.problems(app)
-        top = "<p class=ok><b>No problems found.</b></p>" if not probs else \
-            "<fieldset><legend>Things to look at</legend><ul class=problems>%s</ul></fieldset>" % "".join("<li>%s</li>" % esc(p) for p in probs)
-        tests = "".join("<form method=post action=/diag style='margin:.6em 0'><button class=alt name=t value=%s>%s</button>"
-                        "<br><small>You should see: %s<br>If not: %s</small></form>" % (k, esc(n), esc(e), esc(f)) for k, n, e, f in PANEL_TESTS)
-        rep = diagnostics.report(app)
-        subj = diagnostics.email_subject()
-        body = top + preview_card() + """<fieldset><legend>Panel tests (30 seconds each)</legend>%s
-<form method=post action=/diag><button name=t value=stop>Stop the test</button></form></fieldset>
-<fieldset><legend>Status and recent events</legend><textarea id=rep class=mono rows=24 style="width:100%%" readonly>%s</textarea><br>
-<button type=button onclick=sendRep()>Send report by email</button>
-<a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download report</a>
-<button class=alt type=button onclick="rep.select();document.execCommand('copy')">Copy report</button><br>
-<small>Send report opens your email app addressed to %s with the report filled in. It contains no passwords or keys.</small></fieldset>
-<fieldset><a class="btn alt" href=/config.txt>Settings readout</a>%s</fieldset>
-<script>function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';
-t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download report has the full text)'}
-location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>""" % (
-            tests, esc(rep), diagnostics.SUPPORT_EMAIL, SIGN_OUT.replace('<form ', '<form style="display:inline" '), diagnostics.SUPPORT_EMAIL, esc(json.dumps(subj)))
-        return page("Diagnostics", body, "/diag")
-
-    def diag_txt(req):
-        return ("raw", 200, diagnostics.report(app), "text/plain; charset=utf-8",
-                {"Content-Disposition": "attachment; filename=turbodmd-colour-report.txt"})
-
-    # ---------------- Info ----------------
+    # ---------------- About (called Info before 2.8.0) ----------------
     def info(req):
-        body = """<div class=card><p><b>%s v%s</b> · board %s · %s</p>
+        body = """<a class=back href=/settings>&lsaquo; Settings</a><style>.one main{padding-bottom:10px}</style><div class=title>About</div><div class="card about"><p><b>%s v%s</b> · board %s · %s</p>
 <p>Full-colour LED display app for the Raspberry Pi. Free software under the GNU General Public License v3 or later:
 <a href="https://github.com/Mintysoft2026/turbodmd-colour">source code on GitHub</a>.</p>
 <p>Thanks to:</p><ul>
@@ -415,7 +316,7 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 <li>Fonts: Press Start 2P (CodeMan38), Silkscreen (Jason Kottke), VT323 (Peter Hull), all SIL Open Font Licence.</li>
 <li>Weather data by Open-Meteo.com (CC BY 4.0). Rail data from the Rail Data Marketplace. Football data by football-data.org.</li>
 </ul></div>""" % (APP_NAME, VERSION, esc(system.board_id()), esc(system.model()))
-        return page("Info", body, "/info")
+        return page("About", body, "/settings", one=True)
 
     # ---------------- small JSON and picture endpoints ----------------
     def preview(req):
@@ -427,18 +328,20 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         st["version"] = VERSION
         return st
 
-    from . import display_pages, feeds_pages, files_pages, home_pages, panel_pages
+    from . import diag_pages, display_pages, feeds_pages, files_pages, home_pages, panel_pages, wifi_pages
     return {
         **feeds_pages.routes(app, page, esc),
         **display_pages.routes(app, page, esc, clock_font_name),
         **panel_pages.routes(app, page, esc),
         **home_pages.routes(app, page, esc),
         **files_pages.routes(app, page, esc),
+        **wifi_pages.routes(app, page, esc),
+        **diag_pages.routes(app, page, esc),
         "/action": (do_action, False),
         "/display": (display, False),
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
-        "/wifi": (wifi_page, False), "/setup": (setup, "setup"), "/updates": (updates, False),
-        "/diag": (diag, False), "/diag.txt": (diag_txt, False), "/info": (info, False),
+        "/setup": (setup, "setup"), "/updates": (updates, False),
+        "/info": (info, False),
         "/preview.png": (preview, False), "/api/state": (api_state, False),
         "/api/update": (lambda req: app.updater.progress_state(), False),
     }

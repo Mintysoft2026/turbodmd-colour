@@ -139,7 +139,7 @@ systemctl restart rpi2dmd-plus
 say "8/8 Done"
 IP=$(hostname -I | awk '{print $1}')
 echo "TurboDMD Colour v$VERSION is installed."
-echo "Web pages: http://$IP/  (or http://$(hostname).local/)  user admin, password rpi2dmd: change it on the Wi-Fi page."
+echo "Web pages: http://$IP/  (or http://$(hostname).local/)  user admin, password turbodmd on a new board: change it under Settings, Wi-Fi settings."
 if [ $REBOOT = 1 ]; then
   echo "A restart is needed once so the panel settings (sound off, clock chip) take effect."
   if [ -t 0 ]; then

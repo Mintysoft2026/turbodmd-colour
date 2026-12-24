@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import APP_NAME, VERSION, messages, note, system
+from . import APP_NAME, VERSION, messages, note, order, system
 from .backend import make_backend
 from .brightness import Brightness
 from .engine import Engine
@@ -181,7 +181,10 @@ class App:
         key = {"animations": "gif_on", "schedule": "dark_on"}.get(f, "feat_" + f)
         if key not in self.settings.snapshot():
             return
-        self.settings.update({key: bool(on)})
+        c = {key: bool(on)}
+        if f == "animations" and on:            # they play as a step of the Display order, so make sure there is one
+            c["order"] = order.with_animations(self.settings["order"])
+        self.settings.update(c)
         if f == "scoreboard" and not on and self.scores.game:
             self.scores.end_game(False)
 

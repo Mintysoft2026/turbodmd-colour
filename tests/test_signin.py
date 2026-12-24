@@ -145,9 +145,9 @@ def test_changing_the_password_signs_everyone_out(board):
     app, port = board
     a = sign_in(port)[3]
     b = sign_in(port)[3]
-    code, _, body = call(port, "POST", "/wifi", {"a": "password", "p1": "secret1 ", "p2": "secret1 "}, cookie=a)
+    code, _, body = call(port, "POST", "/wifi/password", {"p1": "secret1 ", "p2": "secret1 "}, cookie=a)
     assert code == 200 and "NOT changed" in body and app.settings["admin_password"] == "open sesame"
-    code, hdrs, _ = call(port, "POST", "/wifi", {"a": "password", "p1": "new-pass-1", "p2": "new-pass-1"}, cookie=a)
+    code, hdrs, _ = call(port, "POST", "/wifi/password", {"p1": "new-pass-1", "p2": "new-pass-1"}, cookie=a)
     assert code == 303 and hdrs["Location"] == "/login?changed=1" and app.settings["admin_password"] == "new-pass-1"
     assert call(port, "GET", "/", cookie=a)[0] == 303 and call(port, "GET", "/", cookie=b)[0] == 303
     code, _, body = call(port, "GET", "/login?changed=1")
@@ -164,10 +164,10 @@ def test_programs_can_still_send_the_password(board):
 def test_show_buttons_on_every_password_box(board):
     app, port = board
     tok = sign_in(port)[3]
-    for path in ("/wifi", "/feeds", "/display", "/login?changed=1"):
+    for path in ("/wifi/password", "/feeds", "/display", "/login?changed=1"):
         body = call(port, "GET", path, cookie=tok)[2]
         assert body.count("type=password") == body.count(">Show</button>"), path
-    body = call(port, "GET", "/wifi", cookie=tok)[2]
+    body = call(port, "GET", "/wifi/password", cookie=tok)[2]
     assert body.count("type=password") == 2 and "autocomplete=new-password" in body
     assert ">Restart</button>" in call(port, "GET", "/settings/system", cookie=tok)[2]
 

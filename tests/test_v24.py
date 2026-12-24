@@ -57,11 +57,12 @@ def page(base, path):
     return body.decode()
 
 
-def test_files_tab_is_three_rows(board):
+def test_the_manager_is_four_rows(board):
     app, base, _up = board
     body = page(base, "/files")
-    assert body.count("class=srow") == 3 and "class=one" in body
-    assert body.index("<b>Files</b>") < body.index("<b>Your animation folders</b>") < body.index("<b>Fonts</b>")
+    assert body.count("class=srow") == 4 and "class=one" in body
+    assert (body.index("<b>Add animations</b>") < body.index("<b>Add fonts</b>") < body.index("<b>Installed animations</b>")
+            < body.index("<b>Installed fonts</b>"))
     assert "8 folders · 11 animations" in body and "6 fonts" in body
     for gone in ("GIF", "Settings file", "View the settings", "Look again", "Ticked folders play", "Media folder"):
         for p in ("/files", "/files/add", "/files/folders", "/files/fonts"):
@@ -71,7 +72,8 @@ def test_files_tab_is_three_rows(board):
 def test_upload_page(board):
     app, base, _up = board
     body = page(base, "/files/add")
-    assert "Drop files here" in body and "Animations: Halloween" in body and "Or a new animation folder" in body
+    assert "Drop files here" in body and ">Halloween</option>" in body and "Or a new folder" in body and "onts" not in body.split("<div class=title>")[1].split("<script>")[0]
+    assert "Drop files here" in page(base, "/files/addfonts")
     req = __import__("urllib.request").request.Request(base + "/files/upload?dir=fonts&name=New.ttf", method="PUT",
                                                        data=open(os.path.join(app.media_dir, "fonts", "Polices", "Chunky.ttf"), "rb").read())
     req.add_header("Authorization", "Basic " + __import__("base64").b64encode(b"admin:turbodmd").decode())
@@ -150,7 +152,7 @@ def test_fonts_page_pictures_and_delete(board):
 def test_readout_and_sign_out_live_on_diagnostics(board):
     app, base, _up = board
     diag = page(base, "/diag")
-    assert "href=/config.txt>Settings readout<" in diag and "action=/logout" in diag and ">Sign out<" in diag
+    assert "<b>Settings readout</b>" in diag and "/diag/readout" in diag and "action=/logout" in diag and ">Sign out<" in diag
     for p in ("/", "/display", "/feeds", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/info", "/settings"):
         body = page(base, p)
         assert "Sign out" not in body and "config.txt" not in body, p

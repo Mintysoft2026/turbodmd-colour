@@ -25,7 +25,7 @@ SAVED_BY_2_5_0 = os.path.join(HERE, "data", "settings-saved-by-2.5.0.json")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import feed_notes  # noqa: E402
 
-ALL_PAGES = ["/", "/what", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
              "/display", "/display/clock", "/display/dark", "/feeds", "/feeds/builtin", "/feeds/setup", "/display/order",
              "/feeds/connection", "/feeds/source?src=m", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi",
              "/updates", "/diag", "/info", "/mintyserver"]
@@ -91,13 +91,13 @@ def test_every_page_opens_and_fits_the_rules(board):
     for p in ALL_PAGES:
         code, body = get(base + p)
         assert code == 200 and b"Something went wrong" not in body, p
-        assert b"TurboDMD Colour v2.7.0" in body and b"Local API" not in body and b"7000" not in body, p
+        assert b"TurboDMD Colour v2.8.0" in body and b"Local API" not in body and b"7000" not in body, p
 
 
 def test_upgrade_keeps_settings_and_drops_the_key(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 7 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
+    assert s["schema"] == 8 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
     assert s["note_text_colour"] == "#fff0c8" and screens.NoteScreen(app, [], 100, note.blank()).text_rgb == (255, 240, 200)
     state = os.path.dirname(s.path)
     if not up:
@@ -113,7 +113,7 @@ def test_upgrade_keeps_settings_and_drops_the_key(board):
     # the file 2.5.0 wrote is kept twice: for Revert, and as the layout changed
     before = json.load(open(SAVED_BY_2_5_0))
     assert json.load(open(os.path.join(state, "settings.before-%s.json" % VERSION))) == before
-    assert json.load(open(os.path.join(state, "settings.before-schema-7.json"))) == before
+    assert json.load(open(os.path.join(state, "settings.before-schema-8.json"))) == before
     assert len(app.scheduled.list()) == 1 and app.scheduled.list()[0]["text"] == "HAPPY BIRTHDAY"
     # starting again does not take a second copy over the first
     s.update({"brightness": 40})
@@ -168,7 +168,7 @@ def test_summary_is_four_short_lines():
 def test_updates_page(board, tmp_path):
     app, base, _up = board
     body = page(base, "/updates")
-    assert "This board runs version <b>2.7.0</b>" in body and "<h1>" not in body and "class=one" in body
+    assert "This board runs version <b>2.8.0</b>" in body and "<h1>" not in body and "class=one" in body
     for gone in ("Where updates come from", "Raspberry Pi OS", "Update address", "Install updates automatically", "Installed here",
                  "Go back to an earlier version", "Or download", "on trial", "<pre>", "Switch back", "Revert", "<fieldset"):
         assert gone not in body, gone
@@ -257,7 +257,7 @@ def test_a_version_that_fails_its_trial_gets_the_earlier_settings_too(board, tmp
     assert os.path.realpath(str(tmp_path / "opt" / "current")).endswith(os.path.join("versions", "2.5.0"))
     now = json.load(open(s.path))
     assert now["skip_version"] == VERSION and not os.path.exists(os.path.join(state, "trial"))
-    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 7)
+    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 8)
 
 
 def test_older_settings_are_not_copied_when_a_newer_version_left_them(tmp_path):
@@ -272,13 +272,13 @@ def test_dark_period_has_its_own_page(board):
     app, base, up = board
     s = app.settings
     body = page(base, "/display")
-    assert body.index("<b>Brightness</b>") < body.index("href=/display/dark") < body.index("href=/display/clock") < body.index("href=/display/order")
+    assert body.index("<b>Brightness</b>") < body.index("href=/display/clock") < body.index("href=/display/dark")
     assert ("<span>23:00 to 07:30</span>" if up else "<span>Off</span>") in body
     for gone in ("Messages (Vestaboard", "Local API key", "Flap flips", "Tile grey", "Hinge lines", "note_text_colour", "id=dk", "port 7000",
                  "Show a test message"):
         assert gone not in body, gone
     dark = page(base, "/display/dark")
-    assert "class=one" in dark and 'href=/display>&lsaquo; Display' in dark and ("id=dk checked" in dark) is up
+    assert "class=one" in dark and 'href=/display>&lsaquo; Board setup' in dark and ("id=dk checked" in dark) is up
     assert dark.count("<button") == 1 and "<div class=actbar><button class=send>Save</button></div>" in dark
     if up:
         assert '<option value="23:00" selected>' in dark and '<option value="07:30" selected>' in dark

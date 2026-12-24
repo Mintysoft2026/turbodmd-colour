@@ -113,7 +113,7 @@ class Library:
 
     def pool(self, chosen, off=()):
         """GIFs to play: the chosen categories, or every GIF when none are chosen (old RPI2DMD rule),
-        leaving out the folders turned off on the Files page."""
+        leaving out the folders turned off under Installed animations."""
         chosen = [c for c in (chosen or []) if self.categories.get(c)]
         if not chosen:
             chosen = list(self.categories)

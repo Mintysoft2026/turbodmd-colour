@@ -1,7 +1,8 @@
-"""The Files pages (2.4.0). Each fits a phone screen without scrolling.
+"""The Animation and font manager (2.8.0; the Files pages of 2.4.0). Each fits a phone screen without scrolling.
 
-  /files            the menu: Files, Your animation folders, Fonts
-  /files/add        send animations, fonts and pictures to the card
+  /files            the menu: Add animations, Add fonts, Installed animations, Installed fonts
+  /files/add        send animations to the card
+  /files/addfonts   send fonts to the card
   /files/folders    the animation folders: a tick to play each one, a bin to delete it
   /files/fonts      every font by name with a picture of it, Delete for the ones on the card
   /files/font.png   that picture: the first letters of the font's name drawn in the font
@@ -47,11 +48,12 @@ def font_preview(key, shown, media_dir):
 
 def routes(app, page, esc):
     s = app.settings
+    BACK = ("/files", "Animation and font manager")
 
     def frame(title, back, inner, msg=""):
         b = '<a class=back href="%s">&lsaquo; %s</a>' % (esc(back[0]), esc(back[1])) if back else ""
         m = '<div class="banner warn">%s</div>' % esc(msg) if msg else ""
-        return page(title, b + "<div class=title>%s</div>" % esc(title) + m + inner, "/files", one=True)
+        return page(title, b + "<div class=title>%s</div>" % esc(title) + m + inner, "/settings", one=True)
 
     def nav_row(icon, name, st, href):
         return ('<a class=srow href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span>%s</span></span>'
@@ -76,35 +78,43 @@ def routes(app, page, esc):
     # ---------------- the menu ----------------
     def menu(req):
         cats = app.library.categories
-        rows = nav_row("news", "Files", "", "/files/add")
-        rows += nav_row("grid", "Your animation folders", "%s · %s" % (plural(len(cats), "folder"), plural(app.library.total, "animation")),
+        rows = nav_row("up", "Add animations", "", "/files/add") + nav_row("up", "Add fonts", "", "/files/addfonts")
+        rows += nav_row("film", "Installed animations", "%s · %s" % (plural(len(cats), "folder"), plural(app.library.total, "animation")),
                         "/files/folders")
-        rows += nav_row("font", "Fonts", plural(len(messages.font_choices(app.media_dir)), "font"), "/files/fonts")
-        return frame("Files", None, "<div class=stack>%s</div>" % rows)
+        rows += nav_row("font", "Installed fonts", plural(len(messages.font_choices(app.media_dir)), "font"), "/files/fonts")
+        return frame("Animation and font manager", ("/settings", "Settings"), "<div class=stack>%s</div>" % rows)
 
-    # ---------------- Files: send things to the card ----------------
-    def add(req):
-        opts = "".join('<option value="gif/%s">Animations: %s</option>' % (esc(c), esc(c)) for c in sorted(app.library.categories) if c != LOOSE)
-        opts += ('<option value="fonts">Fonts and patterns</option><option value="fonts/Polices">Fonts (Polices)</option>'
-                 '<option value="fonts/Background">Backgrounds</option>')
-        body = """<div class=f><label><span>Into</span><select id=dir>%s</select></label>
-<label><span>Or a new animation folder</span><input id=newf placeholder="Christmas"></label></div>
-<input type=file id=pick multiple accept=".gif,.png,.jpg,.jpeg,.ttf,.otf,.zip,.webp,.bmp" style="display:none">
+    # ---------------- sending things to the card ----------------
+    def upload(fields, accept, dest):
+        """The drop box. dest: the JavaScript that names the folder a file goes to."""
+        return """%s<input type=file id=pick multiple accept="%s" style="display:none">
 <div id=drop class=card style="text-align:center;border-style:dashed;padding:34px 12px;cursor:pointer"><b>Drop files here</b><br><small>or tap to choose</small></div>
 <progress id=prog value=0 max=1 style="width:100%%"></progress><div id=msg class=dim></div>
 <script>
 var q=function(s){return document.querySelector(s)};
-function dest(f){if(/\\.(ttf|otf)$/i.test(f.name))return 'fonts';var n=q('#newf').value.trim();return n?'gif/'+n.replace(/[^A-Za-z0-9 _-]/g,''):q('#dir').value}
+function dest(f){if(/\\.(ttf|otf)$/i.test(f.name))return 'fonts';%s}
 async function send(files){var i=0,bad='';q('#prog').max=files.length;for(const f of files){q('#msg').textContent='Sending '+f.name+'...';
 var r=await fetch('/files/upload?dir='+encodeURIComponent(dest(f))+'&name='+encodeURIComponent(f.name),{method:'PUT',body:f});
 var j=await r.json().catch(function(){return {}});if(!r.ok){bad=f.name+': '+(j.error||r.status)}q('#prog').value=++i}
 q('#msg').textContent=bad||('Done: '+i+' file'+(i==1?'':'s')+'.');if(!bad)setTimeout(function(){location.reload()},1200)}
 q('#pick').onchange=function(e){send(e.target.files)};var dr=q('#drop');dr.onclick=function(){q('#pick').click()};
 dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDefault();send(e.dataTransfer.files)};
-</script>""" % opts
-        return frame("Files", ("/files", "Files"), body)
+</script>""" % (fields, accept, dest)
 
-    # ---------------- Your animation folders ----------------
+    def add(req):
+        cats = sorted(c for c in app.library.categories if c != LOOSE)
+        into = '<label><span>Into</span><select id=dir>%s</select></label>' % "".join(
+            '<option value="gif/%s">%s</option>' % (esc(c), esc(c)) for c in cats) if cats else ""
+        fields = '<div class=f>%s<label><span>%s</span><input id=newf placeholder="Christmas"></label></div>' % (
+            into, "Or a new folder" if cats else "New folder")
+        dest = ("var n=q('#newf').value.replace(/[^A-Za-z0-9 _-]/g,'').trim(),d=q('#dir');"
+                "return n?'gif/'+n:d?d.value:'gif/Animations'")
+        return frame("Add animations", BACK, upload(fields, ".gif,.png,.jpg,.jpeg,.webp,.bmp,.zip", dest))
+
+    def add_fonts(req):
+        return frame("Add fonts", BACK, upload("", ".ttf,.otf,.zip", "return 'fonts'"))
+
+    # ---------------- Installed animations ----------------
     def delete_folder(name):
         root = os.path.realpath(os.path.join(app.media_dir, "gif"))
         files = app.library.categories.get(name)
@@ -162,7 +172,7 @@ dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDef
                 '<div class=stack>%s%s</div>'
                 '<div class=savebar><button class=alt form=reff style="display:block;margin:0 0 8px">Refresh</button>'
                 '<button class=big>Save</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
-        return frame("Your animation folders", ("/files", "Files"), body)
+        return frame("Installed animations", BACK, body)
 
     # ---------------- Fonts ----------------
     def delete_font(name):
@@ -204,7 +214,7 @@ dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDef
                      '<img src="/files/font.png?f=%s" alt="" width=236 height=40 style="display:block;margin-top:3px;image-rendering:pixelated;'
                      'background:#000;border:1px solid var(--line);border-radius:4px"></span>%s</div>') % (
                 esc(shown), esc(urlquote(key)), delete)
-        return frame("Fonts", ("/files", "Files"), "<style>.one main{padding-bottom:10px}</style><div class=stack>%s%s</div>" % (
+        return frame("Installed fonts", BACK, "<style>.one main{padding-bottom:10px}</style><div class=stack>%s%s</div>" % (
             rows, more_row("/files/fonts", p, last)))
 
     def font_png(req):
@@ -219,7 +229,7 @@ dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDef
         return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
 
     return {
-        "/files": (menu, False), "/files/add": (add, False), "/files/folders": (folders, False),
+        "/files": (menu, False), "/files/add": (add, False), "/files/addfonts": (add_fonts, False), "/files/folders": (folders, False),
         "/files/fonts": (fonts_page, False), "/files/font.png": (font_png, False),
     }
 
