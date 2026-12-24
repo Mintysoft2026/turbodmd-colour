@@ -53,9 +53,7 @@ def routes(app, page, esc, font_name):
         if s["admin_password"] in STARTING_PASSWORDS:
             out += '<div class="banner warn"><a href=/wifi/password><b>Change the password</b></a></div>'
         u = app.updater
-        if u.trial:
-            out += "<div class=banner><b>Version %s is on trial</b></div>" % VERSION
-        elif u.available():
+        if u.available() and not u.trial:
             out += '<div class=banner><a href=/updates><b>Version %s is available</b></a></div>' % esc(u.latest["version"])
         return out
 
@@ -88,7 +86,7 @@ def routes(app, page, esc, font_name):
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
                        '<button>Show what&#39;s playing on Spotify now</button></form>')
         remove += ('<script>setInterval(function(){if(!document.hidden)fetch("/api/playing",{cache:"no-store"}).then(function(r){return r.json()})'
-                   '.then(function(d){if(d.on!=%s||d.can!=%s)location.reload()}).catch(function(){})},4000)</script>') % (
+                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s)location.reload()}).catch(function(){})},4000)</script>') % (
             "true" if on else "false", "true" if can else "false")
         return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 

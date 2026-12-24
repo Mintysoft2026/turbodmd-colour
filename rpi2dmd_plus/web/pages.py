@@ -29,10 +29,10 @@ def page(title, body, active="", refresh=None, bare=False, one=False, heading=Tr
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=apple-mobile-web-app-capable content=yes><meta name=theme-color content='#08090c'>"
             "<link rel=apple-touch-icon href=/apple-touch-icon.png><link rel=icon type=image/png sizes=192x192 href=/static/icon-192.png>"
-            "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css><link rel=stylesheet href=/static/style.css>"
-            "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.png alt='TurboDMD Colour'></a></header>"
+            "<link rel=manifest href=/manifest.webmanifest><link rel=stylesheet href=/static/family.css?v=%s><link rel=stylesheet href=/static/style.css?v=%s><script src=/static/tabs.js?v=%s></script>"
+            "%s<title>%s · %s</title></head><body%s>%s<header><a class=brand href=/><img src=/static/logo.webp?v=%s width=720 height=240 style='aspect-ratio:3/1' alt='TurboDMD Colour'></a></header>"
             "<main>%s%s<footer>%s v%s · %s</footer></main>%s</body></html>") % (
-        meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), "<h1>%s</h1>" % esc(title) if heading else "", body, APP_NAME, VERSION, esc(system.board_id()), nav)
+        VERSION, VERSION, VERSION, meta, esc(title), APP_NAME, " class=one" if one else "", splash_html(), VERSION, "<h1>%s</h1>" % esc(title) if heading else "", body, APP_NAME, VERSION, esc(system.board_id()), nav)
 
 
 FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
@@ -49,9 +49,9 @@ def splash_html():
         ms = int(max(1.0, min(10.0, float(st["splash_secs"]))) * 1000)
     except (TypeError, ValueError):
         ms = 3000
-    return ('<div id=splash><img src=/static/logo.png alt=""><div>Version %s</div></div>'
+    return ('<div id=splash><img src=/static/logo.webp?v=%s width=720 height=240 style="height:auto;aspect-ratio:3/1" alt=""><div>Version %s</div></div>'
             '<script>(function(){var s=document.getElementById("splash");try{if(sessionStorage.getItem("splash")){s.remove();return}'
-            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, ms)
+            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, VERSION, ms)
 
 
 MANIFEST = {

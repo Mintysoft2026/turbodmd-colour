@@ -125,7 +125,7 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
                                esc(u.previous), esc(u.previous)))
         else:
             body = card % ("Previous version", "<div class=dim>%s</div>" % (
-                "This version is still on trial" if u.trial else "There is no previous version on this board"))
+                "This version has only just been installed. Try again in a minute" if u.trial else "There is no previous version on this board"))
         if there:
             body += card % ("Original software", "<div class=dim>Write down the way back to %s first:</div>" % APP_NAME + way_back() +
                             "<button class=bad name=a value=original onclick=\"return confirm('Restart into the original software?')\">"

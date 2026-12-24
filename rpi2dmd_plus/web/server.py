@@ -57,8 +57,7 @@ def make_handler(app):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            for k, v in (headers or {}).items():
+            for k, v in {"Cache-Control": "no-store", **(headers or {})}.items():      # one Cache-Control, never two
                 self.send_header(k, v)
             self.end_headers()
             if self.command != "HEAD":
@@ -141,7 +140,7 @@ def make_handler(app):
                     if host not in (wifimod.AP_ADDR,) or req.path in ("/generate_204", "/hotspot-detect.html", "/ncsi.txt", "/connecttest.txt"):
                         return self.redirect("http://%s/setup" % wifimod.AP_ADDR)
                 if req.path.startswith("/static/"):
-                    return self.static(req.path[8:])
+                    return self.static(req.path[8:], req.has("v"))
                 if req.path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"):
                     return self.icon()
                 if req.path == "/manifest.webmanifest":      # lets Android add the board to the home screen with its icon
@@ -250,14 +249,15 @@ def make_handler(app):
             app.library.scan()
             return self.send(200, json.dumps({"ok": True}), "application/json")
 
-        def static(self, name):
+        def static(self, name, keep=False):
+            """keep: the address carries the version (?v=), so the phone need never ask for the file again."""
             p = os.path.realpath(os.path.join(STATIC, name))
             if not p.startswith(os.path.realpath(STATIC) + os.sep) or not os.path.isfile(p):
                 return self.send(404, "not found", "text/plain")
-            ctype = {"css": "text/css", "js": "application/javascript", "png": "image/png",
+            ctype = {"css": "text/css", "js": "application/javascript", "png": "image/png", "webp": "image/webp",
                      "svg": "image/svg+xml"}.get(p.rsplit(".", 1)[-1], "application/octet-stream")
             with open(p, "rb") as f:
-                self.send(200, f.read(), ctype, {"Cache-Control": "max-age=3600"})
+                self.send(200, f.read(), ctype, {"Cache-Control": "max-age=31536000, immutable" if keep else "max-age=3600"})
 
         def icon(self):
             # your own home-screen icon, if you put one in the media folder; else the built-in one

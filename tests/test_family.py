@@ -27,6 +27,7 @@ import feed_notes  # noqa: E402
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
 FAMILY_CSS_SHA256 = "dcd4d3f459a044e1ab3c7abdb95c50729d9f090626d43f9e3ee9dbd9307b82ad"
+TABS_JS_SHA256 = "3d5c5e44b33f98a5de89b43d10b4d7624bd8dfd6ecec840e7ab47dd64422853f"         # tabs.js, shared in the same way
 
 
 def test_names():
