@@ -123,7 +123,7 @@ def test_clock_is_run_18_and_the_date_is_gone(board):
 def test_splash_screen(board):
     app, base, _up = board
     body = get(base + "/")[1].decode()
-    assert "<div id=splash><img src=/static/logo.png" in body and "Version 2." in body and "},3000)" in body
+    assert "<div id=splash><img src=/static/logo.webp" in body and "Version 2." in body and "},3000)" in body
     post(base, "/settings/splash", splash_secs="5")
     assert app.settings["splash_secs"] == 5 and "},5000)" in get(base + "/feeds")[1].decode()
     post(base, "/settings/splash", k="splash")
