@@ -1,10 +1,10 @@
-"""Home, Send a message and Settings (2.3.0; 2.8.0: every page is reached from one of the two). Like the Feeds pages, each
+"""Home, Display a custom message and Settings (2.3.0; 2.8.0: every page is reached from one of the two). Like the Feeds pages, each
 one fits a phone screen without scrolling, and the button that finishes a page sits at
 the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import APP_NAME, STARTING_PASSWORDS, VERSION, diagnostics, messages, note, order, playing
+from .. import STARTING_PASSWORDS, VERSION, clockfonts, diagnostics, messages, note, order, playing
 from .feeds_pages import BUILTIN, svg
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
@@ -13,7 +13,7 @@ SPLASH_SECONDS = (1, 2, 3, 4, 5, 8, 10)
 UNIT_S = {"minutes": 60, "hours": 3600}
 
 
-def routes(app, page, esc):
+def routes(app, page, esc, font_name):
     s = app.settings
 
     def frame(title, back, inner, active="/", msg="", heading=True):
@@ -71,35 +71,40 @@ def routes(app, page, esc):
         pv = ('<img id=pv class=hpv style="aspect-ratio:%s" src="/preview.png" alt="What the panel shows">'
               '<script>setInterval(function(){var i=document.getElementById("pv");if(i&&!document.hidden)'
               'i.src="/preview.png?"+Date.now()},700)</script>') % ratio()
-        rows = nav_row("news", "Send a message to your " + APP_NAME, "%d waiting" % len(app.scheduled.list())
-                       if app.scheduled.list() else "", "/message")
-        rows += nav_row("list", "Display order", order.summary(s["order"]), "/display/order")
+        rows = nav_row("list", "Display order", order.summary(s["order"]), "/display/order")
         rows += nav_row("grid", "Feeds", feeds_summary(), "/feeds")
-        rows += nav_row("cog", "Board setup", "Brightness %d%% · Dark period %s" % (
-            int(s["brightness"]), "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "off"), "/display")
+        rows += nav_row("news", "Display a custom message", "%d waiting" % len(app.scheduled.list()) if app.scheduled.list() else "", "/message")
         remove = ""
         if app.engine.note_mode:      # a command, not a way into a page, so it is a button
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
                       '<button>Remove message now</button></form>')
-        if app.engine.playing:
-            remove += ('<form method=post action=/playing class=acts><input type=hidden name=a value=stop>'
-                       '<button>Stop showing Spotify</button></form>')
-        elif app.playing.available():
-            remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
-                       '<select name=how aria-label="For how long">%s</select><button>Show what&#39;s playing</button></form>') % "".join(
+        on, can = bool(app.engine.playing), app.playing.available()
+        if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
+            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>'
+                       '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
+                       '<select name=how id=how onchange="this.form.submit()">%s</select></form></div>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
-        return frame("Home", None, "<style>.one main{padding-bottom:6px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
+        elif can:
+            remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
+                       '<button>Show what&#39;s playing on Spotify now</button></form>')
+        remove += ('<script>setInterval(function(){if(!document.hidden)fetch("/api/playing",{cache:"no-store"}).then(function(r){return r.json()})'
+                   '.then(function(d){if(d.on!=%s||d.can!=%s)location.reload()}).catch(function(){})},4000)</script>') % (
+            "true" if on else "false", "true" if can else "false")
+        return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     def playing_action(req):
         if req.method == "POST":
             if req.form.get("a") == "stop":
                 app.engine.stop_playing()
-            elif req.form.get("how") in dict(playing.HOW_LONG):
+            elif req.form.get("a") == "show":
+                s.update({"playing_for": playing.HOW_LONG[0][0]})        # always starts as "Until the music stops"
+                app.engine.show_playing(s["playing_for"])
+            elif req.form.get("a") == "how" and app.engine.playing and req.form.get("how") in dict(playing.HOW_LONG):
                 s.update({"playing_for": req.form["how"]})
                 app.engine.show_playing(req.form["how"])
         return ("redirect", "/")
 
-    # ---------------- Send a message ----------------
+    # ---------------- Display a custom message ----------------
     def colour_select(cur):
         names = {k: n for k, n, _rgb in messages.COLOURS}
         hexes = {k: "#%02x%02x%02x" % rgb for k, _n, rgb in messages.COLOURS}
@@ -197,7 +202,7 @@ mode()})()</script>""") % {
             "inu": sel("in_unit", (("minutes", "minutes"), ("hours", "hours")), in_unit),
             "isedit": "true" if it else "false", "pw": app.size[0], "ph": app.size[1]}
         msg = "Five messages are already waiting" if req.arg("full") else ""
-        return frame("Send a message to your " + APP_NAME, ("/", "Home"), body, msg=msg)
+        return frame("Display a custom message", ("/", "Home"), body, msg=msg)
 
     def _int(v, default, lo, hi):
         try:
@@ -285,7 +290,7 @@ mode()})()</script>""") % {
                 ratio(), esc(q), esc(i["text"]), esc(when_text(i["at"])), esc(hold_text(int(i["hold_s"]))), esc(i["id"]), esc(i["id"]))
         if not rows:
             rows = "<div class=note>None waiting</div>"
-        return frame("Scheduled messages", ("/message", "Send a message"), rows)
+        return frame("Scheduled messages", ("/message", "Display a custom message"), rows)
 
     def message_cancel(req):
         if req.method == "POST":
@@ -294,17 +299,20 @@ mode()})()</script>""") % {
 
     # ---------------- Settings ----------------
     def settings_menu(req):
-        u, probs = app.updater, len(diagnostics.problems(app))
-        rows = nav_row("film", "Animation and font manager", "%d animations · %d fonts" % (
+        probs = len(diagnostics.problems(app))
+        font, size = clockfonts.picked(s)
+        colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
+        rows = nav_row("clock", "Clock setup", "%s %d · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h"),
+                       "/display/clock")
+        rows += nav_row("cog", "Board setup", "Brightness %d%% · Dark period %s" % (
+            int(s["brightness"]), "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "off"), "/display")
+        rows += nav_row("film", "Animation and font manager", "%d animations · %d fonts" % (
             app.library.total, len(messages.font_choices(app.media_dir))), "/files")
         rows += nav_row("link", "Wi-Fi settings", "Connected" if app.network_ok() else "Not connected", "/wifi")
-        rows += nav_row("down", "Updates", "Version %s is available" % u.latest["version"] if u.latest and u.available()
-                        else "You have the latest version" if u.latest else "Version " + VERSION, "/updates")
         rows += nav_row("pulse", "Diagnostics", "Paused" if app.engine.paused else "No problems found" if not probs
                         else "%d thing%s to look at" % (probs, "" if probs == 1 else "s"), "/diag")
         rows += nav_row("sun", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
                         if s["splash_on"] else "Off", "/settings/splash")
-        rows += nav_row("info", "About", "Version " + VERSION, "/info")
         return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
 
     def splash(req):

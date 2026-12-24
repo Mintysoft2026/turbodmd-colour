@@ -91,13 +91,13 @@ def test_every_page_opens_and_fits_the_rules(board):
     for p in ALL_PAGES:
         code, body = get(base + p)
         assert code == 200 and b"Something went wrong" not in body, p
-        assert b"TurboDMD Colour v2.8.0" in body and b"Local API" not in body and b"7000" not in body, p
+        assert ("TurboDMD Colour v" + VERSION).encode() in body and b"Local API" not in body and b"7000" not in body, p
 
 
 def test_upgrade_keeps_settings_and_drops_the_key(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 8 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
+    assert s["schema"] == 9 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
     assert s["note_text_colour"] == "#fff0c8" and screens.NoteScreen(app, [], 100, note.blank()).text_rgb == (255, 240, 200)
     state = os.path.dirname(s.path)
     if not up:
@@ -113,7 +113,7 @@ def test_upgrade_keeps_settings_and_drops_the_key(board):
     # the file 2.5.0 wrote is kept twice: for Revert, and as the layout changed
     before = json.load(open(SAVED_BY_2_5_0))
     assert json.load(open(os.path.join(state, "settings.before-%s.json" % VERSION))) == before
-    assert json.load(open(os.path.join(state, "settings.before-schema-8.json"))) == before
+    assert json.load(open(os.path.join(state, "settings.before-schema-9.json"))) == before
     assert len(app.scheduled.list()) == 1 and app.scheduled.list()[0]["text"] == "HAPPY BIRTHDAY"
     # starting again does not take a second copy over the first
     s.update({"brightness": 40})
@@ -168,7 +168,7 @@ def test_summary_is_four_short_lines():
 def test_updates_page(board, tmp_path):
     app, base, _up = board
     body = page(base, "/updates")
-    assert "This board runs version <b>2.8.0</b>" in body and "<h1>" not in body and "class=one" in body
+    assert "Firmware version <b>%s</b> installed" % VERSION in body and "<h1>" not in body and "class=one" in body
     for gone in ("Where updates come from", "Raspberry Pi OS", "Update address", "Install updates automatically", "Installed here",
                  "Go back to an earlier version", "Or download", "on trial", "<pre>", "Switch back", "Revert", "<fieldset"):
         assert gone not in body, gone
@@ -178,9 +178,8 @@ def test_updates_page(board, tmp_path):
     body = page(base, "/updates")
     assert "Version <b>9.9.9</b> is available" in body and body.count("<li>") == 4
     assert "<li>Changes to the clock</li>" in body and "<div class=umore>and other changes</div>" in body
-    assert "<button class=wide name=a value=rollback>Revert to version 2.5.0</button>" in body
-    assert "<button class=send name=a value=install>Install version 9.9.9</button>" in body and body.count("<button") == 2
-    assert body.index("Revert to version") < body.index("class=actbar")
+    assert "Revert" not in body and "Revert to version 2.5.0</button>" in page(base, "/revert")      # 2.9.0: on its own hidden page
+    assert "<button class=send name=a value=install>Install version 9.9.9</button>" in body and body.count("<button") == 1
     for gone in ("installs by itself", "released", "Check for updates"):
         assert gone not in body, gone
     offer(app, "Changes to the clock\nChanges to messages")
@@ -190,7 +189,7 @@ def test_updates_page(board, tmp_path):
     assert "<script>alert" not in page(base, "/updates")
     offer(app, "nothing new", version=VERSION)
     body = page(base, "/updates")
-    assert "You have the latest version" in body and "<li>" not in body and "Check for updates" in body
+    assert "<div class=uok>Your board is running the latest firmware version</div>" in body and "<li>" not in body and "Check for updates" in body
     # the settings the panel took away are still what the board uses
     assert app.settings["auto_update"] is True and app.settings["update_url"].endswith("/turbodmd-colour/latest.json")
     post(base, "/updates", a="save", url="http://evil.example/latest.json")
@@ -233,10 +232,12 @@ def test_revert_button_on_the_page(board, tmp_path, monkeypatch):
     app, base, _up = board
     restarts = []
     monkeypatch.setattr(app.updater, "restart", lambda: restarts.append(1))
-    code, _ = post(base, "/updates", a="rollback")        # nothing to go back to: nothing happens
+    code, _ = post(base, "/revert", a="rollback")        # nothing to go back to: nothing happens
     assert restarts == []
     with_previous(app, tmp_path)
-    code, body = post(base, "/updates", a="rollback")
+    post(base, "/updates", a="rollback")                  # where the button was before 2.9.0
+    assert restarts == []
+    code, body = post(base, "/revert", a="rollback")
     assert code == 200 and b"Going back to version 2.5.0" in body and restarts == [1]
 
 
@@ -257,7 +258,7 @@ def test_a_version_that_fails_its_trial_gets_the_earlier_settings_too(board, tmp
     assert os.path.realpath(str(tmp_path / "opt" / "current")).endswith(os.path.join("versions", "2.5.0"))
     now = json.load(open(s.path))
     assert now["skip_version"] == VERSION and not os.path.exists(os.path.join(state, "trial"))
-    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 8)
+    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 9)
 
 
 def test_older_settings_are_not_copied_when_a_newer_version_left_them(tmp_path):
@@ -268,25 +269,23 @@ def test_older_settings_are_not_copied_when_a_newer_version_left_them(tmp_path):
 
 
 # ---------------- Display: Dark period ----------------
-def test_dark_period_has_its_own_page(board):
+def test_dark_period_is_on_board_setup(board):
     app, base, up = board
     s = app.settings
     body = page(base, "/display")
-    assert body.index("<b>Brightness</b>") < body.index("href=/display/clock") < body.index("href=/display/dark")
-    assert ("<span>23:00 to 07:30</span>" if up else "<span>Off</span>") in body
-    for gone in ("Messages (Vestaboard", "Local API key", "Flap flips", "Tile grey", "Hinge lines", "note_text_colour", "id=dk", "port 7000",
+    for gone in ("Messages (Vestaboard", "Local API key", "Flap flips", "Tile grey", "Hinge lines", "note_text_colour", "port 7000",
                  "Show a test message"):
         assert gone not in body, gone
-    dark = page(base, "/display/dark")
-    assert "class=one" in dark and 'href=/display>&lsaquo; Board setup' in dark and ("id=dk checked" in dark) is up
-    assert dark.count("<button") == 1 and "<div class=actbar><button class=send>Save</button></div>" in dark
+    assert "class=one" in body and 'href=/settings>&lsaquo; Settings' in body and ("id=dk checked" in body) is up
+    assert body.count("<button") == 1 and "<div class=actbar><button class=send>Save</button></div>" in body
     if up:
-        assert '<option value="23:00" selected>' in dark and '<option value="07:30" selected>' in dark
-    code, _ = post(base, "/display/dark", dark_on="1", dark_from="22:00", dark_to="06:30")
+        assert '<option value="23:00" selected>' in body and '<option value="07:30" selected>' in body
+        assert "Dark period 23:00 to 07:30" in page(base, "/settings")
+    post(base, "/display", brightness="80", dark="1", dark_on="1", dark_from="22:00", dark_to="06:30")
     assert (s["dark_on"], s["dark_from"], s["dark_to"]) == (True, "22:00", "06:30")
-    assert "<span>22:00 to 06:30</span>" in page(base, "/display")
-    post(base, "/display/dark", dark_from="22:00", dark_to="06:30")
-    assert s["dark_on"] is False and "<span>Off</span>" in page(base, "/display")
+    assert "Dark period 22:00 to 06:30" in page(base, "/settings")
+    post(base, "/display", brightness="80", dark="1", dark_from="22:00", dark_to="06:30")
+    assert s["dark_on"] is False and "Dark period off" in page(base, "/settings")
 
 
 # ---------------- Send a message: as DMD or as Vestaboard ----------------

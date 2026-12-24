@@ -66,7 +66,7 @@ def convert(old):
         s["date_locale"] = old["Date_Locale"]
     if old.get("Clock_TZ"):
         s["timezone"] = old["Clock_TZ"]
-    for new, oldk in (("gif_on", "Gif_Active"), ("clock_on", "Clock_Active"), ("date_on", "Date_Active"),
+    for new, oldk in (("gif_on", "Gif_Active"), ("date_on", "Date_Active"),
                       ("weather_screen_on", "Weather_Active")):
         if oldk in old:
             s[new] = old[oldk] != "0"

@@ -11,9 +11,9 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 - **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)
 - **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
 - **Wi-Fi setup hotspot** `TurboDMD-Colour-Setup` when no Wi-Fi is found for 3 minutes
-- **Display order** (2.7.0): up to six steps of clock, animations and feeds, each for a set time, round and round
-- **Show what's playing** (2.7.0): the Spotify track from the data feed's five `spotify` pieces, with a progress bar and album picture
-- **Safe updates** from GitHub releases: 30-day automatic install, hold list, switch back, automatic roll-back
+- **Display order**: up to eight steps of clock, animations and feeds, each for a set time, round and round
+- **Show what's playing on Spotify now**: the track from the data feed's five `spotify` pieces, with a progress bar and album picture
+- **Safe updates** from GitHub releases: 30-day automatic install, hold list, automatic roll-back, and Revert on a page of its own (`/revert`, linked from nowhere)
 - **Diagnostics**: panel tests, event log, a report you can email
 
 ## Install

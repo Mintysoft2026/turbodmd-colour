@@ -26,7 +26,7 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "6dcd8d6e71094fab70e9316259e68634f51e19ed7b141d841e602ae48949181d"
+FAMILY_CSS_SHA256 = "dcd4d3f459a044e1ab3c7abdb95c50729d9f090626d43f9e3ee9dbd9307b82ad"
 
 
 def test_names():
@@ -185,13 +185,13 @@ def get(url, pw="turbodmd"):
 
 def test_same_menu_on_every_page(web):
     _, base = web
-    want = ["Home", "Settings"]          # 2.8.0: two tabs
+    want = ["Home", "Settings", "Firmware<br>update", "About"]          # 2.9.0: four tabs, at the bottom
     import re
     for p in ("/", "/display", "/feeds", "/files", "/wifi", "/updates", "/diag", "/info", "/settings"):
         code, body = get(base + p)
         assert code == 200
         nav = body.split("<nav>")[1].split("</nav>")[0]
-        assert re.findall(r">([^<]+)</a>", nav) == want, p
+        assert re.findall(r"<span>(.*?)</span></a>", nav) == want and body.index("</main>") < body.index("<nav>"), p
         assert "/static/family.css" in body and "TurboDMD Colour v2." in body and " · TC-" in body, p
 
 

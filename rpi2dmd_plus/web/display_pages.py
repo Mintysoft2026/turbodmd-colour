@@ -1,5 +1,5 @@
-"""The Clock setup page (2.5.0) and the Dark period page (2.6.0), reached from Board setup, and
-the Display order page (2.7.0), reached from Home. Each fits a phone screen without scrolling and its Save button sits at the
+"""The Clock setup page (2.5.0), reached from Settings, and the Display order page (2.7.0),
+reached from Home. Each fits a phone screen without scrolling and its Save button sits at the
 bottom of the screen. The Clock page shows the clock as it is set up while you change it."""
 import io
 import json
@@ -7,7 +7,6 @@ import json
 from PIL import Image
 
 from .. import clockfonts, fonts, gfx, order
-from ..brightness import TIMES, fmt_hhmm, parse_hhmm
 
 
 def routes(app, page, esc, font_name):
@@ -34,10 +33,8 @@ def routes(app, page, esc, font_name):
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (
             k, esc(clockfonts.swatch(k)), esc(clockfonts.swatch(k)), esc(names[k])) for k in clockfonts.COLOUR_KEYS)
         h24 = "%H" in s["clock_format"]
-        body = ("""<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Clock setup</div>
+        body = ("""<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Clock setup</div>
 <form method=post action=/display/clock class="f cform" id=cf>
-<label class=drow><b>Show clock</b><input type=checkbox name=clock_on value=1 id=co%(on)s></label>
-<div id=cbody>
 <div class=mled style="aspect-ratio:%(ratio)s"><img id=cp alt="The clock as it is set up"></div>
 <div class=cap>Time format</div>
 <div class=rad><label><input type=radio name=h24 value=0%(h12)s> 12h clock</label><label><input type=radio name=h24 value=1%(h24)s> 24h clock</label></div>
@@ -45,43 +42,40 @@ def routes(app, page, esc, font_name):
 <button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%(sw)s"></i><span>%(cname)s</span><b></b></button>
 <div class=cmenu id=cm hidden>%(menu)s</div></div></label>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Size</span>%(size)s</label></div>
-</div>
 <div class=actbar><button class=send>Save</button></div></form>
-<script>(function(){var f=document.getElementById("cf"),img=document.getElementById("cp"),co=document.getElementById("co"),
+<script>(function(){var f=document.getElementById("cf"),img=document.getElementById("cp"),
 sizes=%(sizes)s,fs=f.elements.font,zs=f.elements.size,cb=document.getElementById("cb"),cm=document.getElementById("cm");
 function q(n){return encodeURIComponent(f.elements[n].value)}
 function draw(){img.src="/display/clock/preview.png?h="+q("h24")+"&c="+q("colour")+"&f="+q("font")+"&z="+q("size")+"&t="+Date.now()}
-function show(){document.getElementById("cbody").hidden=!co.checked}
 function fill(){var want=+zs.value,l=sizes[fs.value]||[16],best=l[0];zs.innerHTML="";
 l.forEach(function(v){var o=document.createElement("option");o.value=v;o.textContent=v;zs.appendChild(o);
 if(Math.abs(v-want)<Math.abs(best-want))best=v});zs.value=best}
-co.onchange=show;fs.onchange=function(){fill();draw()};zs.onchange=draw;
+fs.onchange=function(){fill();draw()};zs.onchange=draw;
 Array.prototype.forEach.call(f.elements.h24,function(r){r.onchange=draw});
 cb.onclick=function(){cm.hidden=!cm.hidden};
 Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;
 cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});
-setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();draw()})()</script>""") % {
-            "on": " checked" if s["clock_on"] else "", "ratio": "%d/%d" % app.size,
+setInterval(function(){if(!document.hidden)draw()},10000);draw()})()</script>""") % {
+            "ratio": "%d/%d" % app.size,
             "h12": "" if h24 else " checked", "h24": " checked" if h24 else "",
             "colour": colour, "sw": esc(clockfonts.swatch(colour)), "cname": esc(names[colour]), "menu": menu,
             "font": sel("font", [(k, font_name(k)) for k in fl], font),
             "size": sel("size", [(v, str(v)) for v in clockfonts.sizes_for(font)], size),
             "sizes": json.dumps({k: list(clockfonts.sizes_for(k)) for k in fl}),
         }
-        return page("Clock setup", body, "/", one=True)
+        return page("Clock setup", body, "/settings", one=True)
 
     def save(req):
         f = req.form
-        c = {"clock_on": f.get("clock_on") == "1"}
-        if "h24" in f:                                   # the rest is on the page only while the box is ticked
-            c["clock_format"] = "%H:%M" if f.get("h24") == "1" else "%l:%M %p"
-            if f.get("colour") in clockfonts.COLOUR_KEYS:
-                c["clock_colour"] = f["colour"]
-            if f.get("font") in font_list():
-                c.update(clockfonts.store(f["font"], f.get("size", 18)))
-            c.update(clock_fill="colour", clock_background="None", clock_align=4, clock_x=1, clock_y=1)
+        c = {"clock_fill": "colour", "clock_background": "None", "clock_align": 4, "clock_x": 1, "clock_y": 1}
+        if f.get("h24") in ("0", "1"):
+            c["clock_format"] = "%H:%M" if f["h24"] == "1" else "%l:%M %p"
+        if f.get("colour") in clockfonts.COLOUR_KEYS:
+            c["clock_colour"] = f["colour"]
+        if f.get("font") in font_list():
+            c.update(clockfonts.store(f["font"], f.get("size", 18)))
         s.update(c)
-        return ("redirect", "/display")
+        return ("redirect", "/settings")
 
     def preview(req):
         font = req.arg("f", "run")
@@ -92,27 +86,6 @@ setInterval(function(){if(!document.hidden&&co.checked)draw()},10000);show();dra
         out = io.BytesIO()
         img.save(out, "PNG")
         return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
-
-    # ---------------- Dark period (2.6.0: its own page, reached from Board setup) ----------------
-    def dark(req):
-        if req.method == "POST":
-            c = {"dark_on": req.form.get("dark_on") == "1"}
-            for k in ("dark_from", "dark_to"):
-                if req.form.get(k) in TIMES:
-                    c[k] = req.form[k]
-            s.update(c)
-            return ("redirect", "/display")
-        times = lambda k: sel(k, [(v, v) for v in TIMES], fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
-        body = ("""<a class=back href=/display>&lsaquo; Board setup</a><div class=title>Dark period</div>
-<form method=post action=/display/dark class="f cform">
-<label class=drow><b>Dark period</b><input type=checkbox name=dark_on value=1 id=dk%s></label>
-<div class=dnote id=dk0>Screen stays on all the time</div>
-<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
-<div class=actbar><button class=send>Save</button></div></form>
-<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
-document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""") % (
-            " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
-        return page("Dark period", body, "/", one=True)
 
     # ---------------- Display order (2.7.0) ----------------
     def order_page(req):
@@ -163,5 +136,5 @@ add.onclick=function(){var o=free();if(!o||n>=%d)return;K(n).value=o.value;T(n).
             "".join(rows), trans, len(steps), order.MAX_STEPS, order.MAX_STEPS, order.DEFAULT_SECS)
         return page("Display order", body, "/", one=True)
 
-    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (dark, False),
+    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (lambda req: ("redirect", "/display"), False),      # on Board setup since 2.9.0
             "/display/order": (order_page, False)}

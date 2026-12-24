@@ -1,4 +1,4 @@
-"""The Display order (2.7.0): what the panel shows when nothing else owns it. Up to six steps,
+"""The Display order (2.7.0): what the panel shows when nothing else owns it. Up to eight steps,
 each one thing for a set time, round and round. Never the same thing twice running."""
 
 KINDS = ("clock", "anim", "builtin", "minty", "ha")
@@ -6,7 +6,7 @@ NAMES = {"clock": "Clock", "anim": "Animations", "builtin": "Built-in feeds",
          "minty": "Mintyserver feeds", "ha": "Home Assistant feeds"}
 SECONDS = (20, 30, 45, 60, 120, 180, 300)
 DEFAULT_SECS = 45
-MAX_STEPS = 6
+MAX_STEPS = 8          # 6 before 2.9.0
 
 
 def secs_name(v):
@@ -14,7 +14,7 @@ def secs_name(v):
 
 
 def clean(steps):
-    """The list as it may be stored: known things, offered times, six at most, and no step the
+    """The list as it may be stored: known things, offered times, eight at most, and no step the
     same as the one before it (the last and the first count as neighbours too)."""
     out = []
     for st in steps if isinstance(steps, (list, tuple)) else []:

@@ -5,7 +5,8 @@
   /diag/report        problems found, and the report to send, download or copy
   /diag/readout       every setting, with no passwords
   /settings/system    pause, restart, shut down
-  /old-system         linked from nowhere: start the old system on a card that still has it
+  /revert             linked from nowhere (the website's help gives the address): go back to the
+                      previous version, or to the original software on a card that still has it
 The panel's hardware settings (panel_pages.py) are reached from this menu too.
 """
 import json
@@ -105,19 +106,31 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
                 '</form>') % ("resume" if paused else "pause", "Resume display" if paused else "Pause display")
         return frame("Pause, restart or shut down", DIAG, body)
 
-    # ---------------- the old system (hidden: linked from nowhere) ----------------
-    def old_system(req):
-        there = system.can_switch_old()
-        if req.method == "POST" and there:
-            app.log.add("Switching to the old system from the web page")
+    # ---------------- going back (hidden: linked from nowhere) ----------------
+    def revert(req):
+        u, there = app.updater, system.can_switch_old()
+        if req.method == "POST" and req.form.get("a") == "rollback":
+            prev = u.previous
+            if u.can_switch_back() and u.switch_back():
+                return page("Reverting", "<p>Going back to version %s and restarting...</p>" % esc(prev), refresh="20;url=/updates")
+            return ("redirect", "/revert")
+        if req.method == "POST" and req.form.get("a") == "original" and there:
+            app.log.add("Switching to the original software from the web page")
             threading.Timer(1.5, system.switch_to_old).start()
-            return page("Switching", "<p>Restarting into the old system. This page stops working. To come back:</p>" + way_back())
-        if not there:
-            return frame("Old system", ("/", "Home"), "<p>The old system is not on this card.</p>")
-        return frame("Old system", ("/", "Home"),
-                     "<p><b>Write these steps down first.</b> They are the way back to %s:</p>" % APP_NAME + way_back() +
-                     "<form method=post action=/old-system><div class=actbar><button class=\"send bad\" "
-                     "onclick=\"return confirm('Restart into the old system?')\">Switch to the old system</button></div></form>")
+            return page("Switching", "<p>Restarting into the original software. This page stops working. To come back:</p>" + way_back())
+        card = "<form method=post action=/revert class='card rcard'><b>%s</b>%s</form>"
+        if u.can_switch_back():
+            body = card % ("Previous version", "<div class=dim>Settings go back to how they were before this version.</div>"
+                           "<button class=bad name=a value=rollback onclick=\"return confirm('Revert to version %s?')\">Revert to version %s</button>" % (
+                               esc(u.previous), esc(u.previous)))
+        else:
+            body = card % ("Previous version", "<div class=dim>%s</div>" % (
+                "This version is still on trial" if u.trial else "There is no previous version on this board"))
+        if there:
+            body += card % ("Original software", "<div class=dim>Write down the way back to %s first:</div>" % APP_NAME + way_back() +
+                            "<button class=bad name=a value=original onclick=\"return confirm('Restart into the original software?')\">"
+                            "Switch to the original software</button>")
+        return page("Go back to earlier software", "<style>.one main{padding-bottom:78px}</style><div class=title>Go back to earlier software</div>" + body, "", one=True)
 
     def way_back():
         ip = esc(app.ip or "(the board's IP address)")
@@ -127,4 +140,5 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
                 "<li>Type<br><code>sudo bash /boot/*-switch.sh plus</code></li></ol>") % (ip, ip)
 
     return {"/diag": (menu, False), "/diag/report": (report, False), "/diag/readout": (readout, False), "/diag.txt": (diag_txt, False),
-            "/settings/tests": (tests, False), "/settings/system": (system_page, False), "/old-system": (old_system, False)}
+            "/settings/tests": (tests, False), "/settings/system": (system_page, False), "/revert": (revert, False),
+            "/old-system": (lambda req: ("redirect", "/revert"), False)}      # its address in 2.8.0
