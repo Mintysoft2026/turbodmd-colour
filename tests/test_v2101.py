@@ -1,19 +1,17 @@
 """2.10.1: ON/OFF buttons change the moment they are touched. The page says how a button should stand,
 so the board ends up the way it shows however often and however quickly it is pressed. Tried on a
 brand-new board and on a board carrying the settings file that the published 2.10.0 wrote
-(tests/data/settings-saved-by-2.10.0.json). tabs.js itself is tried in a browser before a release. Also: an index that did not answer is asked again soon."""
+(tests/data/settings-saved-by-2.10.0.json). tabs.js itself is tried in a browser before a release. The stock market feed is gone."""
 import html
 import json
 import os
 import re
 import shutil
 import time
-import urllib.error
-import urllib.parse
 
 import pytest
 
-from rpi2dmd_plus import VERSION, live, screens, stocks, system
+from rpi2dmd_plus import VERSION, live, screens, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 from test_v26 import free_port
@@ -47,7 +45,7 @@ def test_an_upgrade_keeps_everything(b):
     assert VERSION == "2.10.1"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_0)), b.app.settings
-        assert {k for k in old if s[k] != old[k]} <= {"written_by"}
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "feat_stocks", "stocks_indices", "stocks_shares"}
         assert s["ha_token"] == "old.token-123" and s["ha_on"] == ["sensor.hall"] and s["football_teams"] == "LIV"
 
 
@@ -69,7 +67,7 @@ def test_every_button_ends_up_as_the_page_asked(b):
             b.post(action, k=key, back=back)                                    # a page from before 2.10.1 only says "change"
             assert buttons(b, path)[key][2] == ("off" if st == "on" else "on"), key
             b.post(action, k=key, back=back)
-    assert {"builtin", "b:weather", "b:stocks", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock", "splash"} <= seen, seen
+    assert {"builtin", "b:weather", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock", "splash"} <= seen, seen
 
 
 def test_home_assistant_buttons(b):
@@ -91,55 +89,34 @@ def test_home_assistant_buttons(b):
     assert url.endswith(back)
 
 
-def yahoo(level, start, end):
-    return json.dumps({"chart": {"result": [{"meta": {"regularMarketPrice": level, "chartPreviousClose": level, "currentTradingPeriod": {
-        "regular": {"start": start, "end": end}}}}]}}).encode()
-
-
-def test_only_the_ftse_answered_on_a_saturday(b, monkeypatch):
-    """What an owner saw with 2.10.0: the first index answered and the rest didn't, and they were left for six hours."""
+def test_the_stock_market_is_gone(b):
     s, L = b.app.settings, b.app.live
-    now, asked, answer = time.time(), [], {}
-    monkeypatch.setattr(stocks, "PAUSE_S", 0)
-    shut = now - 20 * 3600                                    # yesterday's hours: every market is closed
-    monkeypatch.setattr(stocks, "_next_open", lambda start, t: start + 3 * 86400 if t >= start else start)
-
-    def get(url, headers=None, timeout=12, redirect=True):
-        code = urllib.parse.unquote(url.split("/chart/")[1].split("?")[0])
-        asked.append(code)
-        if isinstance(answer.get(code), Exception):
-            raise answer[code]
-        return yahoo(9000, shut - 30600, shut)
-    monkeypatch.setattr(live, "http_get", get)
-    for c in ("^FTMC", "^IXIC", "^DJI"):
-        answer[c] = urllib.error.HTTPError("u", 429, "slow", {}, None)
-    s.update({"feat_stocks": True, "builtin_on": True})
-    assert L.poll("stocks", now) and asked == ["^FTSE", "^FTMC"]
-    assert [x[0] for x in L.stock_lines()] == ["FTSE"] and L.next["stocks"] == pytest.approx(now + stocks.REFUSED_S)
-    assert '<span class="st-bad">FTSE250, NASDAQ, DOW not available</span>' in b.page("/feeds/builtin")
-    # the next round asks only for the missing ones, and once they answer nothing more until a market opens
-    asked.clear()
-    answer.clear()
-    assert L.poll("stocks", now + 1800) and asked == ["^FTMC", "^IXIC", "^DJI"]
-    assert [x[0] for x in L.stock_lines()] == ["FTSE", "FTSE250", "NASDAQ", "DOW"]
-    assert "not available" not in b.page("/feeds/builtin") and L.next["stocks"] > now + 86400
-    # one that never answers: every quarter of an hour, then every six hours, and the others are left in peace
-    answer["^DJI"] = OSError("down")
-    L.data["stocks"]["^DJI"] = {}
-    asked.clear()
-    for i in range(5):
-        t = now + 3600 + i * 900
-        L.poll("stocks", t)
-        assert L.next["stocks"] == pytest.approx(t + (stocks.EVERY_S if i < 3 else stocks.SLOW_S)), i
-    assert set(asked) == {"^DJI"} and len(L.stock_lines()) == 3
-    assert "DOW not available" in b.page("/feeds/builtin")
+    if b.up:
+        assert json.load(open(SAVED_BY_2_10_0))["feat_stocks"] is True
+    assert not [k for k in s.snapshot() if "stocks" in k] and "stocks" not in L.PAGES
+    s.update({"feat_weather": True})                                       # saving goes on as before
+    assert not [k for k in json.load(open(s.path)) if "stocks" in k]
+    body = b.page("/feeds/builtin")
+    assert "Stock market" not in body and "Football" in body
+    b.page("/feeds/set?f=stocks")                                          # an old link leads back to the list
+    b.post("/feeds/toggle", k="b:stocks", back="/feeds/builtin", on="1")
+    for p in ("/", "/feeds", "/diag", "/diag.txt", "/display/order"):
+        b.page(p)
 
 
-def test_the_cache_2_10_0_left_behind(b):
-    """Its figures carry no time of asking: every index is due, the unanswered ones first."""
-    now = time.time()
-    data = {"^FTSE": {"level": 1.0, "pct": 0, "open": now - 90000, "close": now - 60000}, "^FTMC": {"bad": now}}
-    assert stocks.to_ask(["^FTSE", "^FTMC", "^IXIC"], data, now) == ["^FTMC", "^IXIC", "^FTSE"]
+def test_the_news_has_no_counter(b):
+    b.app.live.data["news"] = ["HEADLINE %d" % i for i in range(10)]
+    scr = screens.NewsScreen(b.app, "news", 8000)
+    top = scr.frame(0).crop((0, 0, 128, 10))                               # the headline itself runs below
+    word = screens.fonts and screens.text_width("NEWS", 1)
+    assert top.crop((0, 0, word, 10)).getbbox() and not top.crop((word + 1, 0, 128, 10)).getbbox()
+
+
+def test_figures_2_10_0_kept_are_ignored(tmp_path):
+    p = tmp_path / "feeds-cache.json"
+    p.write_text(json.dumps({"data": {"stocks": {"^FTSE": {"level": 1}}, "news": ["A"]}, "calls": {"stocks": ["2026-12-26", 4]}, "last": {"stocks": 5, "news": 6}}))
+    L = live.Live({}, None, str(p))
+    assert L.data == {"news": ["A"]} and "stocks" not in L.calls and "stocks" not in L.last
 
 
 def test_the_name_beside_the_mini_clock(b, monkeypatch):
@@ -160,27 +137,6 @@ def test_the_name_beside_the_mini_clock(b, monkeypatch):
         for room in range(20):
             assert len(screens.fit_name(label, label[:4], room)) <= room
     assert screens.fit_name("LEXUS BATTERY", "LEXU", 8) == "LEXUS" and screens.fit_name("LEXUS BATTERY", "LEX", 4) == "LEX"
-
-
-def test_the_stock_market_is_a_ticker(b, monkeypatch):
-    L = b.app.live
-    rows = [(n, "10938 +0.3%", 1, False) for n in ("FTSE", "FTSE250", "NASDAQ", "DOW")]
-    monkeypatch.setattr(L, "stock_lines", lambda now=None: rows)
-    sc = screens.StocksScreen(b.app, "stocks", 30000)
-    assert sc.frame(0).getbbox() is None and sc.speed == 60                          # it comes in from the right
-    left = [sc.frame(ms).getbbox()[0] for ms in (300, 600, 900, 1200)]
-    assert left == sorted(left, reverse=True) and left[0] > 100
-    assert all(sc.frame(ms).getbbox() for ms in range(1000, 60000, 500))              # round and round, never blank
-    assert L.ticker_next == 0
-    # a short turn goes faster, and the next turn carries on where it stopped: all four are seen
-    seen = []
-    for _ in range(4):
-        sc = screens.StocksScreen(b.app, "stocks", 5000)
-        assert sc.speed == 90
-        seen.append(sc.rows[0][0].strip())
-    assert seen == ["FTSE", "FTSE250", "NASDAQ", "DOW"]
-    monkeypatch.setattr(L, "stock_lines", lambda now=None: [])
-    assert screens.StocksScreen(b.app, "stocks", 5000).frame(900).getbbox() is None
 
 
 def test_no_spotify_readings_unless_music_plays(b):

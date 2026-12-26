@@ -16,7 +16,7 @@ button that never changes size and, for Home Assistant, a bin).
 """
 import urllib.parse
 
-from .. import feed, football, gfx, ha, order, stocks
+from .. import feed, football, gfx, ha, order
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import outcode_to_place, postcode_to_place
 from ..timers import countdown_days
@@ -43,7 +43,6 @@ _ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
     "news": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>',
     "ball": '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 3-1.5 4.5h-5L8 10.5z"/>',
-    "chart": '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
     "temp": '<path d="M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/>',
     "drop": '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
     "batt": '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
@@ -96,7 +95,6 @@ def group_icon(name):
 BUILTIN = [
     {"k": "weather", "name": "Weather", "icon": "sun"},
     {"k": "news", "name": "News", "icon": "news"},
-    {"k": "stocks", "name": "Stock market", "icon": "chart"},
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
 ]
@@ -118,9 +116,6 @@ def routes(app, page, esc):
         elif k == "news":
             if not str(s["news_url"]).strip().lower().startswith(("http://", "https://")):
                 return "Needs a feed address"
-        elif k == "stocks":
-            if not app.live.symbols():
-                return "Nothing chosen"
         elif k == "football":
             if not s["football_key"]:
                 return "Needs a football-data.org key"
@@ -135,8 +130,6 @@ def routes(app, page, esc):
         if k == "news":
             host = urllib.parse.urlsplit(str(s["news_url"])).netloc
             return "BBC News" if "bbc" in host else (host or "News")
-        if k == "stocks":
-            return ", ".join(stocks.SHORT.get(c, c) for c in app.live.symbols())
         if k == "football":
             if app.live.available(k) or "football" not in app.live.data or not app.live.feature(k):
                 names = dict(football.COMPETITIONS)
@@ -159,18 +152,7 @@ def routes(app, page, esc):
         if app.live.feature(k):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
-            if k == "stocks":
-                missing = app.live.stocks_missing()
-                if bad and not app.live.stock_lines():
-                    return "Not available", "st-bad"
-                if missing:
-                    return "%s not found" % ", ".join(missing), "st-bad"
-                silent = app.live.stocks_silent()
-                if silent:
-                    return "%s not available" % ", ".join(stocks.SHORT.get(c, c) for c in silent), "st-bad"
-                if bad:
-                    return "Not available: showing the last levels", "st-bad"
-            elif bad:
+            if bad:
                 return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
         return summary(k), ""
 
@@ -295,14 +277,6 @@ def routes(app, page, esc):
                 esc(gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))))
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
-        if k == "stocks":
-            have = (list(s["stocks_indices"]) + [""] * stocks.MAX_INDICES)[:stocks.MAX_INDICES]
-            items = [("", "None")] + [(c, n) for c, n, _s in stocks.INDICES]
-            sel = [select("index%d" % i, items, have[i], "Index %d" % (i + 1)) for i in range(stocks.MAX_INDICES)]
-            return "<div class=two>%s%s</div><div class=two>%s%s</div>" % tuple(sel) + field(
-                "Shares (optional)" + info("Up to two share codes with a comma between them, as on the Yahoo Finance website. "
-                                           "For example VOD.L is Vodafone in London and AAPL is Apple."),
-                "stocks_shares", s["stocks_shares"], extra='maxlength=40 autocapitalize=characters autocorrect=off')
         if k == "football":
             have = (list(s["football_comps"]) + [""] * football.MAX_COMPS)[:football.MAX_COMPS]
             return key_field("football-data.org key", "football_key",
@@ -353,9 +327,6 @@ def routes(app, page, esc):
                         c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
                     except Exception as e:
                         msg = "Couldn't look up %s: %s" % (pc, e)
-            elif k == "stocks":
-                c["stocks_indices"] = picks(f, "index", stocks.MAX_INDICES, stocks.SHORT)
-                c["stocks_shares"] = ", ".join(stocks.clean_shares(f.get("stocks_shares")))
             elif k == "football":
                 save_key(req, c, "football_key")
                 c["football_comps"] = picks(f, "comp", football.MAX_COMPS, football.CODES) if f.get("comp0") else []

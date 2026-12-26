@@ -7,7 +7,7 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 
 - **Messages** typed on the board's own web page, shown as a DMD message or in the style of a Vestaboard (3 rows of 15 tiles, flip-flap animation, the six real transitions). The port 7000 Local API was removed in 2.6.0
 - **Countdown** to a date
-- **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, stock market levels (`stocks.py`: replace its source before boards are sold), live football (football-data.org, your own key) with a goal screen
+- **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, live football (football-data.org, your own key) with a goal screen
 - **Home Assistant feeds**: any reading from your own Home Assistant, read over the home network with an access token (`rpi2dmd_plus/ha.py`, from 2.10.0)
 - **Data feed** over MQTT: ready-made readings ("pieces") from Mintyserver, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
 - **Wi-Fi setup hotspot** `TurboDMD-Colour-Setup` when no Wi-Fi is found for 3 minutes

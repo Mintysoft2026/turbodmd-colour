@@ -48,7 +48,7 @@ def offered(app):
 def starting(d):
     """The order a board starts with: Clock, Animations, then each feed in use, 45 seconds each."""
     steps = [["clock", DEFAULT_SECS], ["anim", DEFAULT_SECS]]
-    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_football", "feat_stocks", "feat_countdown")):
+    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_football", "feat_countdown")):
         steps.append(["builtin", DEFAULT_SECS])
     if d.get("feat_feed"):
         steps.append(["minty", DEFAULT_SECS])

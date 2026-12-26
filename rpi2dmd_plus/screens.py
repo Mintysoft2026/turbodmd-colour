@@ -504,7 +504,7 @@ class NewsScreen(InfoScreen):
         for i in range(count):
             h = fonts.plain(self.heads[(self.idx + i) % len(self.heads)]) if self.heads else ""
             dur = int((self.W + text_width(h, 2)) / 60.0 * 1000)
-            self.passes.append((t, dur, h, (self.idx + i) % max(1, len(self.heads))))
+            self.passes.append((t, dur, h))
             t += dur
         self.length_ms = max(t, 1)
 
@@ -512,10 +512,9 @@ class NewsScreen(InfoScreen):
         img = self.blank()
         if not self.heads:
             return img
-        for start, dur, h, k in self.passes:
+        for start, dur, h in self.passes:
             if start <= ms < start + dur or (start + dur >= self.length_ms and ms >= start):
                 draw_text(img, "NEWS", 0, 0, self.c.head)
-                draw_text(img, "%d/%d" % (k + 1, len(self.heads)), 0, 0, self.c.dim_, align=2)
                 x = self.W - int((ms - start) * 60 / 1000)
                 draw_text(img, h, x, 12, self.c.text, 2)
                 break
@@ -558,49 +557,6 @@ class FootballScreen(ListScreen):
         c = self.c
         return [(text, c.good if state in ("live", "ht") else c.text, right, c.head)
                 for text, right, state in self.app.live.football_lines()]
-
-
-class StocksScreen(InfoScreen):
-    """A ticker, as in Times Square: each index or share, its level and the change on the day in
-    green or red, moving right to left one after another for as long as the feed is shown. Dimmer
-    when it has not been possible to read it for a while."""
-    SCALE, GAP = 2, 36                # double height letters, and three letters between one and the next
-    SPEED, FASTEST = 60, 90           # lights a second: faster, up to a limit, when that lets them all go by
-
-    def __init__(self, app, page, length_ms):
-        super().__init__(app, page, length_ms)
-        c, rows = self.c, []
-        for name, text, way, old in app.live.stock_lines():
-            col = c.good if way > 0 else c.warn if way < 0 else c.text
-            head = c.head
-            if old:
-                head, col = gfx.dim(head, 0.35), gfx.dim(col, 0.35)
-            rows.append((name + " ", head, text, col, text_width(name + " " + text, self.SCALE) + self.GAP))
-        secs, n = (length_ms or 10000) / 1000.0, len(rows)
-        start = app.live.ticker_next % n if n else 0        # carries on where a short turn stopped
-        self.rows = rows[start:] + rows[:start]
-        ends = [sum(r[4] for r in self.rows[:k + 1]) + self.W // 2 for k in range(n)]
-        self.speed = max(self.SPEED, min(self.FASTEST, ends[-1] / secs)) if n else self.SPEED
-        done = sum(1 for e in ends if e <= self.speed * secs + 1)
-        app.live.ticker_next = 0 if done >= n else start + max(1, done)
-
-    def frame(self, ms):
-        img = self.blank()
-        total = sum(r[4] for r in self.rows)
-        if not total:
-            return img
-        gone = int(ms * self.speed / 1000)
-        x = self.W - gone
-        if x < -total:
-            x += (-x // total) * total                      # round and round
-        y, k = max(CORNER[1] + 1, (self.H - 7 * self.SCALE) // 2), 0
-        while x < self.W:
-            name, head, text, col, w = self.rows[k % len(self.rows)]
-            if x + w > 0:
-                draw_text(img, name, x, y, head, self.SCALE)
-                draw_text(img, text, x + len(name) * 6 * self.SCALE, y, col, self.SCALE)
-            x, k = x + w, k + 1
-        return img
 
 
 class GoalScreen(Screen):
@@ -723,7 +679,7 @@ class FeedScreen(InfoScreen):
 
 
 INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
-                "stocks": StocksScreen, "countdown": CountdownScreen, "feed": FeedScreen}
+                "countdown": CountdownScreen, "feed": FeedScreen}
 
 
 # ---------------- scoreboard, timers ----------------

@@ -5,7 +5,6 @@ import time
 from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
 from .settings import SECRET_KEYS
 
-NAMES = {"stocks": "Stock market"}
 SUPPORT_EMAIL = "support@mintysoft.com"
 
 
@@ -51,7 +50,7 @@ def problems(app):
     for page in app.live.FETCHED:
         e = app.live.err.get(page, "")
         if app.live.feature(page) and e and not e.startswith("ok"):
-            p.append("%s: %s" % (NAMES.get(page, page.capitalize()), e))
+            p.append("%s: %s" % (page.capitalize(), e))
     if app.live.feature("football") and not s["football_key"]:
         p.append("Football is on but has no football-data.org key.")
     if app.updater.error:
@@ -104,7 +103,7 @@ def report(app):
     add("Data feed: %s" % app.feed.status())
     add("Built-in feeds: %s" % ("on" if s["builtin_on"] else "off"))
     for page in app.live.FETCHED:
-        add("%s: %s" % (NAMES.get(page, page.capitalize()), (app.live.err.get(page) or "waiting for first fetch") if app.live.feature(page) else "off"))
+        add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if app.live.feature(page) else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))
     add("Updates: %s (automatic %s)" % (s["update_url"], "on" if s["auto_update"] else "off"))
     u = app.updater

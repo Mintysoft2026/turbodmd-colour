@@ -1,5 +1,5 @@
 """Live info: weather (Open-Meteo, or OpenWeather with your own key), news (any RSS feed),
-live football (football.py), the stock market (stocks.py) and a countdown. Each user brings their own keys; none are shipped."""
+live football (football.py) and a countdown. Each user brings their own keys; none are shipped."""
 import json
 import os
 import threading
@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from . import VERSION, football, stocks
+from . import VERSION, football
 
 UA = "TurboDMD-Colour/" + VERSION
 
@@ -125,18 +125,17 @@ def parse_rss(data, limit=10):
 
 # ---------------- the fetcher ----------------
 class Live:
-    PAGES = ["weather", "news", "stocks", "football", "countdown"]
+    PAGES = ["weather", "news", "football", "countdown"]
     FETCHED = PAGES[:-1]
     # Request limits no setting can get round, so a source never restricts or locks out the
     # board's owner. EVERY: minutes between routine requests. GAP: the shortest time in seconds
     # between any two requests (changing a setting asks again, but never sooner than this).
     # DAY: the most requests in one day. When a limit is reached the board keeps showing the
     # data it already has, however old, until the source may be asked again.
-    # Football and the stock market choose their own times (football.next_ask, stocks.next_ask);
-    # EVERY is then only the wait after a failure.
-    EVERY = {"weather": 15, "news": 20, "stocks": 15, "football": 5}
-    GAP = {"weather": 300, "news": 300, "stocks": 60, "football": 60}
-    DAY = {"weather": 150, "news": 100, "stocks": stocks.DAY_LIMIT, "football": 700}
+    # Football chooses its own times (football.next_ask); EVERY is then only the wait after a failure.
+    EVERY = {"weather": 15, "news": 20, "football": 5}
+    GAP = {"weather": 300, "news": 300, "football": 60}
+    DAY = {"weather": 150, "news": 100, "football": 700}
 
     def __init__(self, settings, log, cache_path=None):
         self.s = settings
@@ -148,8 +147,6 @@ class Live:
         self.calls = {}                               # page -> [day, requests made that day]
         self.cache_path = cache_path
         self._load_cache()
-        self.stock_fails, self.stock_err = 0, ""
-        self.ticker_next = 0                # the index the ticker starts with next time
         self.wait = 0
         self.goal = lambda kind, match, side: None    # called for a goal or a red card while a match is on
         self._stop = threading.Event()
@@ -166,8 +163,6 @@ class Live:
             return countdown_days(self.s["countdown_date"]) >= 0
         if page == "football":
             return bool(self.football_lines())
-        if page == "stocks":
-            return bool(self.stock_lines())
         return page in self.data
 
     # ---------------- what the screens show ----------------
@@ -178,18 +173,6 @@ class Live:
 
     def football_lines(self, now=None):
         return football.lines(self.matches(), football.clean_teams(self.s["football_teams"]), time.time() if now is None else now)
-
-    def symbols(self):
-        return list(self.s["stocks_indices"]) + stocks.clean_shares(self.s["stocks_shares"])
-
-    def quotes(self):
-        d = self.data.get("stocks") or {}
-        return [d[k] for k in self.symbols() if k in d]
-
-    def stock_lines(self, now=None):
-        d = self.data.get("stocks") or {}
-        now = time.time() if now is None else now
-        return [ln for ln in (stocks.line(k, d[k], now) for k in self.symbols() if k in d) if ln]
 
     def refetch_soon(self, pages=None):
         """A setting changed: ask those sources again as soon as their limits allow."""
@@ -217,8 +200,7 @@ class Live:
 
     def _count(self, page, now):
         self.last[page] = now
-        if page != "stocks":                  # that one counts each index and share as it asks
-            self._today(page, now)[1] += 1
+        self._today(page, now)[1] += 1
         self._save_cache()
 
     def _load_cache(self):
@@ -277,10 +259,9 @@ class Live:
         every = self.EVERY[page]
         if ok:
             self.next[page] = max(now + self.wait,
-                                  football.next_ask(self.matches(), now) if page == "football" else
-                                  stocks.next_ask(self.quotes(), now) if page == "stocks" else now + every * 60)
+                                  football.next_ask(self.matches(), now) if page == "football" else now + every * 60)
         else:
-            self.next[page] = now + max(min(every, 5) * 60 if page != "stocks" else every * 60, self.wait)
+            self.next[page] = now + max(min(every, 5) * 60, self.wait)
         if ok:
             self._save_cache()
         return True
@@ -355,58 +336,6 @@ class Live:
             teams = football.clean_teams(s["football_teams"])
             for kind, m, side in football.news(before, football.wanted(got, comps, teams, s["football_only"])):
                 self.goal(kind, m, side)
-
-    def _fetch_stocks(self):
-        """One request for each index or share. One that fails keeps its last figures and never
-        holds up the others; it is shown dimmer after a while, and then not at all."""
-        now, good, last = time.time(), 0, None
-        asked = self.last.get("stocks") or now            # when this round began
-        old, codes = self.data.get("stocks") or {}, self.symbols()
-        data = {k: dict(old.get(k, {})) for k in codes}
-        for n, k in enumerate(stocks.to_ask(codes, old, asked)):
-            q = data[k]
-            if getattr(last, "code", 0) == 429:
-                q.setdefault("bad", now)                 # told to wait: leave the rest of this round
-                continue
-            c = self._today("stocks", now)
-            if c[1] >= self.DAY["stocks"]:
-                last = RuntimeError("today's %d requests are used: showing saved data" % self.DAY["stocks"])
-                break
-            if n:
-                self._stop.wait(stocks.PAUSE_S)
-            c[1] += 1
-            try:
-                data[k] = dict(stocks.parse(json.loads(http_get(stocks.url(k), stocks.HEADERS, 10, redirect=False))), at=asked)
-                good += 1
-            except Exception as e:
-                last = e
-                q.setdefault("bad", now)
-                q["tries"] = q.get("tries", 0) + 1
-                q["missing"] = isinstance(e, urllib.error.HTTPError) and e.code == 404
-        self.data["stocks"] = data
-        refused = isinstance(last, urllib.error.HTTPError) and last.code == 429
-        if good or any("level" in q and not q.get("bad") for q in data.values()):
-            self.stock_fails = 0
-            self.wait = stocks.REFUSED_S if refused else 0
-            if last and err_text(last) != self.stock_err:
-                self.log.add("Stock market, some did not answer: " + err_text(last))
-            self.stock_err = err_text(last) if last else ""
-        else:
-            self._save_cache()                           # so that "failing since" survives a restart
-            self.stock_fails += 1
-            self.wait = stocks.REFUSED_S if refused else \
-                stocks.SLOW_S if self.stock_fails >= stocks.SLOW_AFTER else 0
-            raise last or RuntimeError("nothing chosen")
-
-    def stocks_silent(self):
-        """The ones not on the panel because the service has not answered for them yet."""
-        d, now = self.data.get("stocks") or {}, time.time()
-        return [k for k in self.symbols() if k in d and not d[k].get("missing") and not stocks.line(k, d[k], now)]
-
-    def stocks_missing(self):
-        """Codes the service does not know."""
-        d = self.data.get("stocks") or {}
-        return [k for k in self.symbols() if d.get(k, {}).get("missing")]
 
 
 def postcode_to_place(postcode):

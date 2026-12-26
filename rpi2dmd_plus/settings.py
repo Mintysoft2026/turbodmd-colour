@@ -82,7 +82,7 @@ DEFAULTS = {
     "tile_grey": 22, "hinge": False, "note_text_colour": "#fff0c8",
 
     # --- features (each also a Home Assistant switch) ---
-    "feat_weather": False, "feat_news": False, "feat_football": False, "feat_stocks": False,
+    "feat_weather": False, "feat_news": False, "feat_football": False,
     "builtin_on": True,               # 2.10.0: one switch for all the built-in feeds together
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
@@ -111,7 +111,6 @@ DEFAULTS = {
     "news_url": "https://feeds.bbci.co.uk/news/rss.xml",
     "football_key": "", "football_comps": ["PL"],      # no competition = all of them
     "football_teams": "", "football_only": False, "football_goals": True,
-    "stocks_indices": ["^FTSE", "^FTMC", "^IXIC", "^DJI"], "stocks_shares": "",
     "countdown_name": "CHRISTMAS", "countdown_date": "2027-12-25",
     # the broker Mintyserver sends its readings to
     "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
@@ -175,6 +174,10 @@ def _num(v):
         return 0
 
 
+# What the stock market feed stored (2.10.0 only; the feed went in 2.10.1)
+GONE = ("feat_stocks", "stocks_indices", "stocks_shares")
+
+
 class Settings:
     """Thread-safe settings store. s["key"] reads, s.update({...}) writes and saves."""
 
@@ -196,6 +199,8 @@ class Settings:
                     self._keep_copy(stored)
                     for k, v in stored.items():
                         self._data[k] = v
+                    for k in GONE:
+                        self._data.pop(k, None)
                     self._migrate(stored)
                     if stored.get("written_by") != VERSION:
                         self._data["written_by"] = VERSION       # so the copy is made once only
@@ -348,7 +353,7 @@ class Settings:
     def _fix(self):
         d = self._data
         for k in ("feed_items_seen", "feed_items_off", "feed_groups_off", "ha_on", "ha_removed", "ha_groups_removed",
-                  "football_comps", "stocks_indices"):
+                  "football_comps"):
             if not isinstance(d.get(k), list):
                 d[k] = []
         if not isinstance(d.get("ha_names"), dict):

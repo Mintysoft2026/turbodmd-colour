@@ -1,8 +1,7 @@
-"""2.10.0: stock market and live football, Home Assistant read with an access token, one switch for the
+"""2.10.0: live football, Home Assistant read with an access token, one switch for the
 built-in feeds, Mini clock setup, files checked before they are added, and a Firmware update page that
 checks by itself. Tried on a brand-new board and on a board carrying the settings file that the
 published 2.9.1 wrote (tests/data/settings-saved-by-2.9.1.json)."""
-import calendar
 import http.server
 import io
 import json
@@ -18,7 +17,7 @@ import zipfile
 import pytest
 from PIL import Image
 
-from rpi2dmd_plus import VERSION, football, ha, live, order, screens, stocks, system
+from rpi2dmd_plus import VERSION, football, ha, live, order, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.settings import Settings
 from rpi2dmd_plus.web.server import WebServer
@@ -76,78 +75,13 @@ def test_one_switch_for_the_built_in_feeds(b):
     b.post("/feeds/toggle", k="builtin", back="/feeds/builtin")
     assert s["builtin_on"] is False and s["feat_news"] is True and not b.app.info_available("news")
     body = b.page("/feeds/builtin")
-    assert body.count("srow sup") == 5 and "Switched off" in b.page("/feeds")
+    assert body.count("srow sup") == 4 and "Switched off" in b.page("/feeds")
     b.post("/feeds/toggle", k="b:news", back="/feeds/builtin")                            # greyed: nothing happens
     assert s["feat_news"] is True
     b.post("/feeds/toggle", k="builtin", back="/feeds/builtin")
     assert b.app.info_available("news")
-    names = [n for n in ("Weather", "News", "Stock market", "Football", "Countdown") if "<b>%s</b>" % n in b.page("/feeds/builtin")]
-    assert len(names) == 5 and "train" not in b.page("/feeds/builtin").lower()
-
-
-def yahoo(level, prev, opened, closed):
-    return {"chart": {"result": [{"meta": {"regularMarketPrice": level, "chartPreviousClose": prev,
-                                              "currentTradingPeriod": {"regular": {"start": opened, "end": closed}}}}]}}
-
-
-def test_stock_market(b, monkeypatch):
-    s, L = b.app.settings, b.app.live
-    now = time.time()
-    asked, answer = [], {}
-    monkeypatch.setattr(stocks, "PAUSE_S", 0)
-
-    def get(url, headers=None, timeout=12, redirect=True):
-        code = urllib.parse.unquote(url.split("/chart/")[1].split("?")[0])
-        asked.append(code)
-        assert "Mozilla" in headers["User-Agent"] and redirect is False
-        r = answer.get(code, yahoo(9500.4, 9462.3, now - 3600, now + 3600))
-        if isinstance(r, Exception):
-            raise r
-        return json.dumps(r).encode()
-    monkeypatch.setattr(live, "http_get", get)
-    b.post("/feeds/set?f=stocks", index0="^FTSE", index1="^GSPC", index2="", index3="^FTSE", stocks_shares="vod.l; <x>, aapl")
-    assert s["stocks_indices"] == ["^FTSE", "^GSPC"] and s["stocks_shares"] == "VOD.L, X"
-    b.post("/feeds/set?f=stocks", index0="^FTSE", index1="^GSPC", index2="", index3="", stocks_shares="VOD.L")
-    b.post("/feeds/toggle", k="b:stocks", back="/feeds/builtin")
-    assert L.feature("stocks") and L.poll("stocks", now) and asked == ["^FTSE", "^GSPC", "VOD.L"]
-    assert L.stock_lines(now)[0] == ("FTSE", "9500 +0.4%", 1, False)
-    assert L.next["stocks"] == pytest.approx(now + 900)                                   # the market is open
-    assert screens.StocksScreen(b.app, "stocks", 5000).frame(1500).getbbox()
-    # one share the service does not know: the others still show, and the row names it
-    answer["VOD.L"] = urllib.error.HTTPError("u", 404, "no", {}, None)
-    L.poll("stocks", now + 1000)
-    assert L.err["stocks"].startswith("ok") and "VOD.L not found" in b.page("/feeds/builtin") and len(L.stock_lines()) == 3
-    # everything fails: the last levels stay, dimmer after half an hour, gone after a day
-    for c in ("^FTSE", "^GSPC", "VOD.L"):
-        answer[c] = OSError("down")
-    L.poll("stocks", now + 2000)
-    assert "Not available" in b.page("/feeds/builtin")
-    t = time.time()
-    assert [x[3] for x in L.stock_lines(t + 60)][:1] == [False] and [x[3] for x in L.stock_lines(t + 1900)][:1] == [True]
-    assert L.stock_lines(t + 25 * 3600) == []
-    assert L.available("stocks") is True
-    for q in L.data["stocks"].values():
-        q["bad"] = t - 25 * 3600
-    assert L.available("stocks") is False
-    assert '<span class="st-bad">Not available</span>' in b.page("/feeds/builtin")
-    for i in range(4):
-        L.poll("stocks", now + 3000 + i * 1000)
-    assert L.next["stocks"] == pytest.approx(now + 6000 + stocks.SLOW_S)                  # no answer for four rounds: 6 hours
-    # told to wait: the rest of the round is left out, and half an hour's rest
-    answer["^FTSE"] = urllib.error.HTTPError("u", 429, "slow", {}, None)
-    asked.clear()
-    L.poll("stocks", now + 9000)
-    assert asked == ["^FTSE"] and L.next["stocks"] == pytest.approx(now + 9000 + stocks.REFUSED_S)
-
-
-def test_a_closed_market_is_left_alone_until_it_opens():
-    fri = calendar.timegm((2026, 12, 18, 8, 0, 0))                                        # a Friday
-    q = [{"level": 1.0, "open": fri, "close": fri + 8.5 * 3600}]
-    assert stocks.next_ask(q, fri + 3600) == fri + 3600 + 900
-    assert stocks.next_ask(q, fri + 9 * 3600) == fri + 3 * 86400 + 60                     # Monday's opening
-    assert stocks.parse(yahoo(100, None, 1, 2))["pct"] is None
-    with pytest.raises(Exception):
-        stocks.parse({"chart": {"result": None, "error": {}}})
+    names = [n for n in ("Weather", "News", "Football", "Countdown") if "<b>%s</b>" % n in b.page("/feeds/builtin")]
+    assert len(names) == 4 and "train" not in b.page("/feeds/builtin").lower()
 
 
 def fd(i, h, a, hs, as_, status, ko, comp="PL"):
