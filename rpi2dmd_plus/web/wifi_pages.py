@@ -76,7 +76,7 @@ def routes(app, page, esc):
                 app.log.add("Admin password changed")
                 return ("redirect", "/login?changed=1")
         body = form("password", "<p>User name: <b>%s</b></p>%s%s<div class=note>At least 6 characters. Changing it signs out every device.</div>" % (
-            esc(s["admin_user"]), pw_field("p1", "New password", "new-password", 14), pw_field("p2", "Again", "new-password", 14)), "Change")
+            esc(s["admin_user"]), pw_field("p1", "New password", "new-password", 14, "*****"), pw_field("p2", "Again", "new-password", 14, "*****")), "Change")
         return frame("Admin password", body, msg)
 
     def name(req):

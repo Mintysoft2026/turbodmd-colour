@@ -14,7 +14,7 @@ import shutil
 
 from PIL import Image
 
-from .. import fonts, messages
+from .. import fonts, messages, uploads
 from .feeds_pages import svg
 
 FOLDERS_PER_PAGE = 5
@@ -85,34 +85,48 @@ def routes(app, page, esc):
         return frame("Animation and font manager", ("/settings", "Settings"), "<div class=stack>%s</div>" % rows)
 
     # ---------------- sending things to the card ----------------
-    def upload(fields, accept, dest):
-        """The drop box. dest: the JavaScript that names the folder a file goes to."""
-        return """%s<input type=file id=pick multiple accept="%s" style="display:none">
-<div id=drop class=card style="text-align:center;border-style:dashed;padding:34px 12px;cursor:pointer"><b>Drop files here</b><br><small>or tap to choose</small></div>
-<progress id=prog value=0 max=1 style="width:100%%"></progress><div id=msg class=dim></div>
-<script>
-var q=function(s){return document.querySelector(s)};
-function dest(f){if(/\\.(ttf|otf)$/i.test(f.name))return 'fonts';%s}
-async function send(files){var i=0,bad='';q('#prog').max=files.length;for(const f of files){q('#msg').textContent='Sending '+f.name+'...';
-var r=await fetch('/files/upload?dir='+encodeURIComponent(dest(f))+'&name='+encodeURIComponent(f.name),{method:'PUT',body:f});
-var j=await r.json().catch(function(){return {}});if(!r.ok){bad=f.name+': '+(j.error||r.status)}q('#prog').value=++i}
-q('#msg').textContent=bad||('Done: '+i+' file'+(i==1?'':'s')+'.');if(!bad)setTimeout(function(){location.reload()},1200)}
-q('#pick').onchange=function(e){send(e.target.files)};var dr=q('#drop');dr.onclick=function(){q('#pick').click()};
-dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDefault();send(e.dataTransfer.files)};
-</script>""" % (fields, accept, dest)
+    def upload(fields, accept, dest, word, about):
+        """The drop box. dest: the JavaScript that gives the folder's address and its name for the
+        message, or nothing when no name has been typed yet."""
+        return """%s<input type=file id=pick multiple accept="%s" hidden>
+<div id=drop class="card drop"><b>Drop files here</b><small>or tap to choose files</small></div>
+<details class="inf under"><summary aria-label='More information'>i</summary><div>%s</div></details>
+<div id=msg class=upmsg></div>
+<script>(function(){
+var q=function(s){return document.querySelector(s)},box=q('#msg'),busy=false;
+function line(t,c){var d=document.createElement('div');d.className=c;d.textContent=t;box.appendChild(d)}
+function dest(){%s}
+async function send(files){
+if(busy||!files.length)return;box.textContent='';var to=dest();if(!to)return;busy=true;var n=0,no=[],more=0;
+for(var i=0;i<files.length;i++){var f=files[i];box.textContent='';line('Sending '+f.name+(files.length>1?' ('+(i+1)+' of '+files.length+')':'')+'...','dim');
+try{var r=await fetch('/files/upload?dir='+encodeURIComponent(to[0])+'&name='+encodeURIComponent(f.name),{method:'PUT',body:f});
+var j=await r.json();if(j.error)no.push([f.name,j.error]);else{n+=j.added;more+=j.more;j.refused.forEach(function(x){no.push([x.name,x.why])})}}
+catch(e){no.push([f.name,'the board did not answer.'])}}
+busy=false;box.textContent='';if(n)line(n+' %s'+(n==1?'':'s')+' added'+to[1],'ok');
+no.slice(0,4).forEach(function(x){line(x[0]+' was not added: '+x[1],'bad-t')});more+=Math.max(0,no.length-4);
+if(more)line('and '+more+' more not added','bad-t');if(n&&to[2])to[2]();q('#pick').value=''}
+q('#pick').onchange=function(e){send(Array.from(e.target.files))};var dr=q('#drop');dr.onclick=function(){q('#pick').click()};
+dr.ondragover=function(e){e.preventDefault()};dr.ondrop=function(e){e.preventDefault();send(Array.from(e.dataTransfer.files))};
+var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.onchange()}
+})()</script>""" % (fields, accept, about, dest, word)
 
     def add(req):
-        cats = sorted(c for c in app.library.categories if c != LOOSE)
-        into = '<label><span>Into</span><select id=dir>%s</select></label>' % "".join(
-            '<option value="gif/%s">%s</option>' % (esc(c), esc(c)) for c in cats) if cats else ""
-        fields = '<div class=f>%s<label><span>%s</span><input id=newf placeholder="Christmas"></label></div>' % (
-            into, "Or a new folder" if cats else "New folder")
-        dest = ("var n=q('#newf').value.replace(/[^A-Za-z0-9 _-]/g,'').trim(),d=q('#dir');"
-                "return n?'gif/'+n:d?d.value:'gif/Animations'")
-        return frame("Add animations", BACK, upload(fields, ".gif,.png,.jpg,.jpeg,.webp,.bmp,.zip", dest))
+        cats = sorted((c for c in app.library.categories if c != LOOSE), key=str.lower)
+        fields = ('<div class=f><label><span>Add animations to folder:</span><select id=dir autocomplete=off><option value="">New folder</option>%s</select></label>'
+                  '<label id=newl><span>New folder name</span><input id=newf maxlength=40 autocomplete=off></label></div>') % "".join(
+            '<option value="%s">%s</option>' % (esc(c), esc(c)) for c in cats)
+        # a folder just made joins the list and stays chosen, so more files can follow
+        dest = ("var d=q('#dir'),v=d.value,n=v||q('#newf').value.replace(/[^A-Za-z0-9 _-]/g,'').trim();"
+                "if(!n){line('Type a name for the new folder first','bad-t');q('#newf').focus();return}"
+                "return ['gif/'+n,' to '+n,function(){if(v)return;if(!Array.from(d.options).some(function(o){return o.value==n}))d.add(new Option(n,n));"
+                "d.value=n;q('#newf').value='';d.onchange()}]")
+        return frame("Add animations", BACK, upload(fields, ".gif,.zip", dest, "animation",
+                     "Animated or still GIF files, or a ZIP of them. %d x %d looks best. Up to %s frames each." % (
+                         app.size[0], app.size[1], format(uploads.MAX_FRAMES, ","))))
 
     def add_fonts(req):
-        return frame("Add fonts", BACK, upload("", ".ttf,.otf,.zip", "return 'fonts'"))
+        return frame("Add fonts", BACK, upload("", ".ttf,.otf,.zip", "return ['fonts','']", "font",
+                     "TrueType (.ttf) or OpenType (.otf) font files, or a ZIP of them."))
 
     # ---------------- Installed animations ----------------
     def delete_folder(name):

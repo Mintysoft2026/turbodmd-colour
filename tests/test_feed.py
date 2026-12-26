@@ -126,7 +126,7 @@ def lit(img, box):
 
 
 def test_page_layout_colours_and_dimmer_when_stale(app):
-    app.settings.update({"info_colours": "follow", "colour_mode": "one", "colour": "#0000ff"})
+    app.settings.update({"colour_mode": "one", "colour": "#0000ff"})
     now = time.time()
     send(app, "a", piece(order=1, label="LEXUS BATTERY", text="67%", level="ok", value=None))
     send(app, "b", piece(order=2, label="POWERWALL", text="12%", level="alert", value=None))
@@ -139,8 +139,8 @@ def test_page_layout_colours_and_dimmer_when_stale(app):
     right = lambda row: lit(img, (W - 20, 1 + row * 11, W, 8 + row * 11))
     assert right(0) == {gfx.GREEN} and right(1) == {gfx.RED}
     assert right(2) == {gfx.dim(gfx.AMBER, sc.STALE_DIM)}                # stale: same colour, dimmer
-    assert lit(img, (0, 1, 60, 8)) == {gfx.dim((0, 0, 255), 0.6)}        # the name, in the heading colour
-    assert lit(sc.frame(5000), (W - 12, 0, W, 32)) == {(0, 0, 255)}      # page 2: no level = the usual colour
+    assert lit(img, (0, 1, 60, 8)) == {gfx.ORANGE}                      # the name, whatever the clock's colour
+    assert lit(sc.frame(5000), (W - 12, 0, W, 32)) == {gfx.WHITE}        # page 2: no level = white
 
 
 def test_bar_under_a_piece_with_a_range(app):
@@ -201,8 +201,8 @@ def test_mqtt_subscribes_and_says_what_it_can_do(app):
     assert caps["max_pieces"] == 60 and caps["bars"] is True and caps["colours"] == "rgb" and caps["cols"] == 15 and caps["rows"] == 3
     app.mqtt._on_message(c, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
     assert app.feed.count() == 1
-    app.mqtt._on_message(c, None, Msg(app.mqtt.base + "/message/set", b"HELLO"))     # the remote control still works
-    assert app.engine.note_mode and app.feed.count() == 1
+    app.mqtt._on_message(c, None, Msg(app.mqtt.base + "/message/set", b"HELLO"))     # 2.10.0: no remote control
+    assert not app.engine.note_mode and app.feed.count() == 1
 
 
 def test_feed_off_means_no_subscription(app):
@@ -242,30 +242,10 @@ def test_every_switched_on_feed_is_shown_each_time(app):
     assert seen == ["news", "countdown", "data feed"]
 
 
-def test_home_assistant_readings_use_their_own_topic(app):
-    app.settings.update({"use_ha": True})
-
-    class Msg:
-        def __init__(self, topic, payload):
-            self.topic, self.payload = topic, payload
-    base = app.mqtt.base
-    app.mqtt._feed_prefix = PREFIX
-    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", json.dumps(piece(label="KITCHEN", text="21")).encode()))
-    app.mqtt._on_message(None, None, Msg(PREFIX + "/lexus.battery", json.dumps(piece()).encode()))
-    assert sorted(p["key"] for p in app.feed.list()) == ["h:kitchen.temp", "m:lexus.battery"]
-    assert [g[1] for g in app.feed.groups("h")] == ["Kitchen"] and [g[1] for g in app.feed.groups("m")] == ["Lexus"]
-    app.settings.update({"use_ha": False})
-    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.hum", json.dumps(piece()).encode()))
-    assert app.feed.count("h") == 1 and [p["src"] for p in app.feed.shown()] == ["m"]
-    app.mqtt._on_message(None, None, Msg(base + "/feed/kitchen.temp", b""))      # (ignored while Home Assistant is off)
-    assert app.mqtt._wanted()[-1] is False
-
-
 def test_each_source_has_room_for_24(app):
     for i in range(70):
         send(app, "a.r%d" % i, piece())
-        app.feed.update("b.r%d" % i, json.dumps(piece()).encode(), "h")
-    assert app.feed.count("m") == 60 and app.feed.count("h") == 60
+    assert app.feed.count("m") == 60
 
 
 def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
@@ -275,7 +255,7 @@ def test_settings_from_2_1_move_to_the_feeds_pages(tmp_path):
         p = tmp_path / ("s%d.json" % len(str(stored)))
         p.write_text(json.dumps(dict(stored, schema=2, feat_timers=True)))
         s = Settings(str(p))
-        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 9
+        assert s["use_ha"] is want and s["feat_timers"] is False and s["schema"] == 10
 
 
 # ---------------- 2.2.0: the always-on clock ----------------
@@ -334,7 +314,7 @@ def test_clock_is_laid_over_an_animation_and_never_over_a_message(app):
     assert out.crop((0, 0, 128 - w, 32)).tobytes() == pic.crop((0, 0, 128 - w, 32)).tobytes()      # the rest is untouched
     assert out.crop((0, h, 128, 32)).tobytes() == pic.crop((0, h, 128, 32)).tobytes()
     assert issubclass(screens.FeedScreen, screens.InfoScreen) and issubclass(screens.WeatherScreen, screens.InfoScreen)
-    for cls in (screens.TextStyleScreen, screens.FreeTextScreen):
+    for cls in (screens.TextStyleScreen,):
         assert not issubclass(cls, (screens.InfoScreen, screens.GifScreen))
     board = [[0] * 15 for _ in range(3)]
     app.engine.show_message(board)

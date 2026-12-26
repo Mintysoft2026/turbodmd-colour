@@ -7,12 +7,12 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 
 - **Messages** typed on the board's own web page, shown as a DMD message or in the style of a Vestaboard (3 rows of 15 tiles, flip-flap animation, the six real transitions). The port 7000 Local API was removed in 2.6.0
 - **Countdown** to a date
-- **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, football-data.org, UK trains
-- **Home Assistant** via MQTT discovery: messages, free screen text, pictures, animations, panel light (test it with `tools/fake-homeassistant`)
-- **Data feed** over the same MQTT connection: ready-made readings ("pieces") from Mintyserver or a Home Assistant automation, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
+- **Built-in feeds**, each with its own settings page and ON/OFF button on the Feeds pages, with request limits no setting can get round: weather (Open-Meteo, no key), RSS news, stock market levels (`stocks.py`: replace its source before boards are sold), live football (football-data.org, your own key) with a goal screen
+- **Home Assistant feeds**: any reading from your own Home Assistant, read over the home network with an access token (`rpi2dmd_plus/ha.py`, from 2.10.0)
+- **Data feed** over MQTT: ready-made readings ("pieces") from Mintyserver, shown with the other feeds, switched on and off by group or one by one, with a colour per reading and stale readings dimmer (`rpi2dmd_plus/feed.py`, from 2.1.0)
 - **Wi-Fi setup hotspot** `TurboDMD-Colour-Setup` when no Wi-Fi is found for 3 minutes
 - **Display order**: up to eight steps of clock, animations and feeds, each for a set time, round and round
-- **Show what's playing on Spotify now**: the track from the data feed's five `spotify` pieces, with a progress bar and album picture
+- **Show what's playing on Spotify now**: the track from the data feed's five `spotify` pieces or Home Assistant's Spotify player, with a progress bar and album picture
 - **Safe updates** from GitHub releases: 30-day automatic install, hold list, automatic roll-back, and Revert on a page of its own (`/revert`, linked from nowhere)
 - **Diagnostics**: panel tests, event log, a report you can email
 
@@ -31,7 +31,7 @@ To put it next to an old RPI2DMD system on the same card instead, see `deploy/du
 ## Fonts and animations
 
 None are included. Copy your own `.ttf` fonts into `fonts/` and GIFs into `gif/<Category>/` on the
-card's pictures partition, or drag them onto the **Files** page. Three openly licensed pixel fonts
+card's pictures partition, or drag them onto the Add animations and Add fonts pages. Three openly licensed pixel fonts
 (SIL OFL) come built in.
 
 ## Developing
@@ -53,7 +53,7 @@ that is not signed with it, and the release workflow refuses to build without th
 An urgent release: put its version number on a line of `release-notes/urgent.txt`. Boards on 2.7.0
 or later look for updates hourly and install an urgent one as soon as they see it.
 
-The daily check-in (board ID, product, version) goes to the address in
+The daily check-in (board ID, product, version, Home Assistant on or off) goes to the address in
 `release-notes/checkin-url.txt`; the service is in `service/checkin/`.
 
 ## Licence

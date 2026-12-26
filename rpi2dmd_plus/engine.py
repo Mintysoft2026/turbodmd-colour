@@ -14,6 +14,7 @@ from PIL import Image
 from . import gfx, note, screens
 
 POPUP_S = 15
+GOAL_S = 30                       # how long a goal or a red card holds the panel
 TRANSITION_MS = 500
 
 
@@ -47,6 +48,8 @@ class Engine:
         self.step_end = 0.0
         self.step_queue = []                # the pages still to come in a feeds step
         self.playing = None                 # "Show what's playing": None, or {"mode": ..., "until": ...}
+        self.goals = []                     # goals and red cards waiting to be shown
+        self.goal = None
         self.gif_bag = []
         # drawing
         self.current = None
@@ -135,6 +138,13 @@ class Engine:
                 self.exit_note()
             else:
                 return self.note_screen, False
+        if self.goal is None and self.goals:
+            self.goal = self.goals.pop(0)
+            self.goal.t0 = now
+        if self.goal:
+            if now - self.goal.t0 < GOAL_S:
+                return self.goal, False
+            self.goal = None
         if self.playing:
             if self._playing_over(now):
                 self.playing = None
@@ -142,6 +152,13 @@ class Engine:
             else:
                 return self._keep(screens.PlayingScreen), False
         return self._loop(now), False
+
+    def show_goal(self, kind, match, side):
+        """A goal or a red card in a match the owner follows: 30 seconds, over whatever is in the
+        Display order. A message sent by hand is never interrupted: goals behind it are dropped."""
+        with self.lock:
+            if not self.note_mode and len(self.goals) < 5:
+                self.goals.append(screens.GoalScreen(self.app, kind, match, side))
 
     def _playing_over(self, now):
         """Has "Show what's playing" run its course? A set time ends on the clock; "until the music

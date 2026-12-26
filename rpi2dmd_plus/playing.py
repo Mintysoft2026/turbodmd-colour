@@ -1,8 +1,8 @@
 """Show what's playing (2.7.0): the track playing on Spotify, from the five "spotify" pieces of the
 data feed (shared-contract.md v0.9): spotify.track, .artist, .playing, .progress and .art.
-Mintyserver sends them; a Home Assistant automation can send the same five. The board uses
-them whether or not they are switched on as readings, and only listens: it never asks Spotify
-anything itself, except to download the small album picture from the address it is given."""
+Mintyserver sends them; with Home Assistant linked, ha.py makes the same five from its Spotify
+player. The board uses them whether or not they are switched on as readings, and never asks
+Spotify anything itself, except to download the small album picture from the address it is given."""
 import io
 import threading
 import time
@@ -29,10 +29,14 @@ class Playing:
     def pieces(self):
         """The five pieces from the first source that sends them: Mintyserver, then Home Assistant."""
         fp = self.app.feed.pieces
-        for src in ("m", "h"):
-            if self.app.feed.source_on(src) and (src + ":spotify.playing") in fp:
-                return {n: fp.get("%s:spotify.%s" % (src, n)) for n in NAMES}
-        return None
+        if self.app.feed.source_on("m") and "m:spotify.playing" in fp:
+            return {n: fp.get("m:spotify." + n) for n in NAMES}
+        return self.app.ha.spotify()
+
+    def _art_ok(self, url):
+        """Pictures come from an https address, or from the owner's own Home Assistant."""
+        own = self.app.settings["ha_url"]
+        return url.startswith("https://") or bool(own and self.app.ha.on() and url.startswith(own + "/"))
 
     def available(self):
         return self.pieces() is not None
@@ -46,7 +50,7 @@ class Playing:
         word = lambda n: (ps[n]["text"] if ps[n] and ps[n]["text"] != "--" else "")
         on = bool(ps["playing"]["value"] == 1 and not self.app.feed.stale(ps["playing"], now))
         st = {"track": word("track"), "artist": word("artist"), "playing": on, "pos": None, "length": None,
-              "art": word("art") if word("art").startswith("https://") else "",
+              "art": word("art") if self._art_ok(word("art")) else "",
               "paused": not on and ps["playing"]["text"] == "PAUSED" and not self.app.feed.stale(ps["playing"], now)}
         pr = ps["progress"]
         if pr and pr["value"] is not None and pr["max"]:
@@ -57,8 +61,8 @@ class Playing:
 
     def picture(self, url, size):
         """The album picture at this address, size x size, or None while it is not here yet.
-        It is fetched once, in the background, and only from an https address."""
-        if not url.startswith("https://"):
+        It is fetched once, in the background."""
+        if not self._art_ok(url):
             return None
         with self._lock:
             if url in self._art:

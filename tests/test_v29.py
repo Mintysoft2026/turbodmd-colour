@@ -41,14 +41,14 @@ def b(request, tmp_path, monkeypatch):
 
 def test_an_upgrade_keeps_everything_but_the_clock_switch(b):
     s = b.app.settings
-    assert s["schema"] == 9 and "clock_on" not in s.snapshot()
+    assert s["schema"] == 10 and "clock_on" not in s.snapshot()
     if not b.up:
         assert s["order"] == [["clock", 45], ["anim", 45]]
         return
     old = json.load(open(SAVED_BY_2_8_0))
     assert old["clock_on"] is False
     for k in old:
-        if k not in ("clock_on", "schema", "written_by"):
+        if k not in ("clock_on", "schema", "written_by", "feat_trains", "info_colours", "football_team") and not k.startswith("trains_"):
             assert s[k] == old[k], k
     assert "clock_on" not in Settings(s.path).snapshot()                             # and after a restart
 
@@ -87,15 +87,14 @@ def test_firmware_update_page(b):
     u = b.app.updater
     body = b.page("/updates")
     assert "<div class=title>Firmware update</div>" in body and "Firmware version <b>%s</b> installed" % VERSION in body
-    assert "latest firmware version" not in body                                     # not looked yet: no claim
+    assert "<div class=ucheck>Checking for updates... please wait</div>" in body
+    u.check = lambda: True
     u.latest = {"version": VERSION, "package": "x"}
-    assert "Your board is running the latest firmware version" in b.page("/updates")
+    assert json.loads(b.page("/api/firmware"))["available"] == ""
     u.error = "could not read it"
-    body = b.page("/updates")
-    assert "could not read it" in body and "latest firmware version" not in body
+    assert json.loads(b.page("/api/firmware"))["error"] == "Could not check for updates"
     u.error, u.latest = "", {"version": "9.9.9", "package": "x"}
-    body = b.page("/updates")
-    assert "Version <b>9.9.9</b> is available" in body and "latest firmware version" not in body
+    assert json.loads(b.page("/api/firmware"))["available"] == "9.9.9"
 
 
 def test_revert_page(b, tmp_path, monkeypatch):

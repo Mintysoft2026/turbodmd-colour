@@ -414,94 +414,6 @@ class ScrollScreen(Screen):
         return img
 
 
-class FreeTextScreen(Screen):
-    """Home Assistant "Screen text": ordinary text on the whole panel, any case, the biggest
-    size that fits (1 big line down to 3 small ones). Scrolls only if it still won't fit.
-    A | or a new line forces a line break."""
-    name = "text"
-    FONT = "builtin:VT323-Regular.ttf"
-    SIZES = (32, 24, 20, 16, 12)
-
-    def __init__(self, app, text):
-        super().__init__(app)
-        self.text = " ".join(fonts.plain(str(text), upper=False).replace("|", "\n").split(" "))
-        self.scroll = None
-        for size in self.SIZES:
-            font = fonts.truetype(self.FONT, size, app.media_dir)
-            lines = _wrap(self.text, font, self.W)
-            if not lines:
-                continue
-            pitch = _line_height(font) + (1 if size <= 16 else 2)
-            if pitch * len(lines) - (pitch - _line_height(font)) <= self.H:
-                self.lines, self.font, self.pitch = lines, font, pitch
-                break
-        else:
-            font = fonts.truetype(self.FONT, 20 if self.H >= 20 else 12, app.media_dir)
-            line = " ".join(self.text.split())
-            self.scroll = fonts.text_mask(line, font)
-            self.pass_ms = int((self.W + self.scroll.width) / 60.0 * 1000)    # 60 pixels a second
-        if self.scroll is None:
-            self.mask = Image.new("L", self.size, 0)
-            top = (self.H - (self.pitch * len(self.lines) - (self.pitch - _line_height(self.font)))) // 2
-            for i, ln in enumerate(self.lines):
-                if not ln:
-                    continue
-                m = fonts.text_mask(ln, self.font)
-                y = top + i * self.pitch + self.font.getbbox(ln)[1] - self.font.getbbox("Ag")[1]
-                self.mask.paste(m, ((self.W - m.width) // 2, max(0, y)))
-
-    def frame(self, ms):
-        fill = gfx.colour_fill(self.app.settings, self.size, ms)
-        img = self.blank()
-        if self.scroll is None:
-            img.paste(fill, (0, 0), self.mask)
-            return img
-        x = self.W - int((ms % self.pass_ms) * 60 / 1000)
-        m = Image.new("L", self.size, 0)
-        m.paste(self.scroll, (x, (self.H - self.scroll.height) // 2))
-        img.paste(fill, (0, 0), m)
-        return img
-
-
-def _line_height(font):
-    b = font.getbbox("Ag")
-    return b[3] - b[1]
-
-
-def _wrap(text, font, width):
-    """Word-wrap to the width, or None if one word alone is too wide."""
-    lines = []
-    for para in text.split("\n"):
-        cur = ""
-        for word in para.split():
-            t = (cur + " " + word).strip()
-            if font.getlength(t) <= width:
-                cur = t
-                continue
-            if font.getlength(word) > width:
-                return None
-            if cur:
-                lines.append(cur)
-            cur = word
-        lines.append(cur)
-    while lines and not lines[-1]:
-        lines.pop()
-    return lines or None
-
-
-class PictureScreen(Screen):
-    """Home Assistant "Picture": a still or animated picture scaled to the panel."""
-    name = "picture"
-
-    def __init__(self, app, frames, title=""):
-        super().__init__(app)
-        self.frames = frames
-        self.title = title
-
-    def frame(self, ms):
-        return self.frames.at(ms) if self.frames else self.blank()
-
-
 # ---------------- live info ----------------
 def weather_icon(kind, size=14, ms=0):
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
@@ -550,7 +462,7 @@ class WeatherScreen(InfoScreen):
         w, c, s = self.data, self.c, self.app.settings
         if not w:
             return img
-        tc = gfx.hex_rgb(s["weather_text_colour"], c.text) if s["info_colours"] == "mixed" else c.text
+        tc = gfx.hex_rgb(s["weather_text_colour"], c.text)
         draw_text(img, s["weather_place"][:12], 0, 0, c.head)
         icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
         img.paste(icon, (self.W - 16 - CORNER[0], 0), icon)
@@ -610,54 +522,81 @@ class NewsScreen(InfoScreen):
         return img
 
 
-class FootballScreen(InfoScreen):
+class ListScreen(InfoScreen):
+    """Short lines, three to a page like the readings: words on the left, a figure on the right."""
+    PITCH = 11
+    SHORT = {}
+
+    def __init__(self, app, page, length_ms):
+        super().__init__(app, page, length_ms)
+        self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
+
+    def lines(self):
+        """[(left, its colour, right, its colour)]"""
+        return []
+
     def frame(self, ms):
         img = self.blank()
-        f, c = self.data, self.c
-        if not f:
-            return img
-        y = 0
-        for key, label in (("last", "LAST "), ("next", "NEXT ")):
-            m = f.get(key)
-            if not m:
-                continue
-            live = m["when"] == "LIVE"
-            draw_text(img, "LIVE NOW" if live else label + m["when"], 0, y, c.head)
-            draw_text(img, m["text"], 0, y + 8, c.good if live else c.text, align=1)
-            y += 16
+        rows = self.lines()
+        pages = max(1, -(-len(rows) // self.rows))
+        n = min(pages - 1, int(ms * pages // max(1, self.length_ms)))
+        shown = rows[n * self.rows:(n + 1) * self.rows]
+        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + 7)) // 2)
+        for i, (left, lc, right, rc) in enumerate(shown):
+            y = top + i * self.PITCH
+            space = (self.W - (CORNER[0] if y < CORNER[1] else 0) + 1) // 6
+            if len(left) + len(right) + 1 > space:              # beside the mini clock: the short name, and no % sign
+                left = self.SHORT.get(left, left)
+                if len(left) + len(right) + 1 > space:
+                    right = right.rstrip("%")
+            room = space - (len(right) + 1 if right else 0)
+            draw_text(img, left[:max(0, room)], 0, y, lc)
+            if right:
+                draw_text(img, right, 0, y, rc, align=2)
         return img
 
 
-class TrainsScreen(InfoScreen):
+class FootballScreen(ListScreen):
+    """Today's matches: live scores in green, results and matches to come in white."""
+
+    def lines(self):
+        c = self.c
+        return [(text, c.good if state in ("live", "ht") else c.text, right, c.head)
+                for text, right, state in self.app.live.football_lines()]
+
+
+class StocksScreen(ListScreen):
+    """Each index or share: its level, and the change on the day in green or red. Dimmer when it
+    has not been possible to read it for a while."""
+    SHORT = {"FTSE250": "F250", "NASDAQ": "NDAQ", "S&P 500": "S&P", "CAC 40": "CAC", "NIKKEI": "NIKK"}
+
+    def lines(self):
+        c, out = self.c, []
+        for name, text, way, old in self.app.live.stock_lines():
+            col = c.good if way > 0 else c.warn if way < 0 else c.text
+            out.append((name, gfx.dim(c.head, 0.35) if old else c.head, text, gfx.dim(col, 0.35) if old else col))
+        return out
+
+
+class GoalScreen(Screen):
+    """GOAL! (or RED CARD) above the score, with a coloured tile beside the side it belongs to."""
+
+    def __init__(self, app, kind, match, side):
+        super().__init__(app)
+        self.name = "goal" if kind == "goal" else "red card"
+        self.kind, self.m, self.side = kind, match, side
+
     def frame(self, ms):
         img = self.blank()
-        t, c = self.data, self.c
-        if not t:
-            return img
-        draw_text(img, t["station"][:21], 0, 0, c.head)
-        rows = t["trains"]
-        if not rows:
-            draw_text(img, "NO TRAINS", 0, 12, c.warn, align=1)
-            return img
-        per = max(1, (self.H - 8) // 8)
-        # more rows than fit: page through them
-        page = (ms // 4000) % max(1, math.ceil(len(rows) / per))
-        y = 8
-        for tr in rows[page * per:(page + 1) * per]:
-            e = tr["etd"].upper()
-            col = c.text
-            if e == "ON TIME":
-                right = ("P" + tr["plat"]) if tr["plat"] else "OK"
-            elif e == "CANCELLED":
-                right, col = "CANC", c.warn
-            elif e == "DELAYED":
-                right, col = "LATE", c.warn
-            else:
-                right, col = e[:5], c.warn
-            room = 21 - 6 - len(right) - 1
-            draw_text(img, "%s %s" % (tr["std"], tr["dest"][:max(1, room)]), 0, y, c.text)
-            draw_text(img, right, 0, y, col, align=2)
-            y += 8
+        m, goal = self.m, self.kind == "goal"
+        col = gfx.GREEN if goal else gfx.RED
+        if not goal or ms > 4000 or int(ms // 400) % 2 == 0:             # GOAL! flashes for the first four seconds
+            draw_text(img, "GOAL!" if goal else "RED CARD", 0, 2, col, 2, align=1)
+        score = "%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"])
+        x = (self.W - text_width(score)) // 2
+        draw_text(img, score, x, 22, gfx.WHITE)
+        d, tx = ImageDraw.Draw(img), x - 11 if self.side == "h" else x + text_width(score) + 4
+        d.rectangle([tx, 22, tx + 6, 28], fill=col)
         return img
 
 
@@ -697,8 +636,6 @@ class FeedScreen(InfoScreen):
 
     def level_colour(self, level):
         c = self.c
-        if self.app.settings["info_colours"] == "red":
-            return c.text
         return {"ok": gfx.GREEN, "warn": gfx.AMBER, "alert": gfx.RED}.get(level, c.text)
 
     def row_text(self, p, lost=0):
@@ -749,7 +686,7 @@ class FeedScreen(InfoScreen):
 
 
 INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
-                "trains": TrainsScreen, "countdown": CountdownScreen, "feed": FeedScreen}
+                "stocks": StocksScreen, "countdown": CountdownScreen, "feed": FeedScreen}
 
 
 # ---------------- scoreboard, timers ----------------

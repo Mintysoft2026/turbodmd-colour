@@ -3,16 +3,16 @@
 People sign in on the board's own sign-in page and the browser keeps a pass (see sessions.py).
 Programs can still send the user name and password with each request (HTTP Basic)."""
 import base64
+import errno
 import hmac
 import json
 import os
-import re
-import shutil
+import tempfile
 import threading
 import urllib.parse
-import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .. import fonts, uploads
 from .. import sessions as sessmod
 from .. import wifi as wifimod
 from . import pages
@@ -200,54 +200,45 @@ def make_handler(app):
                     req.formlists.setdefault(k, []).append(v)
 
         def upload(self, req):
-            """PUT /files/upload?dir=gif/Arcade&name=x.gif  (the Files page sends one file at a time).
-            A .zip is unpacked into the folder."""
-            folder = req.query.get("dir", "")
-            name = os.path.basename(req.query.get("name", ""))
+            """PUT /files/upload?dir=gif/Arcade&name=x.gif  (the Add pages send one file at a time).
+            The file is checked before it is kept, and a .zip is unpacked: see uploads.py."""
+            answer = lambda code, **d: self.send(code, json.dumps(d), "application/json")
+            folder, name = req.query.get("dir", ""), os.path.basename(req.query.get("name", ""))
             root = os.path.realpath(app.media_dir)
             dest_dir = os.path.realpath(os.path.join(root, folder))
-            if not (dest_dir == root or dest_dir.startswith(root + os.sep)) or not name or name.startswith("."):
-                return self.send(400, json.dumps({"error": "bad folder or name"}), "application/json")
-            if not re.search(r"\.(gif|png|jpe?g|bmp|webp|ttf|otf|zip|txt)$", name, re.I):
-                return self.send(400, json.dumps({"error": "only pictures, fonts, .txt and .zip files"}), "application/json")
+            kind = uploads.folder_name(folder)
+            if not kind or not dest_dir.startswith(root + os.sep) or not name or name.startswith("."):
+                return answer(400, error="bad folder or name")
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > MAX_UPLOAD:
-                return self.send(400, json.dumps({"error": "file too big or empty"}), "application/json")
-            os.makedirs(dest_dir, exist_ok=True)
-            tmp = os.path.join(dest_dir, ".upload-" + name)
-            left = n
-            with open(tmp, "wb") as f:
-                while left > 0:
-                    chunk = self.rfile.read(min(1 << 16, left))
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    left -= len(chunk)
-            if left:
-                os.remove(tmp)
-                return self.send(400, json.dumps({"error": "upload cut short"}), "application/json")
-            if name.lower().endswith(".zip"):
-                count = 0
-                try:
-                    with zipfile.ZipFile(tmp) as z:
-                        for m in z.infolist():
-                            if m.is_dir() or not re.search(r"\.(gif|png|jpe?g|bmp|webp|ttf|otf)$", m.filename, re.I):
-                                continue
-                            target = os.path.realpath(os.path.join(dest_dir, m.filename))
-                            if not target.startswith(dest_dir + os.sep):
-                                continue
-                            os.makedirs(os.path.dirname(target), exist_ok=True)
-                            with z.open(m) as src, open(target, "wb") as dst:
-                                shutil.copyfileobj(src, dst)
-                            count += 1
-                finally:
+                return answer(400, error="the file is empty." if n <= 0 else "it is too big.")
+            os.makedirs(os.path.join(root, folder.split("/")[0]), exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=".upload-", dir=root)
+            try:
+                left = n
+                with os.fdopen(fd, "wb") as f:
+                    while left > 0:
+                        chunk = self.rfile.read(min(1 << 16, left))
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        left -= len(chunk)
+                if left:
+                    return answer(400, error="the upload was cut short.")
+                os.chmod(tmp, 0o644)
+                added, refused = uploads.add(tmp, name, dest_dir, kind)
+            except OSError as e:
+                app.log.add("Upload of %s failed: %s" % (name, e))
+                return answer(500, error="the card is full." if e.errno == errno.ENOSPC else "it could not be saved on the card.")
+            finally:
+                if os.path.exists(tmp):
                     os.remove(tmp)
+            if added:
                 app.library.scan()
-                app.log.add("Unpacked %d files from %s into %s" % (count, name, folder or "/"))
-                return self.send(200, json.dumps({"ok": True, "files": count}), "application/json")
-            os.replace(tmp, os.path.join(dest_dir, name))
-            app.library.scan()
-            return self.send(200, json.dumps({"ok": True}), "application/json")
+                fonts._load.cache_clear()
+                app.log.add("Added %d file%s from %s to %s" % (added, "" if added == 1 else "s", name, folder))
+                app.changed()
+            return answer(200, added=added, refused=[{"name": a, "why": b} for a, b in refused[:uploads.MAX_REASONS]], more=max(0, len(refused) - uploads.MAX_REASONS))
 
         def static(self, name, keep=False):
             """keep: the address carries the version (?v=), so the phone need never ask for the file again."""

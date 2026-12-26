@@ -130,7 +130,7 @@ def text(name, value, label="", size=20, typ="text", extra=""):
 
 
 def secret(name, is_set, label, size=24):
-    ph = "set: leave blank to keep" if is_set else "not set"
+    ph = "*****" if is_set else ""
     return pw_field(name, label, "new-password", size, ph) + (check(name + "__clear", False, "<small>clear</small>") if is_set else "")
 
 
@@ -163,7 +163,9 @@ def routes(app):
         a = req.arg("a")
         back = req.arg("back", "/")
         if a == "message":
-            app.command("message", req.arg("text"), "web page")
+            app.bright.wake()
+            app.send_text(req.arg("text"))
+            app.log_message("web page")
         elif a == "mode":
             {"note": lambda: (app.engine.enter_note(), app.engine._arm_hold()), "dmd": app.engine.exit_note,
              "toggle": app.engine.toggle_note}.get(req.arg("m"), lambda: None)()
@@ -266,40 +268,45 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
             "<select name=ssid>%s</select>" % (nets or "<option value=''>(no networks found)</option>"),
             pw_field("password", "Wi-Fi password", "off", 20), text("country", "GB", "Country", 3),
-            pw_field("admin", "New admin password (leave empty to keep the one you have)", "new-password", 16), esc(s["admin_user"]))
+            pw_field("admin", "Admin password", "new-password", 16, "*****"), esc(s["admin_user"]))
         return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Firmware update (called Updates before 2.9.0) ----------------
-    # The version, what is new in at most four lines, and the button that finishes the page at
-    # the bottom of the screen. Revert is on the hidden /revert page (diag_pages.py).
+    # The page asks the board to look for a new version when it opens and every 30 seconds while
+    # it stays open (/api/firmware). Revert is on the hidden /revert page (diag_pages.py).
     def updates(req):
-        from ..updates import summary_lines
         u = app.updater
         if req.method == "POST":
-            a = req.arg("a")
-            if a == "check":
-                u.check()
-            elif a == "install" and u.available():
+            if req.arg("a") == "install" and u.available():
                 if s["skip_version"] == u.latest["version"]:
                     s.update({"skip_version": ""})
                 u.install(u.latest)
                 return install_page(u.latest["version"])
             return ("redirect", "/updates")
-        parts = ["<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>" % VERSION]
-        if u.error:
-            parts.append("<div class=\"urow bad-t\">%s</div>" % esc(u.error))
-        avail = bool(u.latest and u.available())
-        if avail:
-            lines, more = summary_lines(u.latest.get("notes", ""))
-            parts.append("<div class=urow>Version <b>%s</b> is available%s%s</div>" % (
-                esc(u.latest["version"]),
-                "<ul class=ulist>%s</ul>" % "".join("<li>%s</li>" % esc(ln) for ln in lines) if lines else "",
-                "<div class=umore>and other changes</div>" if more else ""))
-        elif u.latest and not u.error:
-            parts.append("<div class=uok>Your board is running the latest firmware version</div>")
-        parts.append("<form method=post action=/updates class=actbar><button class=send name=a value=%s>%s</button></form>" % (
-            ("install", "Install version %s" % esc(u.latest["version"])) if avail else ("check", "Check for updates")))
-        return page("Firmware update", "".join(parts), "/updates", one=True, heading=False)
+        body = """<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>
+<div id=fw><div class=ucheck>Checking for updates... please wait</div></div>
+<form method=post action=/updates class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button></form>
+<script>(function(){var box=document.getElementById("fw"),btn=document.getElementById("fwb"),last="",wait=false;
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
+function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent="";btn.hidden=!d.available;
+if(d.available){var l=el("div","uok","Firmware version ");l.appendChild(el("b","",d.available));l.appendChild(document.createTextNode(" available - please update now"));box.appendChild(l);
+if(d.lines.length){var u=el("ul","ulist");d.lines.forEach(function(t){u.appendChild(el("li","",t))});box.appendChild(u)}
+if(d.more)box.appendChild(el("div","umore","and other changes"))}
+else if(d.error)box.appendChild(el("div","uok st-bad",d.error));
+else box.appendChild(el("div","uok","Your board is running the latest firmware version"))}
+function ask(){if(wait||document.hidden)return;wait=true;fetch("/api/firmware",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
+.then(function(d){wait=false;show(d)}).catch(function(){wait=false;if(!last)show({available:"",error:"Could not check for updates"});last=""})}
+ask();setInterval(ask,30000)})()</script>""" % VERSION
+        return page("Firmware update", body, "/updates", one=True, heading=False)
+
+    def api_firmware(req):
+        """Looks for a new version now (once for several open pages) and says what there is."""
+        from ..updates import summary_lines
+        u = app.updater
+        u.check_now()
+        lines, more = summary_lines(u.latest.get("notes", "")) if u.available() else ([], False)
+        return {"installed": VERSION, "available": u.latest["version"] if u.available() else "", "lines": lines, "more": more,
+                "error": "Could not check for updates" if u.error else ""}
 
     # ---------------- About (called Info before 2.8.0) ----------------
     def info(req):
@@ -311,7 +318,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
 <li>The original DMD clock by aje_fr and the RpiTe@m (neo-arcadia.com), whose features and look this app follows with its own code.
 Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 <li>Fonts: Press Start 2P (CodeMan38), Silkscreen (Jason Kottke), VT323 (Peter Hull), all SIL Open Font Licence.</li>
-<li>Weather data by Open-Meteo.com (CC BY 4.0). Rail data from the Rail Data Marketplace. Football data by football-data.org.</li>
+<li>Weather data by Open-Meteo.com (CC BY 4.0). Football data provided by the Football-Data.org API.</li>
 </ul></div>""" % (APP_NAME, VERSION, esc(system.board_id()), esc(system.model()))
         return page("About", body, "/info", one=True)
 
@@ -324,10 +331,8 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         return {"on": bool(app.engine.playing), "can": app.playing.available()}
 
     def api_state(req):
-        st = app.mqtt.state()
-        st["note_mode"] = app.engine.note_mode
-        st["version"] = VERSION
-        return st
+        return {"brightness": app.bright.current(), "display": app.engine.display_mode(), "showing": app.engine.showing(),
+                "note_mode": app.engine.note_mode, "version": VERSION}
 
     from . import diag_pages, display_pages, feeds_pages, files_pages, home_pages, panel_pages, wifi_pages
     return {
@@ -344,5 +349,5 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         "/setup": (setup, "setup"), "/updates": (updates, False),
         "/info": (info, False),
         "/preview.png": (preview, False), "/api/state": (api_state, False), "/api/playing": (api_playing, False),
-        "/api/update": (lambda req: app.updater.progress_state(), False),
+        "/api/firmware": (api_firmware, False), "/api/update": (lambda req: app.updater.progress_state(), False),
     }

@@ -122,6 +122,8 @@ class Updater:
         self.latest = None          # parsed latest.json
         self.error = ""
         self.checked_at = 0
+        self.tried_at = 0
+        self._checking = threading.Lock()
         self.busy = False
         self.progress = None
         self.last_auto_try = 0
@@ -176,7 +178,7 @@ class Updater:
     # ---- checking ----
     def check(self):
         url = self.app.settings["update_url"]
-        self.error = ""
+        before, self.error = self.error, ""
         if not url:
             self.error = "no update address set"
             return False
@@ -188,14 +190,23 @@ class Updater:
                 raise ValueError("not in the expected format")
             if not product_ok(d):
                 raise ValueError("that address is for a different product (%s), not %s" % (d.get("product"), PRODUCT))
+            if not self.latest or self.latest["version"] != d["version"]:     # the update page checks every 30 seconds
+                self.app.log.add("Update check: latest is v%s" % d["version"])
             self.latest = d
             self.checked_at = time.time()
-            self.app.log.add("Update check: latest is v%s" % d["version"])
             return True
         except Exception as e:
             self.error = "could not read %s: %s" % (url, e)
-            self.app.log.add("Update check: " + self.error)
+            if self.error != before:
+                self.app.log.add("Update check: " + self.error)
             return False
+
+    def check_now(self, fresh_s=20):
+        """For the Firmware update page: a check, unless one was made a moment ago or a version is installing."""
+        with self._checking:
+            if not self.busy and time.time() - self.tried_at >= fresh_s:
+                self.tried_at = time.time()
+                self.check()
 
     def available(self):
         return bool(self.latest and cmp_version(self.latest["version"], VERSION) > 0)
@@ -232,13 +243,14 @@ class Updater:
         return not self.busy and not self.trial
 
     def check_in(self):
-        """Once a day: this board's ID, product and version, sent to the address the update
-        feed gives ("checkin"). Nothing else is sent, and a failure changes nothing."""
+        """Once a day: this board's ID, product, version and whether it uses Home Assistant, sent to
+        the address the update feed gives ("checkin"). Nothing else is sent, and a failure changes nothing."""
         url = (self.latest or {}).get("checkin")
         if not isinstance(url, str) or not url.startswith("https://"):
             return False
         try:
-            body = json.dumps({"id": system.board_id(), "product": PRODUCT, "version": VERSION}).encode()
+            body = json.dumps({"id": system.board_id(), "product": PRODUCT, "version": VERSION,
+                               "ha": self.app.ha.on()}).encode()
             req = urllib.request.Request(url, data=body, method="POST",
                                          headers={"Content-Type": "application/json", "User-Agent": "TurboDMD-Colour/" + VERSION})
             with urllib.request.urlopen(req, timeout=15) as r:

@@ -97,7 +97,7 @@ def test_every_page_opens_and_fits_the_rules(board):
 def test_upgrade_keeps_settings_and_drops_the_key(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 9 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
+    assert s["schema"] == 10 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
     assert s["note_text_colour"] == "#fff0c8" and screens.NoteScreen(app, [], 100, note.blank()).text_rgb == (255, 240, 200)
     state = os.path.dirname(s.path)
     if not up:
@@ -113,7 +113,7 @@ def test_upgrade_keeps_settings_and_drops_the_key(board):
     # the file 2.5.0 wrote is kept twice: for Revert, and as the layout changed
     before = json.load(open(SAVED_BY_2_5_0))
     assert json.load(open(os.path.join(state, "settings.before-%s.json" % VERSION))) == before
-    assert json.load(open(os.path.join(state, "settings.before-schema-9.json"))) == before
+    assert json.load(open(os.path.join(state, "settings.before-schema-10.json"))) == before
     assert len(app.scheduled.list()) == 1 and app.scheduled.list()[0]["text"] == "HAPPY BIRTHDAY"
     # starting again does not take a second copy over the first
     s.update({"brightness": 40})
@@ -165,31 +165,28 @@ def test_summary_is_four_short_lines():
     assert len(got) == 4 and more and all(len(g) <= 60 for g in got)
 
 
-def test_updates_page(board, tmp_path):
+def test_updates_page(board, tmp_path, monkeypatch):
     app, base, _up = board
     body = page(base, "/updates")
     assert "Firmware version <b>%s</b> installed" % VERSION in body and "<h1>" not in body and "class=one" in body
     for gone in ("Where updates come from", "Raspberry Pi OS", "Update address", "Install updates automatically", "Installed here",
                  "Go back to an earlier version", "Or download", "on trial", "<pre>", "Switch back", "Revert", "<fieldset"):
         assert gone not in body, gone
-    assert body.count("<button") == 1 and "<button class=send name=a value=check>Check for updates</button>" in body
+    assert body.count("<button") == 1 and "class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button>" in body
+    monkeypatch.setattr(app.updater, "check", lambda: True)
+    look = lambda: json.loads(get(base + "/api/firmware")[1])
     offer(app, "Changes to the clock\nChanges to colour picking\nChanges to messages\nChanges to fonts\nand other changes")
     with_previous(app, tmp_path)
     body = page(base, "/updates")
-    assert "Version <b>9.9.9</b> is available" in body and body.count("<li>") == 4
-    assert "<li>Changes to the clock</li>" in body and "<div class=umore>and other changes</div>" in body
+    d = look()
+    assert d["available"] == "9.9.9" and len(d["lines"]) == 4 and d["lines"][0] == "Changes to the clock" and d["more"] is True
     assert "Revert" not in body and "Revert to version 2.5.0</button>" in page(base, "/revert")      # 2.9.0: on its own hidden page
-    assert "<button class=send name=a value=install>Install version 9.9.9</button>" in body and body.count("<button") == 1
     for gone in ("installs by itself", "released", "Check for updates"):
         assert gone not in body, gone
     offer(app, "Changes to the clock\nChanges to messages")
-    body = page(base, "/updates")
-    assert body.count("<li>") == 2 and "and other changes" not in body
-    offer(app, "<script>alert(1)</script>")
-    assert "<script>alert" not in page(base, "/updates")
+    assert len(look()["lines"]) == 2 and look()["more"] is False
     offer(app, "nothing new", version=VERSION)
-    body = page(base, "/updates")
-    assert "<div class=uok>Your board is running the latest firmware version</div>" in body and "<li>" not in body and "Check for updates" in body
+    assert look() == {"installed": VERSION, "available": "", "lines": [], "more": False, "error": ""}
     # the settings the panel took away are still what the board uses
     assert app.settings["auto_update"] is True and app.settings["update_url"].endswith("/turbodmd-colour/latest.json")
     post(base, "/updates", a="save", url="http://evil.example/latest.json")
@@ -258,7 +255,7 @@ def test_a_version_that_fails_its_trial_gets_the_earlier_settings_too(board, tmp
     assert os.path.realpath(str(tmp_path / "opt" / "current")).endswith(os.path.join("versions", "2.5.0"))
     now = json.load(open(s.path))
     assert now["skip_version"] == VERSION and not os.path.exists(os.path.join(state, "trial"))
-    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 9)
+    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 10)
 
 
 def test_older_settings_are_not_copied_when_a_newer_version_left_them(tmp_path):
@@ -387,9 +384,9 @@ def test_vestaboard_message_can_be_scheduled(board):
         assert isinstance(e.note_screen, MessageScreen)
 
 
-def test_home_assistant_messages_still_use_the_grid(board):
+def test_messages_from_the_action_address_use_the_grid(board):
     app, _base, _up = board
     app.settings.update({"flip_effect": True, "hold_min": 3})
-    app.command("message", "HELLO HA", "Home Assistant")
+    post(_base, "/action", a="message", text="HELLO HA")
     assert isinstance(app.engine.note_screen, screens.NoteScreen) and note.board_text(app.engine.board) == "HELLO HA"
     assert 175 <= app.engine.hold_until - time.time() <= 180

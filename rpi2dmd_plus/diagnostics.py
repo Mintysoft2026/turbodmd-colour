@@ -3,7 +3,9 @@ email link to support."""
 import time
 
 from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
+from .settings import SECRET_KEYS
 
+NAMES = {"stocks": "Stock market"}
 SUPPORT_EMAIL = "support@mintysoft.com"
 
 
@@ -40,18 +42,18 @@ def problems(app):
     r = system.service_restarts()
     if r:
         p.append("The app has restarted by itself %d time(s) since the Pi started (see the event log)." % r)
-    if s["feat_mqtt"] and not app.mqtt.connected:
-        p.append("The MQTT connection (Home Assistant and the data feed) is turned on but not connected: %s. Check the address, user name and password: Feeds on Home, then the last row." % app.mqtt.status())
-    if s["feat_feed"] and not s["feat_mqtt"]:
-        p.append("The data feed is on but the MQTT connection is off, so no readings can arrive. Switch the connection on: Feeds on Home, then the last row.")
-    for page in ("weather", "news", "football", "trains"):
+    if s["feat_feed"] and not s["mqtt_host"]:
+        p.append("Mintyserver feeds have no broker address. Type it under Feeds, Mintyserver feeds, Connection information.")
+    elif s["feat_mqtt"] and not app.mqtt.connected:
+        p.append("Mintyserver feeds are not connected: %s. Check the address, user name and password: Feeds, Mintyserver feeds, Connection information." % app.mqtt.status())
+    if app.ha.on() and app.ha.error:
+        p.append("Home Assistant feeds: %s. Check Feeds, Home Assistant feeds, Connection information." % app.ha.error)
+    for page in app.live.FETCHED:
         e = app.live.err.get(page, "")
-        if s["feat_" + page] and e and not e.startswith("ok"):
-            p.append("%s: %s" % (page.capitalize(), e))
-    if s["feat_football"] and not s["football_key"]:
+        if app.live.feature(page) and e and not e.startswith("ok"):
+            p.append("%s: %s" % (NAMES.get(page, page.capitalize()), e))
+    if app.live.feature("football") and not s["football_key"]:
         p.append("Football is on but has no football-data.org key.")
-    if s["feat_trains"] and not s["trains_key"]:
-        p.append("Trains is on but has no Rail Data key.")
     if app.updater.error:
         p.append("Updates: " + app.updater.error)
     if s["admin_password"] in STARTING_PASSWORDS:
@@ -93,14 +95,16 @@ def report(app):
         "preview only" if app.backend.name == "preview" else "LED panels", app.size[0], app.size[1], s["panel_chain"], s["panel_parallel"], s["panel_cols"], s["panel_rows"],
         s["gpio_slowdown"], s["pwm_bits"], s["rgb_order"], s["multiplexing"], s["row_addr_type"], app.engine.fps_measured))
     add("Brightness: %s" % app.bright.status())
-    add("Colour: %s %s, info colours %s" % (s["colour_mode"], s["colour"], s["info_colours"]))
+    add("Colour: %s %s" % (s["colour_mode"], s["colour"]))
     add("Animations: %d in %d folders (%d in rotation)" % (
         app.library.total, len(app.library.categories), len(app.library.pool(s["gif_categories"], s["gif_off"]))))
     add("Showing: %s" % app.engine.showing())
-    add("Home Assistant: %s" % app.mqtt.status())
+    add("Home Assistant: %s" % app.ha.status())
+    add("Mintyserver connection: %s" % app.mqtt.status())
     add("Data feed: %s" % app.feed.status())
-    for page in ("weather", "news", "football", "trains"):
-        add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if s["feat_" + page] else "off"))
+    add("Built-in feeds: %s" % ("on" if s["builtin_on"] else "off"))
+    for page in app.live.FETCHED:
+        add("%s: %s" % (NAMES.get(page, page.capitalize()), (app.live.err.get(page) or "waiting for first fetch") if app.live.feature(page) else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))
     add("Updates: %s (automatic %s)" % (s["update_url"], "on" if s["auto_update"] else "off"))
     u = app.updater
@@ -111,7 +115,7 @@ def report(app):
     L += app.log.lines(60)
     text = "\n".join(L)
     # belt and braces: no secret may ever appear in a report
-    for k in ("admin_password", "openweather_key", "football_key", "trains_key", "mqtt_password"):
+    for k in sorted(SECRET_KEYS):
         v = s[k]
         if v and len(str(v)) >= 4 and v not in STARTING_PASSWORDS:      # a starting password is no secret (and is part of the product's name)
             text = text.replace(str(v), "***")

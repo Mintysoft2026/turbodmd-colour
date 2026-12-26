@@ -64,7 +64,7 @@ def test_the_manager_is_four_rows(board):
     assert (body.index("<b>Add animations</b>") < body.index("<b>Add fonts</b>") < body.index("<b>Installed animations</b>")
             < body.index("<b>Installed fonts</b>"))
     assert "8 folders · 11 animations" in body and "6 fonts" in body
-    for gone in ("GIF", "Settings file", "View the settings", "Look again", "Ticked folders play", "Media folder"):
+    for gone in ("Settings file", "View the settings", "Look again", "Ticked folders play", "Media folder"):
         for p in ("/files", "/files/add", "/files/folders", "/files/fonts"):
             assert gone not in page(base, p), (gone, p)
 
@@ -72,7 +72,7 @@ def test_the_manager_is_four_rows(board):
 def test_upload_page(board):
     app, base, _up = board
     body = page(base, "/files/add")
-    assert "Drop files here" in body and ">Halloween</option>" in body and "Or a new folder" in body and "onts" not in body.split("<div class=title>")[1].split("<script>")[0]
+    assert "Drop files here" in body and ">Halloween</option>" in body and body.index(">New folder</option>") < body.index(">Halloween</option>") and "onts" not in body.split("<div class=title>")[1].split("<script>")[0]
     assert "Drop files here" in page(base, "/files/addfonts")
     req = __import__("urllib.request").request.Request(base + "/files/upload?dir=fonts&name=New.ttf", method="PUT",
                                                        data=open(os.path.join(app.media_dir, "fonts", "Polices", "Chunky.ttf"), "rb").read())

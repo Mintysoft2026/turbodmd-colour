@@ -1,4 +1,4 @@
-"""The data feed: ready-made pieces from Mintyserver (or a Home Assistant automation) over MQTT,
+"""The data feed: ready-made pieces from Mintyserver over MQTT (Home Assistant's come from ha.py),
 shown with the other feeds. Follows shared-contract.md v0.3, section 3.
 
   Topic    <feed prefix>/<item id>      retained, one piece per message, at most 300 bytes
@@ -86,7 +86,7 @@ class Feed:
         return True
 
     def update(self, item, payload, src="m"):
-        """src: "m" a reading from Mintyserver, "h" one from Home Assistant. Each can list 60; 24 can be switched on."""
+        """A reading from Mintyserver ("m"). 60 can be listed; 24 can be switched on."""
         key = src + ":" + item
         if not payload.strip():
             with self._lock:
@@ -112,6 +112,24 @@ class Feed:
         if new:
             self._meet(key, park)
         self.app.changed()
+
+    def put(self, piece):
+        """A new value for a reading Home Assistant has already listed."""
+        with self._lock:
+            if piece["key"] in self.pieces:
+                self.pieces[piece["key"]] = piece
+
+    def replace(self, src, pieces):
+        """The whole list of one source."""
+        with self._lock:
+            self.pieces = {k: p for k, p in self.pieces.items() if p["src"] != src}
+            self.pieces.update((p["key"], p) for p in pieces)
+        self.app.changed()
+
+    def forget(self, src, test):
+        """Take readings off the list (the bin on the Home Assistant pages)."""
+        with self._lock:
+            self.pieces = {k: p for k, p in self.pieces.items() if p["src"] != src or not test(p)}
 
     def _meet(self, key, park=False):
         """A reading the board has not met before arrives switched off (2.5.0), so the 24 squares
@@ -184,7 +202,7 @@ class Feed:
     def list(self):
         """Pieces lowest order first (ties by id)."""
         with self._lock:
-            return sorted(self.pieces.values(), key=lambda p: (p["order"], p["id"]))
+            return sorted(self.pieces.values(), key=lambda p: (p["src"] == "h", p["order"], p.get("full", "").lower(), p["id"]))
 
     def count(self, src=None):
         with self._lock:
@@ -192,13 +210,18 @@ class Feed:
 
     def source_on(self, src):
         s = self.app.settings
-        return bool(s["feat_feed"]) if src == "m" else bool(s["use_ha"])
+        return bool(s["feat_feed"]) if src == "m" else bool(s["use_ha"] and s["ha_linked"])
+
+    def picked(self, piece):
+        """The reading's own switch. Mintyserver's are on unless switched off, Home Assistant's off unless switched on."""
+        s = self.app.settings
+        return piece["key"][2:] in s["ha_on"] if piece["src"] == "h" else piece["key"] not in s["feed_items_off"]
 
     def is_on(self, piece):
         """Switched on by the owner: its source, its group and the reading itself."""
         s = self.app.settings
         return (self.source_on(piece["src"]) and piece["group"] not in s["feed_groups_off"]
-                and piece["key"] not in s["feed_items_off"])
+                and self.picked(piece))
 
     def shown(self):
         """The readings the panel shows: only the ones switched on, lowest order first, 24 at most."""
@@ -215,11 +238,10 @@ class Feed:
 
     def room_for(self, kind, key):
         """True if switching this group ("g") or reading ("i") on still fits in the 24 squares."""
-        s = self.app.settings
         if kind == "g":
-            add = sum(1 for p in self.list() if p["group"] == key and self.source_on(p["src"]) and p["key"] not in s["feed_items_off"])
+            add = sum(1 for p in self.list() if p["group"] == key and self.source_on(p["src"]) and self.picked(p))
         else:
-            add = sum(1 for p in self.list() if p["key"] == key and self.source_on(p["src"]) and p["group"] not in s["feed_groups_off"])
+            add = sum(1 for p in self.list() if p["key"] == key and self.source_on(p["src"]) and not self.is_on(p))
         return sum(1 for p in self.list() if self.is_on(p)) + add <= MAX_SHOWN
 
     def groups(self, src):
@@ -230,12 +252,12 @@ class Feed:
                 continue
             if p["group"] not in seen:
                 seen[p["group"]] = []
-                out.append((p["group"], group_name(p["group"].split(":", 1)[1]), seen[p["group"]]))
+                out.append((p["group"], p.get("gname") or group_name(p["group"].split(":", 1)[1]), seen[p["group"]]))
             seen[p["group"]].append(p)
         return out
 
     def stale(self, piece, now=None):
-        if self.server == "offline":
+        if self.server == "offline" and piece.get("src") != "h":
             return True
         if piece["ts"] is None or piece["stale_after_s"] is None:
             return False
@@ -248,7 +270,7 @@ class Feed:
         if not s["feat_feed"]:
             return "off"
         if not s["feat_mqtt"]:
-            return "on, but the MQTT connection is switched off"
+            return "on, but it has no broker address"
         prefix = clean_prefix(s["feed_prefix"])
         if not prefix:
             return "on, but the feed topic is not usable"

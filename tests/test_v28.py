@@ -24,10 +24,10 @@ HERE = os.path.dirname(__file__)
 SAVED_BY_2_7_0 = os.path.join(HERE, "data", "settings-saved-by-2.7.0.json")
 
 HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/builtin",
-        "/feeds/setup", "/feeds/connection"]
+        "/feeds/source?src=h"]
 SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/wifi/password",
             "/wifi/name", "/wifi/timezone", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
-            "/settings/panel", "/settings/panel/more", "/settings/splash"]
+            "/settings/panel", "/settings/panel/more", "/settings/splash", "/settings/miniclock"]
 
 
 class Board:
@@ -105,7 +105,7 @@ def test_the_rows_of_each_menu(b):
     home = rows(b.page("/"))
     assert [r for r in home if r != "Change the password"] == ["Display order", "Feeds", "Display a custom message"]
     assert rows(b.page("/display")) == ["Display brightness", "Dark period"]
-    assert rows(b.page("/settings")) == ["Clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
+    assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
                                            "Diagnostics", "Splash screen"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
     assert rows(b.page("/diag")) == ["Panel tests", "Status report", "Display panel hardware", "Settings readout", "Pause, restart or shut down"]
@@ -121,7 +121,7 @@ def test_what_to_display_is_gone(b):
 # ---------------- animations: the Display order is their only switch ----------------
 def test_animations_that_were_off_stay_off_and_can_be_switched_on(b):
     s = b.app.settings
-    assert s["schema"] == 9 and "spotify_art" not in s.snapshot()
+    assert s["schema"] == 10 and "spotify_art" not in s.snapshot()
     if not b.up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["gif_on"] is True
         return
@@ -146,17 +146,6 @@ def test_an_owner_with_animations_on_keeps_the_step(tmp_path):
     assert Settings(str(tmp_path / "settings.json"))["order"] == [["clock", 45]]
 
 
-def test_home_assistants_animations_switch_adds_the_step(b):
-    s = b.app.settings
-    s.update({"gif_on": False, "order": [["clock", 45], ["builtin", 60]]})
-    b.app.set_feature("animations", True)
-    assert s["gif_on"] is True and s["order"] == [["clock", 45], ["builtin", 60], ["anim", 45]]
-    b.app.set_feature("animations", True)
-    assert len(s["order"]) == 3
-    full = [["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45], ["clock", 45], ["builtin", 45]]
-    assert order.with_animations(full) == full[:7] + [["anim", 45]]
-
-
 # ---------------- Diagnostics ----------------
 def test_panel_tests(b):
     body = b.page("/settings/tests")
@@ -173,11 +162,11 @@ def test_panel_tests(b):
 
 
 def test_report_and_readout(b):
-    b.app.settings.update({"trains_key": "SECRET-TRAINS"})
+    b.app.settings.update({"football_key": "SECRET-FOOT", "ha_token": "SECRET-HA"})
     rep, out = b.page("/diag/report"), b.page("/diag/readout")
     assert "Board ID: TC-" in rep and "Send report by email" in rep and "/diag.txt" in rep
     assert "brightness" in out
-    assert "SECRET-TRAINS" not in rep + out
+    assert "SECRET-" not in rep + out
     if b.up:                                               # (a new board's password is also part of its name)
         assert b.pw not in rep + out
     assert "Sign out" in b.page("/diag")

@@ -64,12 +64,12 @@ def page(base, path):
 def test_brightness_is_80_and_an_old_schedule_becomes_the_dark_period(board):
     app, _base, up = board
     s = app.settings
-    assert s["brightness"] == 80 and s["schema"] == 9
+    assert s["brightness"] == 80 and s["schema"] == 10
     if up:
         assert (s["dark_on"], s["dark_from"], s["dark_to"]) == (True, "01:00", "06:00")
         assert app.bright.scheduled(THREE_AM) == 0 and app.bright.scheduled(NOON) == 80
         assert s["night_theme_on"] is False and s["schedule_on"] is False
-        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-9.json"))
+        assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-10.json"))
     else:
         assert s["dark_on"] is False and app.bright.scheduled(THREE_AM) == 80
 
@@ -281,10 +281,6 @@ def test_new_readings_arrive_switched_off(board):
     assert "m:lexus.doors" not in s["feed_items_off"] and "lexus.doors" in [p["id"] for p in f.shown()]
     again = Settings(s.path)
     assert "m:lexus.doors" in again["feed_items_seen"] and again["feed_learn_until"] == 0
-    # Home Assistant readings follow the same rule
-    s.update({"use_ha": True})
-    f.update("hall.temp", piece("19C", 5), "h")
-    assert "h:hall.temp" in s["feed_items_off"] and f.on_of("h") == (0, 1)
 
 
 def test_a_board_that_never_used_the_feed_does_not_learn(tmp_path):

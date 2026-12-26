@@ -138,7 +138,7 @@ def _live(tmp_path, monkeypatch=None):
 
     class S(dict):
         pass
-    s = S(feat_weather=True, feat_news=True, feat_football=True, feat_trains=True, feat_countdown=False)
+    s = S(feat_weather=True, feat_news=True, feat_football=True, feat_stocks=True, builtin_on=True, feat_countdown=False)
 
     class Log:
         def add(self, *_):
@@ -178,13 +178,13 @@ def test_daily_allowance_then_saved_data_until_tomorrow(tmp_path):
         if L.poll("news", t + i * 36):
             n += 1
     assert n == L.DAY["news"] and "requests are used" in L.err["news"]        # the gap slowed it, then the day's allowance stopped it
-    L.GAP = dict(L.GAP, trains=1)                                             # and with no gap at all, the day's allowance still holds
+    L.GAP = dict(L.GAP, weather=1)                                             # and with no gap at all, the day's allowance still holds
     n = 0
     for i in range(2000):
-        if L.poll("trains", t + i * 36):
+        if L.poll("weather", t + i * 36):
             n += 1
-    assert n == L.DAY["trains"] and "requests are used" in L.err["trains"] and "trains" in L.data
-    assert L.poll("trains", t + 2 * day) is True                               # a new day, a new allowance
+    assert n == L.DAY["weather"] and "requests are used" in L.err["weather"] and "weather" in L.data
+    assert L.poll("weather", t + 2 * day) is True                               # a new day, a new allowance
 
 
 def test_limits_and_data_survive_a_restart(tmp_path):
@@ -199,9 +199,18 @@ def test_only_the_changed_feed_is_asked_again(tmp_path):
     L = _live(tmp_path)
     L.next = {p: 999 for p in L.PAGES}
     L.refetch_soon(["news"])
-    assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["trains"] == 999
+    assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["stocks"] == 999
 
 
-def test_trains_are_asked_every_ten_minutes():
-    from rpi2dmd_plus import live
-    assert live.Live.EVERY["trains"] == 10 and live.Live.GAP["trains"] == 600
+def test_old_folder_choice_is_converted(tmp_path):
+    import json, os
+    from rpi2dmd_plus.app import App
+    st = tmp_path / "state"
+    os.makedirs(st)
+    for f in ("Halloween", "Pinball"):
+        os.makedirs(tmp_path / "media" / "gif" / f)
+        from PIL import Image
+        Image.new("RGB", (8, 8)).save(str(tmp_path / "media" / "gif" / f / "A.gif"))
+    (st / "settings.json").write_text(json.dumps({"gif_categories": ["Pinball"]}))
+    a = App(str(st), str(tmp_path / "media"), simulate=True)
+    assert a.settings["gif_categories"] == [] and a.settings["gif_off"] == ["Halloween"]

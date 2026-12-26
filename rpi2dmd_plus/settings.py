@@ -14,11 +14,11 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 9
+SCHEMA = 10
 
 SECRET_KEYS = {
-    "admin_password", "openweather_key", "football_key", "trains_key",
-    "mqtt_password",
+    "admin_password", "openweather_key", "football_key",
+    "mqtt_password", "ha_token",
 }
 
 DEFAULTS = {
@@ -71,7 +71,6 @@ DEFAULTS = {
     "colour_mode": "one",             # one, fire, traffic (red-amber-green), gradient, rainbow
     "colour": "#ff3c00",              # one-colour pick
     "colour2": "#ffd000",             # second colour for "gradient"
-    "info_colours": "follow",         # follow (the clock colour), mixed, red
     "theme": "",                      # name of a saved theme ("" = none)
     "themes": {},
     "night_theme_on": False, "night_theme": "", "night_from": "22:00", "night_to": "07:00",
@@ -83,15 +82,19 @@ DEFAULTS = {
     "tile_grey": 22, "hinge": False, "note_text_colour": "#fff0c8",
 
     # --- features (each also a Home Assistant switch) ---
-    "feat_weather": False, "feat_news": False, "feat_football": False, "feat_trains": False,
+    "feat_weather": False, "feat_news": False, "feat_football": False, "feat_stocks": False,
+    "builtin_on": True,               # 2.10.0: one switch for all the built-in feeds together
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
     "always_clock": True,             # a small red clock at the top right while feeds and animations show
     "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits) or large (5 x 7)
-    "use_ha": False,                  # "Do you want to use your TurboDMD Colour with Home Assistant?"
-    "feed_groups_off": [],            # readings switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
-    "feed_items_off": [],             # and single readings: "m:lexus.odometer"
+    "feed_groups_off": [],            # groups switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
+    "feed_items_off": [],             # and single Mintyserver readings: "m:lexus.odometer"
+    # Home Assistant feeds (2.10.0, ha.py). Its readings are off unless they are in ha_on.
+    "use_ha": False, "ha_url": "", "ha_token": "", "ha_linked": False,
+    "ha_on": [], "ha_removed": [], "ha_groups_removed": [],     # entity ids; removed = not listed any more
+    "ha_names": {},                   # names typed for the panel: entity id -> name
     # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.
     "feed_items_seen": [],
     "feed_learn_until": 0,            # -1 = an upgraded board: the readings it already shows are learnt, not switched off
@@ -106,12 +109,12 @@ DEFAULTS = {
     "weather_lat": "51.51", "weather_lon": "-0.13", "weather_place": "LONDON",
     "weather_postcode": "", "openweather_key": "", "weather_text_colour": "#ffff00",
     "news_url": "https://feeds.bbci.co.uk/news/rss.xml",
-    "football_key": "", "football_team": "57",
-    "trains_key": "", "trains_from": "", "trains_to": "", "trains_rows": 3,
-    "trains_base": "https://api1.raildata.org.uk/1010-live-departure-board-dep1_2/LDBWS/api/20220120",
-    "countdown_name": "CHRISTMAS", "countdown_date": "2026-12-25",
-    # Home Assistant
-    "mqtt_host": "homeassistant.local", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
+    "football_key": "", "football_comps": ["PL"],      # no competition = all of them
+    "football_teams": "", "football_only": False, "football_goals": True,
+    "stocks_indices": ["^FTSE", "^FTMC", "^IXIC", "^DJI"], "stocks_shares": "",
+    "countdown_name": "CHRISTMAS", "countdown_date": "2027-12-25",
+    # the broker Mintyserver sends its readings to
+    "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
 
     # --- web / system ---
     "admin_user": "admin", "admin_password": DEFAULT_PASSWORD, "hostname": DEFAULT_HOSTNAME,
@@ -299,8 +302,26 @@ class Settings:
         if old < 9:
             # 2.9.0: the clock has no off switch. The Display order alone says whether it shows.
             d.pop("clock_on", None)
+        if old < 10:
+            self._to_2_10_0(d, stored)
         d["schema"] = SCHEMA
         self.save()
+
+    def _to_2_10_0(self, d, stored):
+        """2.10.0: no UK trains, one fixed set of feed colours, football by competition and team
+        code, and Home Assistant read directly (it has to be linked again)."""
+        from . import football
+        for k in [k for k in d if k.startswith("trains_") or k in ("feat_trains", "info_colours")]:
+            del d[k]
+        team = str(stored.get("football_team") or "").strip()
+        d.pop("football_team", None)
+        if stored.get("football_key") and team:           # the team it was following, in any competition
+            d["football_teams"], d["football_only"], d["football_comps"] = football.KNOWN.get(team, team), True, []
+        if d.get("mqtt_host") == "homeassistant.local" and not d.get("feat_feed"):
+            d["mqtt_host"] = ""                           # the old starting value, never filled in
+        d["feat_mqtt"] = bool(d.get("feat_feed") and d.get("mqtt_host"))
+        if d.get("use_ha"):
+            self.migrated.append("Home Assistant feeds are set up in a new way: open Feeds, Home Assistant feeds")
 
     def _to_2_5_0(self, d):
         """2.5.0: one brightness and a dark period instead of the schedule, and the Clock page."""
@@ -326,9 +347,12 @@ class Settings:
 
     def _fix(self):
         d = self._data
-        for k in ("feed_items_seen", "feed_items_off", "feed_groups_off"):
+        for k in ("feed_items_seen", "feed_items_off", "feed_groups_off", "ha_on", "ha_removed", "ha_groups_removed",
+                  "football_comps", "stocks_indices"):
             if not isinstance(d.get(k), list):
                 d[k] = []
+        if not isinstance(d.get("ha_names"), dict):
+            d["ha_names"] = {}
         hb = d.get("hourly_brightness")
         if not isinstance(hb, list) or len(hb) != 24:
             d["hourly_brightness"] = [d.get("brightness", 30)] * 24

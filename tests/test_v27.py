@@ -94,7 +94,7 @@ def test_every_page_opens(board):
 def test_upgrade_keeps_what_the_owner_set(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 9 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
+    assert s["schema"] == 10 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
     assert s["playing_for"] == "stop" and "spotify_art" not in s.snapshot() and s["urgent_done"] == ""
     if not up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["admin_password"] == DEFAULT_PASSWORD == "turbodmd"
@@ -341,7 +341,7 @@ def test_panel_hardware_lives_under_settings(board):
 # ---------------- the old names ----------------
 def test_no_old_names_on_any_page(board):
     app, base, _up = board
-    app.settings.update({"feat_mqtt": True, "use_ha": True})
+    app.settings.update({"feat_mqtt": True, "feat_feed": True, "mqtt_host": "192.0.2.1"})
     for p in ALL_PAGES:
         body = page(base, p).lower()
         if p == "/info":                              # the credits name other people's work
@@ -354,7 +354,7 @@ def test_no_old_names_on_any_page(board):
         assert "/media/rpi2dmd" not in text and "rpi-rgb-led-matrix" not in text
 
 
-def test_mqtt_topics_use_the_new_name_and_still_hear_the_old(board):
+def test_mqtt_topics_use_the_new_name(board):
     from test_feed import FakeClient, Msg
     app, _base, _up = board
     app.settings.update({"feat_mqtt": True, "use_ha": True})
@@ -363,13 +363,8 @@ def test_mqtt_topics_use_the_new_name_and_still_hear_the_old(board):
     assert m.base == "turbodmd_colour/" + bid and m.old_base == "rpi2dmd/rpi2dmd_" + bid and m.dev_id == "rpi2dmd_" + bid
     c = FakeClient()
     m._on_connect(c, None, None, 0)
-    for base in (m.base, m.old_base):
-        assert base + "/+/set" in c.subs and base + "/feed/+" in c.subs
     assert c.sent[m.old_base + "/capabilities"] == (b"", True) and c.sent[m.base + "/status"][0] == "online"
     assert json.loads(c.sent[m.base + "/capabilities"][0])["product"] == "turbodmd-colour"
-    m._on_message(c, None, Msg(m.old_base + "/feed/kitchen.temp", json.dumps({"label": "KITCHEN", "text": "21", "ts": time.time()}).encode()))
-    m._on_message(c, None, Msg(m.base + "/feed/spotify.playing", json.dumps({"text": "PLAYING", "value": 1, "ts": time.time()}).encode()))
-    assert "h:kitchen.temp" in app.feed.pieces and app.playing.available()     # Home Assistant can supply what's playing
 
 
 def test_wifi_file_new_name_and_old(tmp_path):
@@ -432,7 +427,7 @@ def test_the_daily_check_in_sends_three_things_and_never_matters(board, monkeypa
     u.latest = feed_of(checkin="https://checkin.example/checkin")
     assert u.check_in() is True
     url, body = sent[0]
-    assert url == "https://checkin.example/checkin" and sorted(body) == ["id", "product", "version"]
+    assert url == "https://checkin.example/checkin" and sorted(body) == ["ha", "id", "product", "version"] and body["ha"] is False
     assert re.match(r"^TC-[0-9A-F]{6}$", body["id"]) and body["product"] == "turbodmd-colour" and body["version"] == VERSION
 
     def boom(req, timeout=0):
@@ -457,4 +452,4 @@ def test_terms_line_on_the_website():
     html = open(os.path.join(ROOT, "docs", "index.html")).read()
     assert "Terms and privacy" in html
     html = " ".join(html.split())
-    assert "sends its board ID, product name and software version" in html and "No personal details are collected." in html
+    assert "sends its board ID, product name, software version and whether Home Assistant is in use" in html and "No personal details are collected." in html
