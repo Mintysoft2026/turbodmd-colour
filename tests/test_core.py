@@ -138,7 +138,7 @@ def _live(tmp_path, monkeypatch=None):
 
     class S(dict):
         pass
-    s = S(feat_weather=True, feat_news=True, feat_football=True, feat_stocks=True, builtin_on=True, feat_countdown=False)
+    s = S(feat_weather=True, feat_news=True, feat_football=True, builtin_on=True, feat_countdown=False)
 
     class Log:
         def add(self, *_):
@@ -199,7 +199,7 @@ def test_only_the_changed_feed_is_asked_again(tmp_path):
     L = _live(tmp_path)
     L.next = {p: 999 for p in L.PAGES}
     L.refetch_soon(["news"])
-    assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["stocks"] == 999
+    assert L.next["news"] == 0 and L.next["weather"] == 999 and L.next["football"] == 999
 
 
 def test_old_folder_choice_is_converted(tmp_path):

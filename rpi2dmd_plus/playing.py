@@ -29,9 +29,14 @@ class Playing:
     def pieces(self):
         """The five pieces from the first source that sends them: Mintyserver, then Home Assistant."""
         fp = self.app.feed.pieces
-        if self.app.feed.source_on("m") and "m:spotify.playing" in fp:
+        s = self.app.settings
+        if self.app.feed.source_on("m") and s["spotify_m"] and "m:spotify.playing" in fp:
             return {n: fp.get("m:spotify." + n) for n in NAMES}
-        return self.app.ha.spotify()
+        return self.app.ha.spotify() if s["spotify_h"] else None
+
+    def offered(self, src):
+        """Does this source send what Spotify is playing? Then its page has a Spotify row."""
+        return "m:spotify.playing" in self.app.feed.pieces if src == "m" else self.app.ha.has_spotify()
 
     def _art_ok(self, url):
         """Pictures come from an https address, or from the owner's own Home Assistant."""

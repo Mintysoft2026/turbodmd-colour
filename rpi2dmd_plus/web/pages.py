@@ -327,8 +327,9 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         return ("raw", 200, app.backend.last_png(int(req.query.get("scale", 6) or 6)), "image/png", {})
 
     def api_playing(req):
-        """Home asks every few seconds, so its Spotify button and drop-down follow the panel."""
-        return {"on": bool(app.engine.playing), "can": app.playing.available()}
+        """Home asks every few seconds, so its Spotify and football buttons follow the board."""
+        fb = "" if not app.live.football_ready() else "on" if app.settings["football_on"] else "off"
+        return {"on": bool(app.engine.playing), "can": app.playing.available(), "fb": fb}
 
     def api_state(req):
         return {"brightness": app.bright.current(), "display": app.engine.display_mode(), "showing": app.engine.showing(),

@@ -165,7 +165,7 @@ class App:
             return bool(s["gif_on"])
         if f == "schedule":
             return bool(s["dark_on"])
-        if f in ("mqtt", "weather", "news", "stocks", "football", "countdown", "feed"):
+        if f in ("mqtt", "weather", "news", "football", "countdown", "feed"):
             return bool(s["feat_" + f])
         return False
 

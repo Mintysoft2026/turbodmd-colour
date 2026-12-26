@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
-from .feeds_pages import BUILTIN, svg
+from .feeds_pages import BUILTIN, already, svg
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
@@ -79,16 +79,20 @@ def routes(app, page, esc, font_name):
                       '<button>Remove message now</button></form>')
         on, can = bool(app.engine.playing), app.playing.available()
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
-            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button>Stop showing Spotify</button></form>'
+            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify now playing</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
                        '<select name=how id=how onchange="this.form.submit()">%s</select></form></div>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
         elif can:
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
-                       '<button>Show what&#39;s playing on Spotify now</button></form>')
+                       '<button>Show Spotify now playing</button></form>')
+        fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
+        if fb:
+            remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'
+                       % (("0", "alt", "Stop") if fb == "on" else ("1", "fb", "Show")))
         remove += ('<script>setInterval(function(){if(!document.hidden)fetch("/api/playing",{cache:"no-store"}).then(function(r){return r.json()})'
-                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s)location.reload()}).catch(function(){})},4000)</script>') % (
-            "true" if on else "false", "true" if can else "false")
+                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s||d.fb!="%s")location.reload()}).catch(function(){})},4000)</script>') % (
+            "true" if on else "false", "true" if can else "false", fb)
         return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     def playing_action(req):
@@ -101,6 +105,11 @@ def routes(app, page, esc, font_name):
             elif req.form.get("a") == "how" and app.engine.playing and req.form.get("how") in dict(playing.HOW_LONG):
                 s.update({"playing_for": req.form["how"]})
                 app.engine.show_playing(req.form["how"])
+        return ("redirect", "/")
+
+    def football_action(req):
+        if req.method == "POST" and req.form.get("on") in ("0", "1") and app.live.football_ready():
+            app.engine.show_football(req.form["on"] == "1")
         return ("redirect", "/")
 
     # ---------------- Display a custom message ----------------
@@ -320,7 +329,8 @@ mode()})()</script>""") % {
         here = "/settings/miniclock"
         if req.method == "POST":
             if req.form.get("k") == "clock":
-                s.update({"always_clock": not s["always_clock"]})
+                if not already(req, bool(s["always_clock"])):
+                    s.update({"always_clock": not s["always_clock"]})
                 return ("redirect", here)
             if req.form.get("size") in CLOCK_SIZES:
                 s.update({"corner_clock_size": req.form["size"]})
@@ -334,7 +344,8 @@ mode()})()</script>""") % {
     def splash(req):
         if req.method == "POST":
             if req.form.get("k") == "splash":
-                s.update({"splash_on": not s["splash_on"]})
+                if not already(req, bool(s["splash_on"])):
+                    s.update({"splash_on": not s["splash_on"]})
             else:
                 s.update({"splash_secs": _int(req.form.get("splash_secs"), 3, 1, 10)})
                 return ("redirect", "/settings")
@@ -349,6 +360,6 @@ mode()})()</script>""") % {
         "/": (home, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
-        "/playing": (playing_action, False),
+        "/playing": (playing_action, False), "/football": (football_action, False),
         "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),
     }

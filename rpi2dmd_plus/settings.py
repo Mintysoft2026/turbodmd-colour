@@ -82,7 +82,7 @@ DEFAULTS = {
     "tile_grey": 22, "hinge": False, "note_text_colour": "#fff0c8",
 
     # --- features (each also a Home Assistant switch) ---
-    "feat_weather": False, "feat_news": False, "feat_football": False, "feat_stocks": False,
+    "feat_weather": False, "feat_news": False, "feat_football": False,
     "builtin_on": True,               # 2.10.0: one switch for all the built-in feeds together
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
@@ -93,6 +93,8 @@ DEFAULTS = {
     "feed_items_off": [],             # and single Mintyserver readings: "m:lexus.odometer"
     # Home Assistant feeds (2.10.0, ha.py). Its readings are off unless they are in ha_on.
     "use_ha": False, "ha_url": "", "ha_token": "", "ha_linked": False,
+    # The Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
+    "spotify_m": True, "spotify_h": False,
     "ha_on": [], "ha_removed": [], "ha_groups_removed": [],     # entity ids; removed = not listed any more
     "ha_names": {},                   # names typed for the panel: entity id -> name
     # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.
@@ -109,9 +111,7 @@ DEFAULTS = {
     "weather_lat": "51.51", "weather_lon": "-0.13", "weather_place": "LONDON",
     "weather_postcode": "", "openweather_key": "", "weather_text_colour": "#ffff00",
     "news_url": "https://feeds.bbci.co.uk/news/rss.xml",
-    "football_key": "", "football_comps": ["PL"],      # no competition = all of them
-    "football_teams": "", "football_only": False, "football_goals": True,
-    "stocks_indices": ["^FTSE", "^FTMC", "^IXIC", "^DJI"], "stocks_shares": "",
+    "football_key": "", "football_on": False,         # on = its button on Home was pressed (2.10.1)
     "countdown_name": "CHRISTMAS", "countdown_date": "2027-12-25",
     # the broker Mintyserver sends its readings to
     "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
@@ -175,6 +175,10 @@ def _num(v):
         return 0
 
 
+# What 2.10.0 stored for the stock market feed and for choosing teams and competitions (both went in 2.10.1)
+GONE = ("feat_stocks", "stocks_indices", "stocks_shares", "football_comps", "football_teams", "football_only", "football_goals")
+
+
 class Settings:
     """Thread-safe settings store. s["key"] reads, s.update({...}) writes and saves."""
 
@@ -196,6 +200,10 @@ class Settings:
                     self._keep_copy(stored)
                     for k, v in stored.items():
                         self._data[k] = v
+                    if stored.get("ha_linked") and "spotify_h" not in stored:
+                        self._data["spotify_h"] = True          # 2.10.0 had the button without a switch
+                    for k in GONE:
+                        self._data.pop(k, None)
                     self._migrate(stored)
                     if stored.get("written_by") != VERSION:
                         self._data["written_by"] = VERSION       # so the copy is made once only
@@ -308,15 +316,10 @@ class Settings:
         self.save()
 
     def _to_2_10_0(self, d, stored):
-        """2.10.0: no UK trains, one fixed set of feed colours, football by competition and team
-        code, and Home Assistant read directly (it has to be linked again)."""
-        from . import football
+        """2.10.0: no UK trains, one fixed set of feed colours, and Home Assistant read directly (it has to be linked again)."""
         for k in [k for k in d if k.startswith("trains_") or k in ("feat_trains", "info_colours")]:
             del d[k]
-        team = str(stored.get("football_team") or "").strip()
         d.pop("football_team", None)
-        if stored.get("football_key") and team:           # the team it was following, in any competition
-            d["football_teams"], d["football_only"], d["football_comps"] = football.KNOWN.get(team, team), True, []
         if d.get("mqtt_host") == "homeassistant.local" and not d.get("feat_feed"):
             d["mqtt_host"] = ""                           # the old starting value, never filled in
         d["feat_mqtt"] = bool(d.get("feat_feed") and d.get("mqtt_host"))
@@ -347,8 +350,7 @@ class Settings:
 
     def _fix(self):
         d = self._data
-        for k in ("feed_items_seen", "feed_items_off", "feed_groups_off", "ha_on", "ha_removed", "ha_groups_removed",
-                  "football_comps", "stocks_indices"):
+        for k in ("feed_items_seen", "feed_items_off", "feed_groups_off", "ha_on", "ha_removed", "ha_groups_removed"):
             if not isinstance(d.get(k), list):
                 d[k] = []
         if not isinstance(d.get("ha_names"), dict):

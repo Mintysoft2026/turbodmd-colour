@@ -16,7 +16,7 @@ button that never changes size and, for Home Assistant, a bin).
 """
 import urllib.parse
 
-from .. import feed, football, gfx, ha, order, stocks
+from .. import feed, gfx, ha, order
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import outcode_to_place, postcode_to_place
 from ..timers import countdown_days
@@ -25,6 +25,13 @@ APP = "TurboDMD Colour"
 GAUGE_PER_PAGE = 5                # rows of readings on a phone screen that also shows the 24 squares
 BUTTON_PER_PAGE = 4               # and with a button or a search box as well
 SEARCH_FROM = 12                  # a group with more readings than this gets a search box
+
+
+def already(req, now):
+    """The page says how an ON/OFF button should stand (on=1 or 0), so a press that arrives twice
+    changes nothing. Without it the button just changes over."""
+    return now is not None and "on" in req.form and now == (req.form["on"] == "1")
+
 
 _ICONS = {
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -36,7 +43,6 @@ _ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
     "news": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>',
     "ball": '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 3-1.5 4.5h-5L8 10.5z"/>',
-    "chart": '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
     "temp": '<path d="M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/>',
     "drop": '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
     "batt": '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
@@ -89,7 +95,6 @@ def group_icon(name):
 BUILTIN = [
     {"k": "weather", "name": "Weather", "icon": "sun"},
     {"k": "news", "name": "News", "icon": "news"},
-    {"k": "stocks", "name": "Stock market", "icon": "chart"},
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
 ]
@@ -111,9 +116,6 @@ def routes(app, page, esc):
         elif k == "news":
             if not str(s["news_url"]).strip().lower().startswith(("http://", "https://")):
                 return "Needs a feed address"
-        elif k == "stocks":
-            if not app.live.symbols():
-                return "Nothing chosen"
         elif k == "football":
             if not s["football_key"]:
                 return "Needs a football-data.org key"
@@ -128,14 +130,8 @@ def routes(app, page, esc):
         if k == "news":
             host = urllib.parse.urlsplit(str(s["news_url"])).netloc
             return "BBC News" if "bbc" in host else (host or "News")
-        if k == "stocks":
-            return ", ".join(stocks.SHORT.get(c, c) for c in app.live.symbols())
         if k == "football":
-            if app.live.available(k) or "football" not in app.live.data or not app.live.feature(k):
-                names = dict(football.COMPETITIONS)
-                return ", ".join(football.clean_teams(s["football_teams"])) or \
-                    ", ".join(names[c] for c in s["football_comps"] if c in names) or "All competitions"
-            return "No matches in the next week"
+            return "Button on Home" if app.live.football_ready() else "No button on Home"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
@@ -152,15 +148,7 @@ def routes(app, page, esc):
         if app.live.feature(k):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
-            if k == "stocks":
-                missing = app.live.stocks_missing()
-                if bad and not app.live.stock_lines():
-                    return "Not available", "st-bad"
-                if missing:
-                    return "%s not found" % ", ".join(missing), "st-bad"
-                if bad:
-                    return "Not available: showing the last levels", "st-bad"
-            elif bad:
+            if bad:
                 return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
         return summary(k), ""
 
@@ -208,14 +196,6 @@ def routes(app, page, esc):
             c[name] = ""
         elif req.form.get(name, "").strip() and req.form[name] != "*****":
             c[name] = req.form[name].strip()
-
-    def select(name, items, cur, label=None):
-        out = '<select name="%s">%s</select>' % (name, "".join(
-            '<option value="%s"%s>%s</option>' % (esc(v), " selected" if v == cur else "", esc(n)) for v, n in items))
-        return "<label><span>%s</span>%s</label>" % (label, out) if label else out
-
-    def tick(name, label, on):
-        return '<label class=tk><input type=checkbox name="%s" value=1%s> %s</label>' % (name, " checked" if on else "", label)
 
     def final(label="Save"):
         return "<div class=actbar><button class=send>%s</button></div>" % label
@@ -285,37 +265,13 @@ def routes(app, page, esc):
                 esc(gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))))
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
-        if k == "stocks":
-            have = (list(s["stocks_indices"]) + [""] * stocks.MAX_INDICES)[:stocks.MAX_INDICES]
-            items = [("", "None")] + [(c, n) for c, n, _s in stocks.INDICES]
-            sel = [select("index%d" % i, items, have[i], "Index %d" % (i + 1)) for i in range(stocks.MAX_INDICES)]
-            return "<div class=two>%s%s</div><div class=two>%s%s</div>" % tuple(sel) + field(
-                "Shares (optional)" + info("Up to two share codes with a comma between them, as on the Yahoo Finance website. "
-                                           "For example VOD.L is Vodafone in London and AAPL is Apple."),
-                "stocks_shares", s["stocks_shares"], extra='maxlength=40 autocapitalize=characters autocorrect=off')
         if k == "football":
-            have = (list(s["football_comps"]) + [""] * football.MAX_COMPS)[:football.MAX_COMPS]
             return key_field("football-data.org key", "football_key",
-                             "Get a free key from football-data.org. Free keys may give scores a few minutes late.") + \
-                select("comp0", [("", "All competitions")] + football.COMPETITIONS, have[0], "Competition") + \
-                "<div class=two>%s%s</div>" % tuple(select("comp%d" % i, [("", "None")] + football.COMPETITIONS, have[i], "And") for i in (1, 2)) + \
-                field("Teams to follow" + info("Three-letter codes with commas between them, such as ARS, LIV, MCI."),
-                      "football_teams", s["football_teams"], extra="maxlength=60 autocapitalize=characters autocorrect=off") + \
-                tick("football_only", "Only show these teams", s["football_only"]) + \
-                tick("football_goals", "Show goals and red cards as they happen", s["football_goals"])
+                             "Premier League scores need a free key from football-data.org. They may be a few minutes late.")
         if k == "countdown":
             return field("Counting down to", "countdown_name", s["countdown_name"], extra="maxlength=16") + \
                 field("Date", "countdown_date", s["countdown_date"], "date")
         return ""
-
-    def picks(f, name, count, allowed):
-        """The choices of a few drop-downs, without gaps or repeats."""
-        out = []
-        for i in range(count):
-            v = f.get("%s%d" % (name, i), "")
-            if v in allowed and v not in out:
-                out.append(v)
-        return out
 
     def feed_set(req):
         k = req.arg("f")
@@ -343,14 +299,8 @@ def routes(app, page, esc):
                         c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
                     except Exception as e:
                         msg = "Couldn't look up %s: %s" % (pc, e)
-            elif k == "stocks":
-                c["stocks_indices"] = picks(f, "index", stocks.MAX_INDICES, stocks.SHORT)
-                c["stocks_shares"] = ", ".join(stocks.clean_shares(f.get("stocks_shares")))
             elif k == "football":
                 save_key(req, c, "football_key")
-                c["football_comps"] = picks(f, "comp", football.MAX_COMPS, football.CODES) if f.get("comp0") else []
-                c["football_teams"] = ", ".join(football.clean_teams(f.get("football_teams")))
-                c["football_only"], c["football_goals"] = f.get("football_only") == "1", f.get("football_goals") == "1"
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
@@ -412,6 +362,9 @@ def routes(app, page, esc):
             return ("redirect", "/feeds")
         base = "/feeds/source?src=" + src
         rows = []
+        if app.playing.offered(src):              # not a reading: it decides whether Home has the Spotify button
+            on = s["spotify_" + src]
+            rows.append(feed_row("music", "Spotify", "Button on Home" if on else "No button on Home", "", "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
         for g, name, pcs in app.feed.groups(src):
             shown = sum(1 for p in pcs if app.feed.picked(p))
             on = g not in s["feed_groups_off"] and (shown or src == "m")
@@ -522,13 +475,37 @@ def routes(app, page, esc):
                   "order": order.with_ha(s["order"])})
         return ""
 
+    def stands(k):
+        """How a button shows now: True, False, or None for one that isn't known."""
+        if k in ("builtin", "ha", "mintyserver"):
+            return bool(s[{"builtin": "builtin_on", "ha": "use_ha", "mintyserver": "feat_feed"}[k]])
+        if k in ("s:m", "s:h"):
+            return bool(s["spotify_" + k[2]])
+        if k[:2] == "b:" and k[2:] in BY_KEY:
+            return state(k[2:]) == "on"
+        if k[:4] in ("g:h:", "g:m:"):
+            g = k[2:]
+            return g not in s["feed_groups_off"] and (k[2] == "m" or any(p["group"] == g and app.feed.picked(p) for p in app.feed.list()))
+        if k[:4] == "i:h:":
+            return k[4:] in s["ha_on"]
+        if k[:4] == "i:m:":
+            return k[2:] not in s["feed_items_off"]
+        return None
+
     def toggle(req):
         back, k = safe_back(req), req.form.get("k", "")
         if req.method != "POST":
             return ("redirect", back)
+        if k == "ha":
+            back = "/feeds/source?src=h"
+        if already(req, stands(k)):
+            return ("redirect", back)
         full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
         if k == "builtin":
             s.update({"builtin_on": not s["builtin_on"]})
+        elif k in ("s:m", "s:h"):
+            s.update({"spotify_" + k[2]: not s["spotify_" + k[2]]})
+            app.changed()
         elif k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]
             if state(f) in ("on", "off") and s["builtin_on"]:
@@ -544,7 +521,6 @@ def routes(app, page, esc):
             flip(name, value)
         elif k == "ha":
             s.update({"use_ha": not s["use_ha"]})
-            back = "/feeds/source?src=h"
         elif k == "mintyserver":
             on = not s["feat_feed"]
             s.update({"feat_feed": on, "feat_mqtt": bool(on and s["mqtt_host"])})

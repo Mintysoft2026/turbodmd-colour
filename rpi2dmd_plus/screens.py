@@ -10,7 +10,7 @@ import time
 from PIL import Image, ImageDraw
 
 from .playing import fmt as playing_fmt
-from . import APP_NAME, VERSION, clockfonts, fonts, gfx, note
+from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
@@ -504,7 +504,7 @@ class NewsScreen(InfoScreen):
         for i in range(count):
             h = fonts.plain(self.heads[(self.idx + i) % len(self.heads)]) if self.heads else ""
             dur = int((self.W + text_width(h, 2)) / 60.0 * 1000)
-            self.passes.append((t, dur, h, (self.idx + i) % max(1, len(self.heads))))
+            self.passes.append((t, dur, h))
             t += dur
         self.length_ms = max(t, 1)
 
@@ -512,77 +512,54 @@ class NewsScreen(InfoScreen):
         img = self.blank()
         if not self.heads:
             return img
-        for start, dur, h, k in self.passes:
+        for start, dur, h in self.passes:
             if start <= ms < start + dur or (start + dur >= self.length_ms and ms >= start):
                 draw_text(img, "NEWS", 0, 0, self.c.head)
-                draw_text(img, "%d/%d" % (k + 1, len(self.heads)), 0, 0, self.c.dim_, align=2)
                 x = self.W - int((ms - start) * 60 / 1000)
                 draw_text(img, h, x, 12, self.c.text, 2)
                 break
         return img
 
 
-class ListScreen(InfoScreen):
-    """Short lines, three to a page like the readings: words on the left, a figure on the right."""
+def draw_score(img, m, x, y, dimmed=False):
+    """"ARS 2-1 CHE", each team in its own colour. Returns the width."""
+    f = (lambda c: gfx.dim(c, 0.4)) if dimmed else (lambda c: c)
+    for word, colour in ((m["h"], football.team_colour(m["h"])), ("%d-%d" % (m["hs"], m["as"]), gfx.GREEN if m["state"] in ("live", "ht") else gfx.WHITE),
+                         (m["a"], football.team_colour(m["a"]))):
+        draw_text(img, word, x, y, f(colour))
+        x += len(word) * 6 + 6
+    return x
+
+
+class FootballScreen(InfoScreen):
+    """The matches being played, three at a time and round again; after the last one, the results."""
     PITCH = 11
-    SHORT = {}
 
-    def __init__(self, app, page, length_ms):
-        super().__init__(app, page, length_ms)
-        self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
-
-    def lines(self):
-        """[(left, its colour, right, its colour)]"""
-        return []
+    def __init__(self, app):
+        super().__init__(app, "football", None)
 
     def frame(self, ms):
         img = self.blank()
-        rows = self.lines()
-        pages = max(1, -(-len(rows) // self.rows))
-        n = min(pages - 1, int(ms * pages // max(1, self.length_ms)))
-        shown = rows[n * self.rows:(n + 1) * self.rows]
-        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + 7)) // 2)
-        for i, (left, lc, right, rc) in enumerate(shown):
+        rows, dimmed = self.app.live.football_panel()
+        per = max(1, min(3, (self.H + 4) // self.PITCH))
+        pages = max(1, -(-len(rows) // per))
+        n = int(ms // (football.PAGE_S * 1000)) % pages
+        shown = rows[n * per:(n + 1) * per]
+        top = max(0, (self.H - (self.PITCH * (min(per, len(rows)) - 1) + 7)) // 2)      # the last page starts at the same height
+        for i, m in enumerate(shown):
             y = top + i * self.PITCH
-            space = (self.W - (CORNER[0] if y < CORNER[1] else 0) + 1) // 6
-            if len(left) + len(right) + 1 > space:              # beside the mini clock: the short name, and no % sign
-                left = self.SHORT.get(left, left)
-                if len(left) + len(right) + 1 > space:
-                    right = right.rstrip("%")
-            room = space - (len(right) + 1 if right else 0)
-            draw_text(img, left[:max(0, room)], 0, y, lc)
-            if right:
-                draw_text(img, right, 0, y, rc, align=2)
+            x = draw_score(img, m, 0, y, dimmed)
+            word = {"ht": "HT", "ft": "FT"}.get(m["state"])
+            if word:
+                draw_text(img, word, x, y, gfx.dim(self.c.head, 0.4) if dimmed else self.c.head)
         return img
 
 
-class FootballScreen(ListScreen):
-    """Today's matches: live scores in green, results and matches to come in white."""
-
-    def lines(self):
-        c = self.c
-        return [(text, c.good if state in ("live", "ht") else c.text, right, c.head)
-                for text, right, state in self.app.live.football_lines()]
-
-
-class StocksScreen(ListScreen):
-    """Each index or share: its level, and the change on the day in green or red. Dimmer when it
-    has not been possible to read it for a while."""
-    SHORT = {"FTSE250": "F250", "NASDAQ": "NDAQ", "S&P 500": "S&P", "CAC 40": "CAC", "NIKKEI": "NIKK"}
-
-    def lines(self):
-        c, out = self.c, []
-        for name, text, way, old in self.app.live.stock_lines():
-            col = c.good if way > 0 else c.warn if way < 0 else c.text
-            out.append((name, gfx.dim(c.head, 0.35) if old else c.head, text, gfx.dim(col, 0.35) if old else col))
-        return out
-
-
-class GoalScreen(Screen):
+class GoalScreen(InfoScreen):
     """GOAL! (or RED CARD) above the score, with a coloured tile beside the side it belongs to."""
 
     def __init__(self, app, kind, match, side):
-        super().__init__(app)
+        super().__init__(app, "football", None)
         self.name = "goal" if kind == "goal" else "red card"
         self.kind, self.m, self.side = kind, match, side
 
@@ -590,13 +567,17 @@ class GoalScreen(Screen):
         img = self.blank()
         m, goal = self.m, self.kind == "goal"
         col = gfx.GREEN if goal else gfx.RED
+        big = "GOAL!" if goal else "RED CARD"
+        w = text_width(big, 2)
+        under = w > self.W - CORNER[0]                       # too wide to stand beside a large mini clock: just below it
         if not goal or ms > 4000 or int(ms // 400) % 2 == 0:             # GOAL! flashes for the first four seconds
-            draw_text(img, "GOAL!" if goal else "RED CARD", 0, 2, col, 2, align=1)
-        score = "%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"])
-        x = (self.W - text_width(score)) // 2
-        draw_text(img, score, x, 22, gfx.WHITE)
-        d, tx = ImageDraw.Draw(img), x - 11 if self.side == "h" else x + text_width(score) + 4
-        d.rectangle([tx, 22, tx + 6, 28], fill=col)
+            draw_text(img, big, max(0, min((self.W - w) // 2, self.W - CORNER[0] - w)), CORNER[1] if under else 2, col, 2)      # clear of the mini clock
+        w = text_width("%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"]))
+        x = (self.W - w) // 2
+        y = 24 if under else 22
+        draw_score(img, dict(m, state="ft"), x, y)
+        d, tx = ImageDraw.Draw(img), x - 11 if self.side == "h" else x + w + 4
+        d.rectangle([tx, y, tx + 6, y + 6], fill=col)
         return img
 
 
@@ -609,6 +590,19 @@ class CountdownScreen(InfoScreen):
         big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "%d DAYS" % d
         draw_text(img, big, 0, 14, c.text, 2 if len(big) <= 10 else 1, align=1)
         return img
+
+
+def fit_name(label, short, room):
+    """A reading's name in at most room letters. The sender's short form has four letters at most
+    (LEXUS becomes LEXU), so it is used only where no more than that fits."""
+    if len(label) <= room:
+        return label
+    if room <= 4:
+        return short[:room]
+    words = label[:room].split(" ")
+    if len(words) > 1 and len(words[-1]) < 3 and label[room] != " ":
+        words.pop()                                    # one or two letters of a word say nothing
+    return " ".join(words).rstrip()
 
 
 class FeedScreen(InfoScreen):
@@ -639,12 +633,11 @@ class FeedScreen(InfoScreen):
         return {"ok": gfx.GREEN, "warn": gfx.AMBER, "alert": gfx.RED}.get(level, c.text)
 
     def row_text(self, p, lost=0):
-        """(name, reading): the full label if it fits beside the reading, otherwise the short one.
-        lost: letters of the row's width taken by the always-on clock."""
+        """(name, reading): the full label if it fits beside the reading, otherwise as much of it
+        as does. lost: lights at the end of the row taken by the always-on clock."""
         text = p["text"][:self.cols]
-        room = self.cols - lost - len(text) - 1
-        name = p["label"] if len(p["label"]) <= room else p["short"]
-        return name[:max(0, room)], text
+        room = max(0, (self.W - lost - text_width(text) - 2) // 6)          # a letter and its gap are six lights
+        return fit_name(p["label"], p["short"], room), text
 
     @staticmethod
     def bar_fraction(p):
@@ -670,7 +663,7 @@ class FeedScreen(InfoScreen):
         d = ImageDraw.Draw(img)
         for i, p in enumerate(shown):
             y = top + i * self.PITCH
-            name, text = self.row_text(p, -(-CORNER[0] // 6) if y < CORNER[1] else 0)
+            name, text = self.row_text(p, CORNER[0] if y < CORNER[1] else 0)
             head, col = self.c.head, self.level_colour(p["level"])
             if self.app.feed.stale(p, now):
                 head, col = gfx.dim(head, self.STALE_DIM), gfx.dim(col, self.STALE_DIM)
@@ -685,8 +678,8 @@ class FeedScreen(InfoScreen):
         return img
 
 
-INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
-                "stocks": StocksScreen, "countdown": CountdownScreen, "feed": FeedScreen}
+INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, 
+                "countdown": CountdownScreen, "feed": FeedScreen}
 
 
 # ---------------- scoreboard, timers ----------------

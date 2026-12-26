@@ -138,26 +138,28 @@ class Engine:
                 self.exit_note()
             else:
                 return self.note_screen, False
-        if self.goal is None and self.goals:
+        if self.goal and now - self.goal.t0 >= GOAL_S:
+            self.goal = None
+        if self.goal is None and self.goals:                 # the next one straight away, with no scores in between
             self.goal = self.goals.pop(0)
             self.goal.t0 = now
         if self.goal:
-            if now - self.goal.t0 < GOAL_S:
-                return self.goal, False
-            self.goal = None
+            return self.goal, False
         if self.playing:
             if self._playing_over(now):
                 self.playing = None
                 self.app.changed()
             else:
                 return self._keep(screens.PlayingScreen), False
+        if app.live.football_panel(now)[0]:                  # matches are on: everything below waits
+            return self._keep(screens.FootballScreen), False
         return self._loop(now), False
 
     def show_goal(self, kind, match, side):
-        """A goal or a red card in a match the owner follows: 30 seconds, over whatever is in the
-        Display order. A message sent by hand is never interrupted: goals behind it are dropped."""
+        """A goal or a red card: 30 seconds each, one after another. A message sent by hand and
+        Spotify are never interrupted: goals behind them are dropped."""
         with self.lock:
-            if not self.note_mode and len(self.goals) < 5:
+            if not self.note_mode and not self.playing and len(self.goals) < 10:
                 self.goals.append(screens.GoalScreen(self.app, kind, match, side))
 
     def _playing_over(self, now):
@@ -182,12 +184,22 @@ class Engine:
         if not self.app.playing.available():
             return False
         with self.lock:
+            self.goals, self.goal = [], None
             if str(how).isdigit():
                 self.playing = {"mode": "time", "until": time.time() + int(how) * 60}
             else:
                 self.playing = {"mode": "forever" if how == "forever" else "stop", "quiet": None}
         self.app.changed()
         return True
+
+    def show_football(self, on):
+        """The football button on Home. It stays as it is left."""
+        with self.lock:
+            self.goals, self.goal = [], None
+        self.s.update({"football_on": bool(on)})
+        if on:
+            self.app.live.refetch_soon(["football"])
+        self.app.changed()
 
     def stop_playing(self):
         with self.lock:

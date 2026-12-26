@@ -37,7 +37,7 @@ def offered(app):
     and Built-in feeds is listed greyed out while none is switched on."""
     s = app.settings
     out = [("clock", NAMES["clock"], True), ("anim", NAMES["anim"], True),
-           ("builtin", NAMES["builtin"], any(app.live.feature(p) for p in app.live.PAGES))]
+           ("builtin", NAMES["builtin"], any(app.live.feature(p) for p in app.live.PAGES if p != "football"))]
     if s["feat_feed"]:
         out.append(("minty", NAMES["minty"], True))
     if s["use_ha"]:
@@ -48,7 +48,7 @@ def offered(app):
 def starting(d):
     """The order a board starts with: Clock, Animations, then each feed in use, 45 seconds each."""
     steps = [["clock", DEFAULT_SECS], ["anim", DEFAULT_SECS]]
-    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_football", "feat_stocks", "feat_countdown")):
+    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_countdown")):
         steps.append(["builtin", DEFAULT_SECS])
     if d.get("feat_feed"):
         steps.append(["minty", DEFAULT_SECS])
