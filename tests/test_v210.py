@@ -282,7 +282,11 @@ def test_home_assistant_goes_away_and_comes_back(b, fake):
 
 def test_spotify_from_home_assistant(b, fake):
     linked(b, fake)
+    b.app.settings.update({"spotify_h": False})
+    assert "No button on Home" in b.page("/feeds/source?src=h") and not b.app.playing.available()
+    b.post("/feeds/toggle", k="s:h", back="/feeds/source?src=h", on="1")
     b.app.ha.read_music()
+    assert "Button on Home" in b.page("/feeds/source?src=h")
     st = b.app.playing.state()
     assert st["track"] == "A SONG" and st["artist"] == "A BAND" and st["playing"] and st["length"] == 200
     assert st["art"] == fake.url + "/api/media_player_proxy/x?token=1"

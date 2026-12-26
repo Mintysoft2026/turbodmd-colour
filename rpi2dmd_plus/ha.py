@@ -240,6 +240,9 @@ class HomeAssistant:
                 self.app.feed.put(new)
         self._ok()
 
+    def has_spotify(self):
+        return self.on() and bool(self._music_id)
+
     def read_music(self):
         d = self.get("/api/states/" + self._music_id)
         self.music = {"state": d.get("state"), "attrs": d.get("attributes") or {}, "at": time.time()} if isinstance(d, dict) else None
@@ -298,7 +301,9 @@ class HomeAssistant:
                 self.read_list()
             elif now - self._values_at >= VALUES_S:
                 self.read_values()
-            if self._music_id and now - self._music_at >= MUSIC_S:
+            if not self.app.settings["spotify_h"]:
+                self.music, self._music_at = None, 0
+            elif self._music_id and now - self._music_at >= MUSIC_S:
                 self._music_at = now
                 self.read_music()
         except Problem as e:

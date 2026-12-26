@@ -393,6 +393,9 @@ def routes(app, page, esc):
             return ("redirect", "/feeds")
         base = "/feeds/source?src=" + src
         rows = []
+        if app.playing.offered(src):              # not a reading: it decides whether Home has the Spotify button
+            on = s["spotify_" + src]
+            rows.append(feed_row("music", "Spotify", "Button on Home" if on else "No button on Home", "", "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
         for g, name, pcs in app.feed.groups(src):
             shown = sum(1 for p in pcs if app.feed.picked(p))
             on = g not in s["feed_groups_off"] and (shown or src == "m")
@@ -507,6 +510,8 @@ def routes(app, page, esc):
         """How a button shows now: True, False, or None for one that isn't known."""
         if k in ("builtin", "ha", "mintyserver"):
             return bool(s[{"builtin": "builtin_on", "ha": "use_ha", "mintyserver": "feat_feed"}[k]])
+        if k in ("s:m", "s:h"):
+            return bool(s["spotify_" + k[2]])
         if k[:2] == "b:" and k[2:] in BY_KEY:
             return state(k[2:]) == "on"
         if k[:4] in ("g:h:", "g:m:"):
@@ -529,6 +534,9 @@ def routes(app, page, esc):
         full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
         if k == "builtin":
             s.update({"builtin_on": not s["builtin_on"]})
+        elif k in ("s:m", "s:h"):
+            s.update({"spotify_" + k[2]: not s["spotify_" + k[2]]})
+            app.changed()
         elif k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]
             if state(f) in ("on", "off") and s["builtin_on"]:

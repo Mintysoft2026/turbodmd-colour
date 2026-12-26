@@ -154,7 +154,13 @@ def test_spotify_shows_only_by_its_button(b):
     s.update({"feed_items_off": []})
     assert [p["id"] for p in f.shown()] == ["lexus.battery"] and f.on_of("m") == (1, 1)
     assert not any("spotify" in k for k in s["feed_items_seen"])
-    assert "potify" not in b.page("/feeds/source?src=m")
+    body = b.page("/feeds/source?src=m")
+    assert "Button on Home" in body and "g=spotify" not in body
+    assert s["spotify_m"] is True and s["spotify_h"] is (b.up or False)                # an upgraded board keeps the button it had
+    for _ in range(2):
+        b.post("/feeds/toggle", k="s:m", back="/feeds/source?src=m", on="0")
+    assert s["spotify_m"] is False and "Spotify now playing" not in b.page("/") and "No button on Home" in b.page("/feeds/source?src=m")
+    b.post("/feeds/toggle", k="s:m", back="/feeds/source?src=m", on="1")
     assert "Show Spotify now playing" in b.page("/") and b.app.playing.state()["track"] == "BLUE MONDAY"
     b.post("/playing", a="show")
     assert b.app.engine.playing and "Stop Spotify now playing" in b.page("/")

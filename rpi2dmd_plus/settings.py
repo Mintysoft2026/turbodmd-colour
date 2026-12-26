@@ -93,6 +93,8 @@ DEFAULTS = {
     "feed_items_off": [],             # and single Mintyserver readings: "m:lexus.odometer"
     # Home Assistant feeds (2.10.0, ha.py). Its readings are off unless they are in ha_on.
     "use_ha": False, "ha_url": "", "ha_token": "", "ha_linked": False,
+    # The Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
+    "spotify_m": True, "spotify_h": False,
     "ha_on": [], "ha_removed": [], "ha_groups_removed": [],     # entity ids; removed = not listed any more
     "ha_names": {},                   # names typed for the panel: entity id -> name
     # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.
@@ -199,6 +201,8 @@ class Settings:
                     self._keep_copy(stored)
                     for k, v in stored.items():
                         self._data[k] = v
+                    if stored.get("ha_linked") and "spotify_h" not in stored:
+                        self._data["spotify_h"] = True          # 2.10.0 had the button without a switch
                     for k in GONE:
                         self._data.pop(k, None)
                     self._migrate(stored)
