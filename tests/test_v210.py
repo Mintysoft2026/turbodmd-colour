@@ -187,6 +187,15 @@ def test_live_football_and_the_goal_screen(b, monkeypatch):
     assert not e.goals and [x[0] for x in L.football_lines()] == ["EVE 1-0 NEW"]           # not one of the owner's teams
 
 
+def test_football_list_stays_short():
+    now = time.mktime((2026, 12, 26, 12, 0, 0, 0, 0, -1))
+    m = [{"id": i, "ko": now + 3600, "state": "up", "h": "AAA", "a": "BBB", "hid": "1", "aid": "2", "hs": 0, "as": 0, "hr": 0, "ar": 0} for i in range(30)]
+    m[29]["h"] = "LIV"
+    assert len(football.lines(m, ["LIV"], now)) == 9 and football.lines(m, ["LIV"], now)[0][0] == "LIV V BBB"
+    old = [dict(m[0], ko=now - 3 * 86400, state="live")]                                       # the scores have not been read for days
+    assert football.lines(old, [], now) == []
+
+
 def test_football_only_asks_when_it_matters():
     day = time.mktime((2026, 12, 19, 12, 0, 0, 0, 0, -1))
     up = lambda ko: {"id": 1, "state": "up", "ko": ko}

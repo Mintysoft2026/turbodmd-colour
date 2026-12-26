@@ -71,10 +71,13 @@ def _day(ts):
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
 
+MAX_LINES = 9            # three pages of the panel: a Saturday in every league would go by too fast
+
+
 def lines(matches, teams, now):
     """[(text, right-hand word, state)]: today's matches, live ones first and followed teams
     before the rest. On a day without matches, the next three to come."""
-    today = [m for m in matches if m["state"] in ("live", "ht") or _day(m["ko"]) == _day(now)]
+    today = [m for m in matches if (m["state"] in ("live", "ht") and now - m["ko"] < 6 * 3600) or _day(m["ko"]) == _day(now)]
     if not today:
         ahead = [m for m in matches if m["state"] == "up" and m["ko"] > now]
         mine = [m for m in ahead if follows(m, teams)]
@@ -87,7 +90,7 @@ def lines(matches, teams, now):
             out.append(("%s V %s" % (m["h"], m["a"]), time.strftime("%H:%M", time.localtime(m["ko"])), "up"))
         else:
             out.append(("%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"]), {"live": "", "ht": "HT", "ft": "FT"}[m["state"]], m["state"]))
-    return out
+    return out[:MAX_LINES]
 
 
 def next_ask(matches, now):
