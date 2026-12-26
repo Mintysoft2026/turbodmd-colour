@@ -1,6 +1,5 @@
 """Live info: weather (Open-Meteo, or OpenWeather with your own key), news (any RSS feed),
-football (football-data.org), trains (Rail Data Marketplace Live Departure Board) and a
-countdown. Each user brings their own keys; none are shipped."""
+live football (football.py), the stock market (stocks.py) and a countdown. Each user brings their own keys; none are shipped."""
 import json
 import os
 import threading
@@ -10,7 +9,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from . import VERSION
+from . import VERSION, football, stocks
 
 UA = "TurboDMD-Colour/" + VERSION
 
@@ -55,11 +54,17 @@ def wmo_icon(c):
     return "rain"
 
 
-def http_get(url, headers=None, timeout=12):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def http_get(url, headers=None, timeout=12, redirect=True):
     h = {"User-Agent": UA}
     h.update(headers or {})
     req = urllib.request.Request(url, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    opener = urllib.request.build_opener() if redirect else urllib.request.build_opener(_NoRedirect())
+    with opener.open(req, timeout=timeout) as r:
         return r.read()
 
 
@@ -118,61 +123,20 @@ def parse_rss(data, limit=10):
     return out
 
 
-def _tla(t):
-    return (t.get("tla") or t.get("shortName") or t.get("name") or "?").upper()[:10]
-
-
-def _when(iso, with_time):
-    try:
-        t = time.strptime(iso[:16], "%Y-%m-%dT%H:%M")
-        import calendar
-        lt = time.localtime(calendar.timegm(t))
-        return time.strftime("%a %d %b %H:%M" if with_time else "%a %d %b", lt).upper()
-    except (ValueError, TypeError):
-        return ""
-
-
-def parse_football(d):
-    last = nxt = None
-    for m in d.get("matches", []):
-        st = m.get("status", "")
-        sc = (m.get("score") or {}).get("fullTime") or {}
-        line = "%s %s-%s %s" % (_tla(m["homeTeam"]), sc.get("home") or 0, sc.get("away") or 0, _tla(m["awayTeam"]))
-        if st == "FINISHED":
-            last = {"text": line, "when": _when(m.get("utcDate", ""), False),
-                    "home_crest": m["homeTeam"].get("crest", ""), "away_crest": m["awayTeam"].get("crest", "")}
-        elif nxt is None and st in ("SCHEDULED", "TIMED", "IN_PLAY", "PAUSED"):
-            live = st in ("IN_PLAY", "PAUSED")
-            nxt = {"text": line if live else "%s V %s" % (_tla(m["homeTeam"]), _tla(m["awayTeam"])),
-                   "when": "LIVE" if live else _when(m.get("utcDate", ""), True),
-                   "home_crest": m["homeTeam"].get("crest", ""), "away_crest": m["awayTeam"].get("crest", "")}
-    if not last and not nxt:
-        raise ValueError("no matches")
-    return {"last": last, "next": nxt}
-
-
-def parse_trains(d, rows=3):
-    out = []
-    for s in (d.get("trainServices") or [])[:rows]:
-        dest = (s.get("destination") or [{}])[0].get("locationName", "?")
-        out.append({"std": s.get("std", ""), "etd": s.get("etd", ""), "plat": s.get("platform") or "",
-                    "dest": dest.upper()})
-    if d.get("locationName") is None:
-        raise ValueError("no station")
-    return {"station": d["locationName"].upper(), "trains": out}
-
-
 # ---------------- the fetcher ----------------
 class Live:
-    PAGES = ["weather", "news", "football", "trains", "countdown"]
+    PAGES = ["weather", "news", "stocks", "football", "countdown"]
+    FETCHED = PAGES[:-1]
     # Request limits no setting can get round, so a source never restricts or locks out the
     # board's owner. EVERY: minutes between routine requests. GAP: the shortest time in seconds
     # between any two requests (changing a setting asks again, but never sooner than this).
     # DAY: the most requests in one day. When a limit is reached the board keeps showing the
     # data it already has, however old, until the source may be asked again.
-    EVERY = {"weather": 15, "news": 20, "football": 30, "trains": 10}     # trains every 10 minutes (Paul, 18 Dec 2026)
-    GAP = {"weather": 300, "news": 300, "football": 120, "trains": 600}
-    DAY = {"weather": 150, "news": 100, "football": 80, "trains": 150}
+    # Football and the stock market choose their own times (football.next_ask, stocks.next_ask);
+    # EVERY is then only the wait after a failure.
+    EVERY = {"weather": 15, "news": 20, "stocks": 15, "football": 5}
+    GAP = {"weather": 300, "news": 300, "stocks": 60, "football": 60}
+    DAY = {"weather": 150, "news": 100, "stocks": stocks.DAY_LIMIT, "football": 700}
 
     def __init__(self, settings, log, cache_path=None):
         self.s = settings
@@ -184,12 +148,14 @@ class Live:
         self.calls = {}                               # page -> [day, requests made that day]
         self.cache_path = cache_path
         self._load_cache()
-        self.crest_cache = {}
+        self.stock_fails = 0
+        self.wait = 0
+        self.goal = lambda kind, match, side: None    # called for a goal or a red card while a match is on
         self._stop = threading.Event()
         self._kick = threading.Event()
 
     def feature(self, page):
-        return bool(self.s["feat_" + page])
+        return bool(self.s["builtin_on"] and self.s["feat_" + page])
 
     def available(self, page):
         if not self.feature(page):
@@ -197,7 +163,32 @@ class Live:
         if page == "countdown":
             from .timers import countdown_days
             return countdown_days(self.s["countdown_date"]) >= 0
+        if page == "football":
+            return bool(self.football_lines())
+        if page == "stocks":
+            return bool(self.stock_lines())
         return page in self.data
+
+    # ---------------- what the screens show ----------------
+    def matches(self):
+        s = self.s
+        d = self.data.get("football") or {}
+        return football.wanted(d.get("matches", []), s["football_comps"], football.clean_teams(s["football_teams"]), s["football_only"])
+
+    def football_lines(self, now=None):
+        return football.lines(self.matches(), football.clean_teams(self.s["football_teams"]), time.time() if now is None else now)
+
+    def symbols(self):
+        return list(self.s["stocks_indices"]) + stocks.clean_shares(self.s["stocks_shares"])
+
+    def quotes(self):
+        d = self.data.get("stocks") or {}
+        return [d[k] for k in self.symbols() if k in d]
+
+    def stock_lines(self, now=None):
+        d = self.data.get("stocks") or {}
+        now = time.time() if now is None else now
+        return [ln for ln in (stocks.line(k, d[k], now) for k in self.symbols() if k in d) if ln]
 
     def refetch_soon(self, pages=None):
         """A setting changed: ask those sources again as soon as their limits allow."""
@@ -225,7 +216,8 @@ class Live:
 
     def _count(self, page, now):
         self.last[page] = now
-        self._today(page, now)[1] += 1
+        if page != "stocks":                  # that one counts each index and share as it asks
+            self._today(page, now)[1] += 1
         self._save_cache()
 
     def _load_cache(self):
@@ -263,7 +255,7 @@ class Live:
     def _run(self):
         while not self._stop.is_set():
             now = time.time()
-            for page in ("weather", "news", "football", "trains"):
+            for page in self.FETCHED:
                 if self.feature(page) and now >= self.next[page]:
                     self.poll(page, now)
             self._kick.wait(20)
@@ -279,9 +271,15 @@ class Live:
             self.next[page] = now + 60
             return False
         self._count(page, now)
+        self.wait = 0                         # seconds the source asked for ("Retry-After")
         ok = self.fetch(page)
         every = self.EVERY[page]
-        self.next[page] = now + (every if ok else min(every, 5)) * 60
+        if ok:
+            self.next[page] = max(now + self.wait,
+                                  football.next_ask(self.matches(), now) if page == "football" else
+                                  stocks.next_ask(self.quotes(), now) if page == "stocks" else now + every * 60)
+        else:
+            self.next[page] = now + max(min(every, 5) * 60 if page != "stocks" else every * 60, self.wait)
         if ok:
             self._save_cache()
         return True
@@ -293,6 +291,12 @@ class Live:
             return True
         except Exception as e:
             msg = err_text(e)
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                msg = "asked to wait: showing saved data"
+                try:
+                    self.wait = self.wait or min(86400, int(e.headers.get("Retry-After") or 0))
+                except (TypeError, ValueError):
+                    pass
             if self.err.get(page, "").startswith("ok") or page not in self.err or self.err[page] != msg:
                 self.log.add("%s: %s" % (page.capitalize(), msg))
             self.err[page] = msg
@@ -326,38 +330,72 @@ class Live:
         self.data["news"] = heads
 
     def _fetch_football(self):
-        if not self.s["football_key"]:
+        s, now = self.s, time.time()
+        if not s["football_key"]:
             raise RuntimeError("needs a football-data.org key")
-        d = json.loads(http_get("https://api.football-data.org/v4/teams/%s/matches" % urllib.parse.quote(str(self.s["football_team"])),
-                                {"X-Auth-Token": self.s["football_key"]}))
-        self.data["football"] = parse_football(d)
+        old = self.data.get("football") or {}
+        comps = [c for c in s["football_comps"] if c in football.CODES]
+        today = time.strftime("%Y-%m-%d", time.localtime(now))
+        # once a day (and after a change of competition) the week ahead; otherwise today and tomorrow
+        wide = old.get("wide") != today or old.get("comps") != comps
+        day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now + n * 86400))
+        late = any(m["state"] in ("live", "ht") for m in old.get("matches", []))      # one still on after midnight
+        q = {"dateFrom": day(-1 if late else 0), "dateTo": day(football.DAYS_AHEAD if wide else 1)}
+        if comps:
+            q["competitions"] = ",".join(comps)
+        d = json.loads(http_get(football.URL + "?" + urllib.parse.urlencode(q), {"X-Auth-Token": s["football_key"]}))
+        got = football.parse(d)
+        before = old.get("matches", [])
+        if not wide:                          # the days further ahead stay as the morning's look found them
+            ids = {m["id"] for m in got}
+            got += [m for m in before if m["id"] not in ids and m["ko"] > now + 86400]
+        self.data["football"] = {"matches": got, "wide": today, "comps": comps, "at": now}
+        if now - old.get("at", 0) < 600 and s["football_goals"]:         # never a goal from before a restart
+            teams = football.clean_teams(s["football_teams"])
+            for kind, m, side in football.news(before, football.wanted(got, comps, teams, s["football_only"])):
+                self.goal(kind, m, side)
 
-    def _fetch_trains(self):
-        s = self.s
-        if not s["trains_key"] or not s["trains_from"]:
-            raise RuntimeError("needs a Rail Data key and a station code")
-        rows = max(1, min(8, int(s["trains_rows"] or 3)))
-        url = "%s/GetDepartureBoard/%s?numRows=%d" % (s["trains_base"], urllib.parse.quote(s["trains_from"].upper()[:3]), rows)
-        if s["trains_to"]:
-            url += "&filterCrs=%s&filterType=to" % urllib.parse.quote(s["trains_to"].upper()[:3])
-        d = json.loads(http_get(url, {"x-apikey": s["trains_key"]}))
-        self.data["trains"] = parse_trains(d, rows)
-
-    def crest(self, url, size):
-        """A team crest (PNG) shrunk to size, or None. SVG crests can't be drawn."""
-        if not url or url.lower().endswith(".svg"):
-            return None
-        key = (url, size)
-        if key not in self.crest_cache:
+    def _fetch_stocks(self):
+        """One request for each index or share. One that fails keeps its last figures and never
+        holds up the others; it is shown dimmer after a while, and then not at all."""
+        now, data, good, last = time.time(), {}, 0, None
+        old = self.data.get("stocks") or {}
+        for k in self.symbols():
+            q = dict(old.get(k, {}))
+            data[k] = q
+            if getattr(last, "code", 0) == 429:
+                q.setdefault("bad", now)                 # told to wait: leave the rest of this round
+                continue
+            c = self._today("stocks", now)
+            if c[1] >= self.DAY["stocks"]:
+                last = RuntimeError("today's %d requests are used: showing saved data" % self.DAY["stocks"])
+                break
+            c[1] += 1
             try:
-                import io
-                from PIL import Image
-                im = Image.open(io.BytesIO(http_get(url, timeout=8))).convert("RGBA")
-                im.thumbnail(size)
-                self.crest_cache[key] = im
-            except Exception:
-                self.crest_cache[key] = None
-        return self.crest_cache[key]
+                data[k] = stocks.parse(json.loads(http_get(stocks.url(k), stocks.HEADERS, 10, redirect=False)))
+                good += 1
+            except Exception as e:
+                last = e
+                q.setdefault("bad", now)
+                q["missing"] = isinstance(e, urllib.error.HTTPError) and e.code == 404
+        for k, q in old.items():
+            data.setdefault(k, q)
+        self.data["stocks"] = {k: q for k, q in data.items() if k in self.symbols()}
+        refused = isinstance(last, urllib.error.HTTPError) and last.code == 429
+        if good:
+            self.stock_fails = 0
+            self.wait = stocks.REFUSED_S if refused else 0
+        else:
+            self._save_cache()                           # so that "failing since" survives a restart
+            self.stock_fails += 1
+            self.wait = stocks.REFUSED_S if refused else \
+                stocks.SLOW_S if self.stock_fails >= stocks.SLOW_AFTER else 0
+            raise last or RuntimeError("nothing chosen")
+
+    def stocks_missing(self):
+        """Codes the service does not know."""
+        d = self.data.get("stocks") or {}
+        return [k for k in self.symbols() if d.get(k, {}).get("missing")]
 
 
 def postcode_to_place(postcode):

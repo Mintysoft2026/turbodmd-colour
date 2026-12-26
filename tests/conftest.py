@@ -5,7 +5,7 @@ import pytest
 
 from rpi2dmd_plus import feed
 
-OLDER = {"test_feed", "test_web", "test_v23", "test_v24", "test_home_assistant", "test_api", "test_core", "test_family"}
+OLDER = {"test_feed", "test_web", "test_v23", "test_v24", "test_api", "test_core", "test_family"}
 
 
 @pytest.fixture(autouse=True)

@@ -1,27 +1,30 @@
-"""The Feeds pages (2.2.0). One rule for every page here: it fits a single phone screen with
-no scrolling, so the pages are short stacks of rows and anything longer is split into
-sub-pages. A row is either a way in (name, one status line, an arrow) or a feed (name,
-status, a cog for its settings, and an ON/OFF button that never changes size).
+"""The Feeds pages (2.2.0; 2.10.0: three rows, and Home Assistant set up on its own page). One
+rule for every page here: it fits a single phone screen with no scrolling, so the pages are
+short stacks of rows and anything longer is split into sub-pages. A row is either a way in
+(name, one status line, an arrow) or a feed (name, status, a cog for its settings, an ON/OFF
+button that never changes size and, for Home Assistant, a bin).
 
   /feeds                      the menu
-  /feeds/builtin              the board's own feeds          /feeds/group?g=sport
-  /feeds/set?f=weather        one feed's settings (Save at the bottom left, then back)
-  /feeds/source?src=m|h       readings sent by Mintyserver / Home Assistant, by group
+  /feeds/builtin              the board's own feeds, with one switch for them all
+  /feeds/set?f=weather        one feed's settings
+  /feeds/source?src=m|h       readings from Mintyserver / Home Assistant, by group. For Home
+                              Assistant it is also the switch and the set-up, until it is linked
   /feeds/readings?src=&g=     the single readings of one group
-  /feeds/setup                colour of the feeds, Always show clock, Clock size
-  /feeds/connection           the broker (Home Assistant setup / Mintyserver connection)
+  /feeds/reading?i=           one Home Assistant reading: its name on the panel
+  /feeds/connection?src=m|h   Connection information: the broker, or Home Assistant's address
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
 import urllib.parse
 
-from .. import feed, gfx
-from ..feed import DEFAULT_PREFIX, clean_prefix, group_name
+from .. import feed, football, gfx, ha, order, stocks
+from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import outcode_to_place, postcode_to_place
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
-PER_PAGE = 6                      # rows of readings on one phone screen
-GAUGE_PER_PAGE = 5                # and on a page that also shows the 24 squares
+GAUGE_PER_PAGE = 5                # rows of readings on a phone screen that also shows the 24 squares
+BUTTON_PER_PAGE = 4               # and with a button or a search box as well
+SEARCH_FROM = 12                  # a group with more readings than this gets a search box
 
 _ICONS = {
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -33,6 +36,13 @@ _ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
     "news": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/>',
     "ball": '<circle cx="12" cy="12" r="9"/><path d="M12 7.5l4 3-1.5 4.5h-5L8 10.5z"/>',
+    "chart": '<path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/>',
+    "temp": '<path d="M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0z"/>',
+    "drop": '<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+    "batt": '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
+    "door": '<path d="M6 21V3h12v18M3 21h18M14 12h.01"/>',
+    "person": '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    "bulb": '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V15h7v-1.1A6 6 0 0 0 12 3z"/>',
     "train": '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l2-4M16 21l-2-4M9 14h.01M15 14h.01"/>',
     "cal": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     "music": '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
@@ -61,6 +71,10 @@ def svg(name):
             'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>') % _ICONS.get(name, _ICONS["dot"])
 
 
+HA_ICONS = {"temperature": "temp", "energy": "bolt", "battery": "batt", "weather": "sun", "heating": "temp", "doors": "door",
+            "motion": "pulse", "humidity": "drop", "air": "moon", "people": "person", "music": "music", "switches": "bulb"}
+
+
 def group_icon(name):
     n = name.lower()
     for words, icon in ((("power", "solar", "battery", "energy"), "bolt"), (("spotify", "music", "playing", "sonos"), "music"),
@@ -71,23 +85,22 @@ def group_icon(name):
     return "dot"
 
 
-# The board's own feeds. "group": the sub-page a feed lives on ("" = the first list).
+# The board's own feeds, in the order they are listed.
 BUILTIN = [
-    {"k": "weather", "name": "Weather", "icon": "sun", "group": ""},
-    {"k": "news", "name": "News", "icon": "news", "group": ""},
-    {"k": "football", "name": "Football", "icon": "ball", "group": "sport"},
-    {"k": "trains", "name": "UK trains", "icon": "train", "group": "travel"},
-    {"k": "countdown", "name": "Countdown", "icon": "cal", "group": ""},
+    {"k": "weather", "name": "Weather", "icon": "sun"},
+    {"k": "news", "name": "News", "icon": "news"},
+    {"k": "stocks", "name": "Stock market", "icon": "chart"},
+    {"k": "football", "name": "Football", "icon": "ball"},
+    {"k": "countdown", "name": "Countdown", "icon": "cal"},
 ]
-GROUPS = {"sport": ("Sport", "ball"), "travel": ("Travel", "train")}
-ORDER = ["weather", "news", "@sport", "@travel", "countdown"]       # the first list, top to bottom
 BY_KEY = {f["k"]: f for f in BUILTIN}
+WHO = {"m": "Mintyserver", "h": "Home Assistant"}
 
 
 def routes(app, page, esc):
     s = app.settings
 
-    # ---------------- what a built-in feed needs before it can be switched on ----------------
+    # ---------------- the built-in feeds ----------------
     def needs(k):
         """"" when the feed is fully set up, otherwise the few words shown beside its grey OFF."""
         if k == "weather":
@@ -98,25 +111,15 @@ def routes(app, page, esc):
         elif k == "news":
             if not str(s["news_url"]).strip().lower().startswith(("http://", "https://")):
                 return "Needs a feed address"
+        elif k == "stocks":
+            if not app.live.symbols():
+                return "Nothing chosen"
         elif k == "football":
             if not s["football_key"]:
-                return "football-data.org · Enter key to enable"
-            if not str(s["football_team"]).strip():
-                return "Needs a team number"
-        elif k == "trains":
-            if not s["trains_key"]:
-                return "Rail Data · Enter key to enable"
-            if not s["trains_from"]:
-                return "Needs a station"
+                return "Needs a football-data.org key"
         elif k == "countdown":
             if countdown_days(s["countdown_date"]) < 0:
                 return "Needs a date"
-        return ""
-
-    def supplied_by(k):
-        """A feed the owner already gets from Mintyserver or Home Assistant is greyed, but still
-        listed so they can see the board has it built in. (No built-in feed has a second
-        source yet: the first will be Now playing.)"""
         return ""
 
     def summary(k):
@@ -125,32 +128,40 @@ def routes(app, page, esc):
         if k == "news":
             host = urllib.parse.urlsplit(str(s["news_url"])).netloc
             return "BBC News" if "bbc" in host else (host or "News")
+        if k == "stocks":
+            return ", ".join(stocks.SHORT.get(c, c) for c in app.live.symbols())
         if k == "football":
-            return "Team %s" % s["football_team"]
-        if k == "trains":
-            return "From %s%s" % (s["trains_from"], " to %s" % s["trains_to"] if s["trains_to"] else "")
+            if app.live.available(k) or "football" not in app.live.data or not app.live.feature(k):
+                names = dict(football.COMPETITIONS)
+                return ", ".join(football.clean_teams(s["football_teams"])) or \
+                    ", ".join(names[c] for c in s["football_comps"] if c in names) or "All competitions"
+            return "No matches in the next week"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
 
     def state(k):
-        """sup (greyed, supplied elsewhere), na (grey OFF, needs setting up), on or off."""
-        if supplied_by(k):
-            return "sup"
-        if needs(k):
-            return "na"
-        return "on" if s["feat_" + k] else "off"
+        """na (grey OFF, needs setting up), on or off."""
+        return "na" if needs(k) else "on" if s["feat_" + k] else "off"
 
     def status(k):
         """(text, css class) for a built-in feed's status line."""
-        sup, need = supplied_by(k), needs(k)
-        if sup:
-            return "Supplied by " + sup, ""
+        need = needs(k)
         if need:
             return need, ""
-        e = app.live.err.get(k, "")
-        if s["feat_" + k] and e and not e.startswith("ok"):
-            return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
+        if app.live.feature(k):
+            e = app.live.err.get(k, "")
+            bad = bool(e) and not e.startswith("ok")
+            if k == "stocks":
+                missing = app.live.stocks_missing()
+                if bad and not app.live.stock_lines():
+                    return "Not available", "st-bad"
+                if missing:
+                    return "%s not found" % ", ".join(missing), "st-bad"
+                if bad:
+                    return "Not available: showing the last levels", "st-bad"
+            elif bad:
+                return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
         return summary(k), ""
 
     # ---------------- the pieces of a page ----------------
@@ -159,50 +170,57 @@ def routes(app, page, esc):
         m = '<div class="banner warn">%s</div>' % esc(msg) if msg else ""
         return page(title, b + "<div class=title>%s</div>%s%s" % (esc(title), m, inner), "/", one=True)
 
-    def nav_row(icon, name, st, href, cls=""):
-        return ('<a class=srow href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span class="%s">%s</span></span>'
-                '<span class=go>&rsaquo;</span></a>') % (esc(href), svg(icon), esc(name), cls, esc(st))
+    def nav_row(icon, name, st, href, cls="", grey=False):
+        return ('<a class="srow%s" href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span class="%s">%s</span></span>'
+                '<span class=go>&rsaquo;</span></a>') % (" grey" if grey else "", esc(href), svg(icon), esc(name), cls, esc(st))
 
-    def onoff(st, key, back):
-        if st in ("na", "sup"):
-            return '<button class="oo na" disabled>OFF</button>'
+    def button(st, key, back, locked=False):
+        if st == "na" or locked:
+            return '<button class="oo na" disabled>%s</button>' % ("ON" if st == "on" else "OFF")
         return ('<form method=post action=/feeds/toggle><input type=hidden name=k value="%s"><input type=hidden name=back value="%s">'
                 '<button class="oo %s">%s</button></form>') % (esc(key), esc(back), st, "ON" if st == "on" else "OFF")
 
-    def feed_row(icon, name, st, cog, state_, key, back, cls=""):
+    def feed_row(icon, name, st, cog, state_, key, back, cls="", bin_=False, locked=False):
         ic = "<span class=ic>%s</span>" % svg(icon) if icon else ""
-        if not cog:
-            c = ""
-        elif state_ == "sup":
-            c = "<span class='cogb na'>%s</span>" % svg("cog")
-        else:
-            c = '<a class=cogb href="%s" title="Settings" aria-label="%s settings">%s</a>' % (esc(cog), esc(name), svg("cog"))
-        return ('<div class="srow%s">%s<span class=tx><b>%s</b><span class="%s">%s</span></span>%s%s</div>') % (
-            " sup" if state_ == "sup" else "", ic, esc(name), cls, esc(st), c, onoff(state_, key, back))
+        c = '<a class=cogb href="%s" title="Settings" aria-label="%s settings">%s</a>' % (esc(cog), esc(name), svg("cog")) if cog else ""
+        b = ('<form method=post action=/feeds/remove><input type=hidden name=k value="%s"><input type=hidden name=back value="%s">'
+             '<button class="cogb binb" title="Remove" aria-label="Remove %s">%s</button></form>') % (
+            esc(key), esc(back), esc(name), svg("bin")) if bin_ else ""
+        return '<div class="srow%s">%s<span class=tx><b>%s</b><span class="%s">%s</span></span>%s%s%s</div>' % (
+            " sup" if locked else "", ic, esc(name), cls, esc(st), c, button(state_, key, back, locked), b)
 
     def info(html_text):
         """The round "i": everything that explains is hidden until it is pressed."""
         return "<details class=inf><summary aria-label='More information'>i</summary><div>%s</div></details>" % html_text
 
-    def field(label, name, value, typ="text", extra="", hint=""):
-        return '<label><span>%s</span><input type=%s name="%s" value="%s" %s>%s</label>' % (
-            label, typ, esc(name), esc(value), extra, hint)
+    def field(label, name, value, typ="text", extra=""):
+        return '<label><span>%s</span><input type=%s name="%s" value="%s" %s></label>' % (label, typ, esc(name), esc(value), extra)
 
-    def key_field(label, name):
+    def key_field(label, name, about=""):
+        """A saved password or key shows as five asterisks, with a tick box to clear it."""
         is_set = bool(s[name])
-        return ('<label><span>%s%s</span><input type=password name="%s" autocomplete=new-password placeholder="%s"></label>') % (
+        return ('<label><span>%s%s%s</span><input type=password name="%s" autocomplete=new-password placeholder="%s"></label>') % (
             label, ' &nbsp;<label class=clr><input type=checkbox name="%s__clear" value=1> clear</label>' % esc(name) if is_set else "",
-            esc(name), "saved: leave blank to keep" if is_set else "not set")
+            info(about) if about else "", esc(name), "*****" if is_set else "")
 
     def save_key(req, c, name):
         if req.form.get(name + "__clear") == "1":
             c[name] = ""
-        elif req.form.get(name):
+        elif req.form.get(name, "").strip() and req.form[name] != "*****":
             c[name] = req.form[name].strip()
 
-    SAVE = "<div class=savebar><button class=big>Save</button></div>"
+    def select(name, items, cur, label=None):
+        out = '<select name="%s">%s</select>' % (name, "".join(
+            '<option value="%s"%s>%s</option>' % (esc(v), " selected" if v == cur else "", esc(n)) for v, n in items))
+        return "<label><span>%s</span>%s</label>" % (label, out) if label else out
 
-    def paged(rows, req, base, per=PER_PAGE):
+    def tick(name, label, on):
+        return '<label class=tk><input type=checkbox name="%s" value=1%s> %s</label>' % (name, " checked" if on else "", label)
+
+    def final(label="Save"):
+        return "<div class=actbar><button class=send>%s</button></div>" % label
+
+    def paged(rows, req, base, per):
         """Rows that would run off the screen are split over pages, with a way on and back."""
         try:
             p = max(0, int(req.arg("p", "0")))
@@ -218,77 +236,41 @@ def routes(app, page, esc):
                 % (esc(base), nxt, "More" if p < last else "Back to the first", p + 1, last + 1))
         return out
 
-    # ---------------- connection ----------------
-    def conn_title():
-        if s["use_ha"]:
-            return "Home Assistant setup"
-        return "Mintyserver connection" if s["feat_feed"] else "Home Assistant"
-
-    def conn_status():
-        """(text, css class)"""
-        if not s["use_ha"] and not s["feat_feed"]:
-            return "Not used", ""
-        if not s["feat_mqtt"]:
-            return "Switched off", "st-bad"
-        if app.mqtt.connected:
-            return "Connected to %s" % s["mqtt_host"], "st-ok"
-        return "Not connected", "st-bad"
-
+    # ---------------- /feeds ----------------
     def source_status(src):
         on, n = app.feed.on_of(src)
         txt = "%d of %d on" % (on, n) if n else "No readings yet"
-        if src == "m":
-            if not app.mqtt.connected:
+        if src == "h":
+            if not s["use_ha"]:
+                return "Switched off", "st-bad"
+            if not app.ha.on():
+                return "Not linked yet", "st-bad"
+            if app.ha.error:
                 return "Not connected", "st-bad"
-            if app.feed.server == "offline":
-                return "Mintyserver offline · " + txt, "st-bad"
-            return ("Mintyserver online · " if app.feed.server == "online" else "") + txt, "st-ok" if app.feed.server == "online" else ""
-        return txt, ""
+            return ("Linked · " + txt, "st-ok") if app.ha.connected else (txt, "")
+        if not app.mqtt.connected:
+            return "Not connected" if s["mqtt_host"] else "No broker address yet", "st-bad"
+        if app.feed.server == "offline":
+            return "Mintyserver offline · " + txt, "st-bad"
+        return ("Mintyserver online · " if app.feed.server == "online" else "") + txt, "st-ok" if app.feed.server == "online" else ""
 
-    # ---------------- /feeds ----------------
     def menu(req):
         on = sum(1 for f in BUILTIN if state(f["k"]) == "on")
-        rows = nav_row("grid", APP + " built-in feeds", "%d of %d switched on" % (on, len(BUILTIN)), "/feeds/builtin")
+        st = ("%d of %d switched on" % (on, len(BUILTIN)), "") if s["builtin_on"] else ("Switched off", "st-bad")
+        rows = nav_row("grid", "Built-in feeds", st[0], "/feeds/builtin", st[1])
         if s["feat_feed"]:
             rows += nav_row("server", "Mintyserver feeds", source_status("m")[0], "/feeds/source?src=m", source_status("m")[1])
-        if s["use_ha"]:
-            rows += nav_row("home", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1])
-        colours = {"follow": "Clock colour", "mixed": "Mixed colours", "red": "Red only"}.get(s["info_colours"], "Clock colour")
-        rows += nav_row("cog", "Feeds setup", "%s · %s" % (colours, "%s clock always shown" % s["corner_clock_size"].capitalize()
-                                                         if s["always_clock"] else "Clock not shown"), "/feeds/setup")
-        cs = conn_status()
-        rows += nav_row("link", conn_title(), cs[0], "/feeds/connection", cs[1])
+        rows += nav_row("home", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1], grey=not s["use_ha"])
         return frame("Feeds", ("/", "Home"), "<div class=stack>%s</div>" % rows)
 
     # ---------------- built-in feeds ----------------
-    def builtin_row(k, back):
-        f = BY_KEY[k]
-        st = status(k)
-        return feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + k, state(k), "b:" + k, back, st[1])
-
     def builtin(req):
-        rows = ""
-        for item in ORDER:
-            if not item.startswith("@"):
-                rows += builtin_row(item, "/feeds/builtin")
-                continue
-            g = item[1:]
-            words = {"on": "on", "off": "off", "na": "needs setting up", "sup": "supplied elsewhere"}
-            parts = ["%s · %s" % (f["name"], words[state(f["k"])]) for f in BUILTIN if f["group"] == g]
-            rows += nav_row(GROUPS[g][1], GROUPS[g][0], ", ".join(parts), "/feeds/group?g=" + g)
-        return frame(APP + " built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
-
-    def group(req):
-        g = req.arg("g")
-        if g not in GROUPS:
-            return ("redirect", "/feeds/builtin")
-        back = "/feeds/group?g=" + g
-        rows = "".join(builtin_row(f["k"], back) for f in BUILTIN if f["group"] == g)
-        return frame(GROUPS[g][0], ("/feeds/builtin", "Built-in feeds"), "<div class=stack>%s</div>" % rows)
-
-    def parent(k):
-        g = BY_KEY[k]["group"]
-        return ("/feeds/group?g=" + g, GROUPS[g][0]) if g else ("/feeds/builtin", "Built-in feeds")
+        all_on, here = bool(s["builtin_on"]), "/feeds/builtin"
+        rows = feed_row("grid", "Built-in feeds", "All of the feeds below", "", "on" if all_on else "off", "builtin", here)
+        for f in BUILTIN:
+            st = status(f["k"])
+            rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1], locked=not all_on)
+        return frame("Built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
 
     def feed_form(k):
         if k == "weather":
@@ -297,29 +279,43 @@ def routes(app, page, esc):
                 field("UK postcode", "weather_postcode", s["weather_postcode"]),
                 field("Place name", "weather_place", s["weather_place"], extra="maxlength=12"),
                 field("Latitude", "weather_lat", s["weather_lat"]), field("Longitude", "weather_lon", s["weather_lon"]),
-                key_field("OpenWeather key (optional)" + info(
+                key_field("OpenWeather key", "openweather_key", (
                     "Leave this blank and the board uses Open-Meteo, which is free and needs no key. "
-                    "<b>Look up</b> fills in the place from a UK postcode or a district such as RG9. "
-                    "The text colour is used when Display colours are set to Mixed."), "openweather_key"),
+                    "<b>Look up</b> fills in the place from a UK postcode or a district such as RG9.")),
                 esc(gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))))
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
+        if k == "stocks":
+            have = (list(s["stocks_indices"]) + [""] * stocks.MAX_INDICES)[:stocks.MAX_INDICES]
+            items = [("", "None")] + [(c, n) for c, n, _s in stocks.INDICES]
+            sel = [select("index%d" % i, items, have[i], "Index %d" % (i + 1)) for i in range(stocks.MAX_INDICES)]
+            return "<div class=two>%s%s</div><div class=two>%s%s</div>" % tuple(sel) + field(
+                "Shares (optional)" + info("Up to two share codes with a comma between them, as on the Yahoo Finance website. "
+                                           "For example VOD.L is Vodafone in London and AAPL is Apple."),
+                "stocks_shares", s["stocks_shares"], extra='maxlength=40 autocapitalize=characters autocorrect=off')
         if k == "football":
-            return key_field("football-data.org key" + info(
-                "A free key from football-data.org. Team number: for example 57 Arsenal, 64 Liverpool, 65 Man City, "
-                "66 Man Utd, 61 Chelsea, 73 Spurs."), "football_key") + \
-                field("Team number", "football_team", s["football_team"], "text", "inputmode=numeric")
-        if k == "trains":
-            return key_field("Rail Data key" + info(
-                "A free key from the Rail Data Marketplace (raildata.org.uk), Live Departure Board. "
-                "Stations are three-letter codes such as PAD or RDG."), "trains_key") + \
-                "<div class=two>%s%s</div>" % (field("From station", "trains_from", s["trains_from"], extra="maxlength=3"),
-                                               field("To (optional)", "trains_to", s["trains_to"], extra="maxlength=3")) + \
-                field("Trains to show", "trains_rows", s["trains_rows"], "number", "min=1 max=8")
+            have = (list(s["football_comps"]) + [""] * football.MAX_COMPS)[:football.MAX_COMPS]
+            return key_field("football-data.org key", "football_key",
+                             "Get a free key from football-data.org. Free keys may give scores a few minutes late.") + \
+                select("comp0", [("", "All competitions")] + football.COMPETITIONS, have[0], "Competition") + \
+                "<div class=two>%s%s</div>" % tuple(select("comp%d" % i, [("", "None")] + football.COMPETITIONS, have[i], "And") for i in (1, 2)) + \
+                field("Teams to follow" + info("Three-letter codes with commas between them, such as ARS, LIV, MCI."),
+                      "football_teams", s["football_teams"], extra="maxlength=60 autocapitalize=characters autocorrect=off") + \
+                tick("football_only", "Only show these teams", s["football_only"]) + \
+                tick("football_goals", "Show goals and red cards as they happen", s["football_goals"])
         if k == "countdown":
             return field("Counting down to", "countdown_name", s["countdown_name"], extra="maxlength=16") + \
                 field("Date", "countdown_date", s["countdown_date"], "date")
         return ""
+
+    def picks(f, name, count, allowed):
+        """The choices of a few drop-downs, without gaps or repeats."""
+        out = []
+        for i in range(count):
+            v = f.get("%s%d" % (name, i), "")
+            if v in allowed and v not in out:
+                out.append(v)
+        return out
 
     def feed_set(req):
         k = req.arg("f")
@@ -329,12 +325,11 @@ def routes(app, page, esc):
         if req.method == "POST":
             f, c = req.form, {}
             keys = {"weather": ("weather_postcode", "weather_place", "weather_lat", "weather_lon"), "news": ("news_url",),
-                    "football": ("football_team",), "trains": ("trains_from", "trains_to"),
-                    "countdown": ("countdown_name", "countdown_date")}[k]
+                    "countdown": ("countdown_name", "countdown_date")}.get(k, ())
             for name in keys:
                 if name in f:
                     c[name] = f[name].strip()
-            for name in ("weather_place", "countdown_name", "trains_from", "trains_to"):
+            for name in ("weather_place", "countdown_name"):
                 if name in c:
                     c[name] = c[name].upper()
             if k == "weather":
@@ -348,130 +343,263 @@ def routes(app, page, esc):
                         c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
                     except Exception as e:
                         msg = "Couldn't look up %s: %s" % (pc, e)
+            elif k == "stocks":
+                c["stocks_indices"] = picks(f, "index", stocks.MAX_INDICES, stocks.SHORT)
+                c["stocks_shares"] = ", ".join(stocks.clean_shares(f.get("stocks_shares")))
             elif k == "football":
                 save_key(req, c, "football_key")
-            elif k == "trains":
-                save_key(req, c, "trains_key")
-                try:
-                    c["trains_rows"] = max(1, min(8, int(float(f.get("trains_rows", 3)))))
-                except ValueError:
-                    pass
+                c["football_comps"] = picks(f, "comp", football.MAX_COMPS, football.CODES) if f.get("comp0") else []
+                c["football_teams"] = ", ".join(football.clean_teams(f.get("football_teams")))
+                c["football_only"], c["football_goals"] = f.get("football_only") == "1", f.get("football_goals") == "1"
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
             if f.get("a") != "postcode" and not msg:
-                return ("redirect", parent(k)[0])
-        body = '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), SAVE)
-        return frame(BY_KEY[k]["name"], parent(k), body, msg)
+                return ("redirect", "/feeds/builtin")
+        body = '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
+        return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body, msg)
 
-    # ---------------- readings sent to the board ----------------
-    def gauge(req):
+    # ---------------- readings from Mintyserver and Home Assistant ----------------
+    def gauge(req, src, up=False):
         """Two rows of twelve squares: one fills for each reading switched on."""
         n = app.feed.chosen()
         full = n >= feed.MAX_SHOWN
         sq = "".join('<i class="%s"></i>' % (("f full" if full else "f") if i < n else "") for i in range(feed.MAX_SHOWN))
         msg = ('<style>.srow{min-height:50px;padding:2px 0}</style><div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>'
                if req.arg("full") else "")
-        return '<div class=gauge>%s<div class=gcap><b>%d of %d</b> readings chosen</div><div class=gsq>%s</div></div>' % (
-            msg, n, feed.MAX_SHOWN, sq)
+        cap = "<b>%d of %d</b> readings chosen" % (n, feed.MAX_SHOWN)
+        if src == "h" and app.ha.error:
+            cap = "<span class=st-bad>%s</span>" % esc(app.ha.error)
+        return '<div class="gauge%s">%s<div class=gcap>%s</div><div class=gsq>%s</div></div>' % (" up" if up else "", msg, cap, sq)
+
+    def src_of(req):
+        return "h" if req.arg("src") == "h" else "m"
+
+    def page_arg(req):
+        return req.arg("p", "0") if req.arg("p", "0").isdigit() else "0"
+
+    def ha_switch(back):
+        st = ("", "") if not s["use_ha"] else ("Not linked yet", "st-bad") if not app.ha.on() else \
+            ("Not connected", "st-bad") if app.ha.error else ("Linked", "st-ok")
+        return "<div class=stack>%s</div>" % feed_row("home", "Use Home Assistant", st[0], "", "on" if s["use_ha"] else "off", "ha", back, st[1])
+
+    TOKEN_HELP = ("<b>How to get an access token</b><br>1. Open Home Assistant and click your name, bottom left.<br>2. Open the Security tab.<br>"
+                  "3. Under Long-lived access tokens press Create token and call it %s.<br>4. Copy the whole token and paste it here." % APP)
+
+    def ha_link(req):
+        """Home Assistant feeds until it is linked: the switch, then the address and the token."""
+        here, msg = "/feeds/source?src=h", ""
+        url, token = s["ha_url"] or ha.DEFAULT_URL, ""
+        if req.method == "POST" and s["use_ha"]:
+            url, token = req.form.get("ha_url", "").strip(), req.form.get("ha_token", "").strip()
+            msg = app.ha.link(url, token)
+            if not msg:
+                return ("redirect", here)
+        form = ""
+        if s["use_ha"]:       # a token is shown only once by Home Assistant, so one that did not work stays in its box
+            form = '<form method=post action="%s" class=f>%s%s%s</form>' % (
+                here, field("Home Assistant address", "ha_url", url, extra="autocapitalize=off autocorrect=off"),
+                field("Access token" + info(TOKEN_HELP), "ha_token", token, "password", "autocomplete=off"), final("Link"))
+        return frame("Home Assistant feeds", ("/feeds", "Feeds"), ha_switch(here) + form, msg)
 
     def source(req):
-        src = "h" if req.arg("src") == "h" else "m"
-        if not app.feed.source_on(src):
+        src = src_of(req)
+        if src == "h":
+            if not app.ha.on():
+                return ha_link(req)
+            app.ha.refresh_list()
+        elif not app.feed.source_on(src):
             return ("redirect", "/feeds")
         base = "/feeds/source?src=" + src
         rows = []
         for g, name, pcs in app.feed.groups(src):
-            shown = sum(1 for p in pcs if p["key"] not in s["feed_items_off"])
-            st = "%d of %d reading%s shown" % (shown, len(pcs), "" if len(pcs) == 1 else "s")
-            rows.append(feed_row(group_icon(name), name, st, "/feeds/readings?src=%s&g=%s" % (src, urllib.parse.quote(g.split(":", 1)[1])),
-                                 "off" if g in s["feed_groups_off"] else "on", "g:" + g, base + "&p=" + req.arg("p", "0")))
-        who = "Home Assistant" if src == "h" else "Mintyserver"
-        if rows:
-            inner = "<div class=stack>%s</div>" % paged(rows, req, base, GAUGE_PER_PAGE) + gauge(req)
-        else:
-            inner = "<p class=note>No readings have arrived from %s yet.</p>" % who
-        return frame(who + " feeds", ("/feeds", "Feeds"), inner)
+            shown = sum(1 for p in pcs if app.feed.picked(p))
+            on = g not in s["feed_groups_off"] and (shown or src == "m")
+            key = g.split(":", 1)[1]
+            rows.append(feed_row(HA_ICONS.get(key, "dot") if src == "h" else group_icon(name), name,
+                                 "%d of %d %sshown" % (shown, len(pcs), "" if src == "h" else "readings " if len(pcs) != 1 else "reading "),
+                                 "/feeds/readings?src=%s&g=%s" % (src, urllib.parse.quote(key)), "on" if on else "off", "g:" + g,
+                                 base + "&p=" + page_arg(req), bin_=src == "h"))
+        inner = "<div class=stack>%s</div>" % paged(rows, req, base, BUTTON_PER_PAGE) if rows else \
+            "<p class=note>No readings have arrived from %s yet.</p>" % WHO[src]
+        inner += gauge(req, src, True) + '<div class=actbar><a class=lineb href="/feeds/connection?src=%s">Connection information</a></div>' % src
+        return frame(WHO[src] + " feeds", ("/feeds", "Feeds"), inner)
 
     def readings(req):
-        src = "h" if req.arg("src") == "h" else "m"
-        g = src + ":" + req.arg("g").lower()
-        who = "Home Assistant" if src == "h" else "Mintyserver"
+        src = src_of(req)
+        key = req.arg("g").lower()
+        g = src + ":" + key
+        if not app.feed.source_on(src):
+            return ("redirect", "/feeds")
         found = [x for x in app.feed.groups(src) if x[0] == g]
         if not found:
             return ("redirect", "/feeds/source?src=" + src)
-        base = "/feeds/readings?src=%s&g=%s" % (src, urllib.parse.quote(req.arg("g").lower()))
-        rows = []
-        for p in found[0][2]:
+        if src == "h":
+            app.ha.refresh_list()
+        q = req.arg("q", "").strip()[:30]
+        base = "/feeds/readings?src=%s&g=%s%s" % (src, urllib.parse.quote(key), "&q=" + urllib.parse.quote(q) if q else "")
+        pcs, rows = found[0][2], []
+        for p in pcs:
+            name = p.get("full") or p["label"].title()
+            if q and q.lower() not in name.lower():
+                continue
             st = p["text"] + (" · old reading" if app.feed.stale(p) else "")
-            rows.append(feed_row("", p["label"].title(), st, "", "off" if p["key"] in s["feed_items_off"] else "on",
-                                 "i:" + p["key"], base + "&p=" + req.arg("p", "0")))
-        return frame(found[0][1], ("/feeds/source?src=" + src, who + " feeds"), "<div class=stack>%s</div>" % paged(rows, req, base, GAUGE_PER_PAGE) + gauge(req))
+            rows.append(feed_row("", name, st, "/feeds/reading?i=" + urllib.parse.quote(p["id"]) if src == "h" else "",
+                                 "on" if app.feed.picked(p) else "off", "i:" + p["key"], base + "&p=" + page_arg(req), bin_=src == "h"))
+        find = len(pcs) > SEARCH_FROM
+        box = ('<form method=get action=/feeds/readings class=find><input type=hidden name=src value=%s><input type=hidden name=g value="%s">'
+               '<input type=search name=q value="%s" placeholder="Search" autocapitalize=off><button class=alt>Search</button></form>') % (
+            src, esc(key), esc(q)) if find else ""
+        if not rows:
+            rows = ["<div class=note>Nothing found</div>"]
+        return frame(found[0][1], ("/feeds/source?src=" + src, WHO[src] + " feeds"), box + "<div class=stack>%s</div>" % paged(
+            rows, req, base, BUTTON_PER_PAGE if find else GAUGE_PER_PAGE) + gauge(req, src))
 
-    # ---------------- ON/OFF buttons ----------------
-    def toggle(req):
-        k = req.form.get("k", "")
+    def reading(req):
+        """One Home Assistant reading: the name the panel shows for it."""
+        i = req.arg("i")
+        p = app.feed.pieces.get("h:" + i)
+        if not p:
+            return ("redirect", "/feeds/source?src=h")
+        back = ("/feeds/readings?src=h&g=" + p["group"][2:], p["gname"])
+        if req.method == "POST":
+            names = dict(s["ha_names"])
+            new = feed.clean_text(req.form.get("name"), 15)
+            if new and new != feed.clean_text(p["full"], 15):
+                names[i] = new
+            else:
+                names.pop(i, None)
+            s.update({"ha_names": names})
+            label = new or feed.clean_text(p["full"], 15) or "READING"
+            app.feed.put(dict(p, label=label, short=label[:4]))
+            app.changed()
+            return ("redirect", back[0])
+        body = '<form method=post action="/feeds/reading?i=%s" class=f>%s%s</form>' % (
+            esc(urllib.parse.quote(i)), field("Name on the panel", "name", p["label"], extra="maxlength=15 autocapitalize=characters"), final())
+        return frame(p["full"], back, body)
+
+    # ---------------- ON/OFF buttons and bins ----------------
+    def safe_back(req):
         back = req.form.get("back", "/feeds")
-        if not back.startswith(("/feeds", "/mintyserver")) or "//" in back or "\n" in back or "\r" in back:
-            back = "/feeds"
+        if not back.startswith(("/feeds", "/mintyserver")) or "//" in back or "\\" in back or "\n" in back or "\r" in back:
+            return "/feeds"
+        return back
+
+    def flip(name, value):
+        cur = list(s[name])
+        if value in cur:
+            cur.remove(value)
+        else:
+            cur.append(value)
+        s.update({name: cur[-feed.MAX_KNOWN:]})
+
+    def ha_flip(kind, key):
+        """A Home Assistant group or reading. Returns "full" when no square is left, or the page to go to."""
+        gone = s["feed_groups_off"]
+        if kind == "g":
+            picked = [p for p in app.feed.list() if p["group"] == key and app.feed.picked(p)]
+            if key in gone or not picked:                # it shows OFF
+                if not picked:
+                    s.update({"feed_groups_off": [g for g in gone if g != key]})
+                    return "/feeds/readings?src=h&g=" + urllib.parse.quote(key[2:])      # choose some first
+                if not app.feed.room_for("g", key):
+                    return "full"
+            flip("feed_groups_off", key)
+            return ""
+        p = app.feed.pieces.get(key)
+        if not p:
+            return ""
+        on = list(s["ha_on"])
+        if p["id"] in on:
+            on.remove(p["id"])
+            s.update({"ha_on": on})
+            return ""
+        was_off = p["group"] in gone                     # switching a reading on switches its group on too
+        more = 1 + (sum(1 for x in app.feed.list() if x["group"] == p["group"] and app.feed.picked(x)) if was_off else 0)
+        if app.feed.chosen() + more > feed.MAX_SHOWN:
+            return "full"
+        s.update({"ha_on": (on + [p["id"]])[-feed.MAX_KNOWN:], "feed_groups_off": [g for g in gone if g != p["group"]],
+                  "order": order.with_ha(s["order"])})
+        return ""
+
+    def toggle(req):
+        back, k = safe_back(req), req.form.get("k", "")
         if req.method != "POST":
             return ("redirect", back)
-
-        def flip(name, value):
-            cur = list(s[name])
-            if value in cur:
-                cur.remove(value)
-            else:
-                cur.append(value)
-            s.update({name: cur[-feed.MAX_KNOWN:]})
-
-        if k.startswith("b:") and k[2:] in BY_KEY:
+        full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
+        if k == "builtin":
+            s.update({"builtin_on": not s["builtin_on"]})
+        elif k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]
-            if state(f) in ("on", "off"):
+            if state(f) in ("on", "off") and s["builtin_on"]:
                 s.update({"feat_" + f: not s["feat_" + f]})
-        elif k[:2] in ("g:", "i:") and k[2:4] in ("m:", "h:"):
+        elif k[:4] in ("g:h:", "i:h:"):
+            r = ha_flip(k[0], k[2:][:140])
+            if r:
+                return full if r == "full" else ("redirect", r)
+        elif k[:4] in ("g:m:", "i:m:"):
             name, value = ("feed_groups_off", k[2:][:80]) if k[0] == "g" else ("feed_items_off", k[2:][:120])
             if value in s[name] and not app.feed.room_for(k[0], value):      # switching on, and no square left
-                return ("redirect", back + ("&" if "?" in back else "?") + "full=1")
+                return full
             flip(name, value)
-        elif k == "clock":
-            s.update({"always_clock": not s["always_clock"]})
         elif k == "ha":
             s.update({"use_ha": not s["use_ha"]})
-        elif k == "mqtt":
-            s.update({"feat_mqtt": not s["feat_mqtt"]})
+            back = "/feeds/source?src=h"
         elif k == "mintyserver":
-            s.update({"feat_feed": not s["feat_feed"]})
+            on = not s["feat_feed"]
+            s.update({"feat_feed": on, "feat_mqtt": bool(on and s["mqtt_host"])})
         return ("redirect", back)
 
-    # ---------------- setup: colours and the always-on clock ----------------
-    def opt_select(label, name, items, cur):
-        return "<label><span>%s</span><select name=%s>%s</select></label>" % (label, name, "".join(
-            '<option value="%s"%s>%s</option>' % (v, " selected" if v == cur else "", esc(n)) for v, n in items))
+    def remove(req):
+        """The bin: a Home Assistant group or reading leaves the list until it is brought back."""
+        back, k = safe_back(req), req.form.get("k", "")
+        if req.method == "POST" and k.startswith("g:h:") and k[4:] in ha.KIND_NAMES:
+            ids = {p["id"] for p in app.feed.list() if p["group"] == k[2:]}
+            s.update({"ha_groups_removed": sorted(set(s["ha_groups_removed"]) | {k[4:]}), "ha_on": [i for i in s["ha_on"] if i not in ids]})
+            app.feed.forget("h", lambda p: p["group"] == k[2:])
+        elif req.method == "POST" and k.startswith("i:h:") and k[2:] in app.feed.pieces:
+            i = k[4:]
+            s.update({"ha_removed": (s["ha_removed"] + [i])[-ha.MAX_LISTED:], "ha_on": [x for x in s["ha_on"] if x != i]})
+            app.feed.forget("h", lambda p: p["id"] == i)
+        app.changed()
+        return ("redirect", back)
 
-    def setup(req):
-        if req.method == "POST":
-            c = {}
-            if req.form.get("info_colours") in ("follow", "mixed", "red"):
-                c["info_colours"] = req.form["info_colours"]
-            if req.form.get("clock_size") in ("regular", "large"):
-                c["corner_clock_size"] = req.form["clock_size"]
-            s.update(c)
-            return ("redirect", "/feeds")
-        row = feed_row("clock", "Always show clock", "A small red clock at the top right of feeds and animations", "",
-                       "on" if s["always_clock"] else "off", "clock", "/feeds/setup")
-        body = '<div class=stack>%s</div><form method=post action=/feeds/setup class=f>%s%s%s</form>' % (
-            row,
-            opt_select("Clock size", "clock_size", [("regular", "Regular"), ("large", "Large")], s["corner_clock_size"]),
-            opt_select("Colour of the feeds" + info("Mixed gives names and readings their own colours. Readings sent with a level "
-                                                    "keep green, amber and red unless you choose Red only. Warnings such as late "
-                                                    "trains always stay red."),
-                       "info_colours", [("follow", "Follow the clock colour"), ("mixed", "Mixed"), ("red", "Red only")], s["info_colours"]),
-            SAVE)
-        return frame("Feeds setup", ("/feeds", "Feeds"), body)
-
-    # ---------------- connection ----------------
+    # ---------------- Connection information ----------------
     def connection(req):
+        return ha_connection(req) if src_of(req) == "h" else minty_connection(req)
+
+    def ha_connection(req):
+        here, back = "/feeds/connection?src=h", ("/feeds/source?src=h", "Home Assistant feeds")
+        if not app.ha.on():
+            return ("redirect", back[0])
+        msg, gone = "", len(s["ha_removed"]) + len(s["ha_groups_removed"])
+        if req.method == "POST":
+            if req.form.get("a") == "restore":
+                s.update({"ha_removed": [], "ha_groups_removed": []})
+                app.ha.refresh_list(now=True)
+                return ("redirect", back[0])
+            c = {}
+            save_key(req, c, "ha_token")
+            if c.get("ha_token") == "":                       # cleared: back to setting it up
+                s.update({"ha_token": "", "ha_linked": False})
+                return ("redirect", back[0])
+            url = req.form.get("ha_url", "").strip()
+            if c or ha.clean_url(url) != s["ha_url"]:
+                msg = app.ha.link(url, c.get("ha_token") or s["ha_token"])
+            if not msg:
+                return ("redirect", back[0])
+        form = '<form method=post action="%s" class=f>%s%s%s</form>' % (
+            here, field("Home Assistant address", "ha_url", s["ha_url"], extra="autocapitalize=off autocorrect=off"),
+            key_field("Access token", "ha_token"), final())
+        if gone:
+            form += ('<form method=post action="%s"><input type=hidden name=a value=restore><button class="lineb">Bring back removed feeds (%d)</button></form>'
+                     % (here, gone))
+        return frame("Connection information", back, ha_switch(here) + form, msg)
+
+    def minty_connection(req):
+        if not s["feat_feed"]:
+            return ("redirect", "/feeds")
+        back = ("/feeds/source?src=m", "Mintyserver feeds")
         if req.method == "POST":
             f, c = req.form, {}
             for name in ("mqtt_host", "mqtt_user"):
@@ -482,35 +610,19 @@ def routes(app, page, esc):
             except ValueError:
                 pass
             save_key(req, c, "mqtt_password")
-            if c.get("mqtt_host") and (s["use_ha"] or s["feat_feed"]):
-                c["feat_mqtt"] = True
+            c["feat_mqtt"] = bool(c.get("mqtt_host", s["mqtt_host"]))
             s.update(c)
-            return ("redirect", "/feeds")
-        cs = conn_status()
-        used = s["use_ha"] or s["feat_feed"]
-        why = app.mqtt.last_error if cs[0] == "Not connected" else ""       # the reason, so nobody has to look in Diagnostics
-        pill = '<span class="pill %s">%s</span>' % ("ok" if cs[1] == "st-ok" else "bad" if cs[1] == "st-bad" else "",
-                                                     esc(cs[0] + (": " + why[:60] if why else "")))
-        about = info(
-            "This is the MQTT broker the board connects to: Home Assistant's Mosquitto add-on%s. "
-            "In Home Assistant install the Mosquitto broker add-on and the MQTT integration, make a Home Assistant user for the "
-            "board, and enter that user's name and password here. The board then appears by itself under Settings, Devices. "
-            "Home Assistant can also send readings for the panel: publish each one, retained, to "
-            "<b>%s/feed/&lt;name&gt;</b> in the format in the README, and it appears under Home Assistant feeds. "
-            "The board only listens. It never asks for a reading." % (
-                ", or Mosquitto on the computer that runs Mintyserver" if s["feat_feed"] else "", esc(app.mqtt.base)))
-        rows = feed_row("home", "Use with Home Assistant", "Do you want to use your %s with Home Assistant?" % APP, "",
-                        "on" if s["use_ha"] else "off", "ha", "/feeds/connection")
-        form = ""
-        if used:
-            rows += feed_row("link", "Connection", "The board connects to the broker below", "",
-                             "on" if s["feat_mqtt"] else "off", "mqtt", "/feeds/connection")
-            form = ('<form method=post action=/feeds/connection class=f><div class=two><label style="flex:2"><span>Broker address</span>'
-                    '<input name=mqtt_host value="%s" autocapitalize=off></label>%s</div><div class=two>%s%s</div>%s</form>') % (
-                esc(s["mqtt_host"]), field("Port", "mqtt_port", s["mqtt_port"], "number", "min=1 max=65535"),
-                field("User name", "mqtt_user", s["mqtt_user"], extra="autocapitalize=off autocomplete=off"),
-                key_field("Password", "mqtt_password"), SAVE)
-        return frame(conn_title(), ("/feeds", "Feeds"), "<p class=pillrow>%s%s</p><div class=stack>%s</div>%s" % (pill, about, rows, form))
+            return ("redirect", back[0])
+        if app.mqtt.connected:
+            pill = ("ok", "Connected to %s" % s["mqtt_host"])
+        else:                                                  # the reason, so nobody has to look in Diagnostics
+            pill = ("bad", "Not connected" + (": " + app.mqtt.last_error[:60] if app.mqtt.last_error else ""))
+        form = ('<form method=post action="/feeds/connection?src=m" class=f><div class=two><label style="flex:2"><span>Broker address</span>'
+                '<input name=mqtt_host value="%s" autocapitalize=off autocorrect=off></label>%s</div><div class=two>%s%s</div>%s</form>') % (
+            esc(s["mqtt_host"]), field("Port", "mqtt_port", s["mqtt_port"], "number", "min=1 max=65535"),
+            field("User name", "mqtt_user", s["mqtt_user"], extra="autocapitalize=off autocomplete=off"),
+            key_field("Password", "mqtt_password"), final())
+        return frame("Connection information", back, '<p class=pillrow><span class="pill %s">%s</span></p>%s' % (pill[0], esc(pill[1]), form))
 
     # ---------------- /mintyserver: private, linked from nowhere ----------------
     def mintyserver(req):
@@ -523,12 +635,16 @@ def routes(app, page, esc):
         row = feed_row("server", "Mintyserver", "Readings sent by Mintyserver", "", "on" if s["feat_feed"] else "off",
                        "mintyserver", "/mintyserver")
         form = '<form method=post action=/mintyserver class=f>%s%s</form>' % (
-            field("Feed topic", "feed_prefix", s["feed_prefix"], extra="autocapitalize=off"), SAVE)
+            field("Feed topic", "feed_prefix", s["feed_prefix"], extra="autocapitalize=off"), final())
         return frame("Mintyserver", ("/feeds", "Feeds"), warn + "<div class=stack>%s</div>%s" % (row, form))
 
+    def to(where):
+        return (lambda req: ("redirect", where), False)
+
     return {
-        "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": (group, False),
+        "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
         "/feeds/set": (feed_set, False), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
-        "/feeds/toggle": (toggle, False), "/feeds/connection": (connection, False), "/feeds/setup": (setup, False),
-        "/mintyserver": (mintyserver, False), "/features": (lambda req: ("redirect", "/feeds"), False),
+        "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False),
+        "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
+        "/mintyserver": (mintyserver, False), "/features": to("/feeds"),
     }

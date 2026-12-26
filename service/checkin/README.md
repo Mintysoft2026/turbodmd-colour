@@ -1,7 +1,8 @@
 # Check-in service (for the owner of the project, not for board owners)
 
 Boards on 2.7.0 or later send their board ID, product and version here once a day, so the
-project can see how many boards there are and which version each runs. Nothing else is sent
+project can see how many boards there are and which version each runs. From 2.10.0 they also say
+whether Home Assistant is used. Nothing else is sent
 or kept. It runs free on Cloudflare.
 
 ## Set it up once (about ten minutes, all in a web browser)
@@ -23,6 +24,12 @@ or kept. It runs free on Cloudflare.
 8. Give that address to the TurboDMD Family project. It goes, with `/checkin` on the end, into
    `release-notes/checkin-url.txt` in both repositories; boards pick it up from the update feed
    within the hour, with no new board version needed.
+
+## Put in a newer `worker.js` later
+
+Open the Worker, press **Edit code**, delete everything, paste the whole of the new `worker.js`,
+press **Deploy**. The list of boards is kept. Until this is done, the page works as before and
+simply does not show anything new the boards send.
 
 ## Limits of the free plan
 100,000 requests and 1,000 stored changes a day: enough for several hundred boards.

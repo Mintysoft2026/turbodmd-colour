@@ -4,11 +4,12 @@ the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import STARTING_PASSWORDS, VERSION, clockfonts, diagnostics, messages, note, order, playing
+from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
 from .feeds_pages import BUILTIN, svg
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
+CLOCK_SIZES = {"regular": "Regular", "large": "Large"}
 SPLASH_SECONDS = (1, 2, 3, 4, 5, 8, 10)
 UNIT_S = {"minutes": 60, "hours": 3600}
 
@@ -58,9 +59,9 @@ def routes(app, page, esc, font_name):
         return out
 
     def feeds_summary():
-        n = sum(1 for f in BUILTIN if s["feat_" + f["k"]])
+        n = sum(1 for f in BUILTIN if app.live.feature(f["k"]))
         out = ["%d built-in on" % n] if n else []
-        for src, name, used in (("m", "Mintyserver", s["feat_feed"]), ("h", "Home Assistant", s["use_ha"])):
+        for src, name, used in (("m", "Mintyserver", s["feat_feed"]), ("h", "Home Assistant", app.ha.on())):
             if used:
                 out.append("%s %d of %d on" % ((name,) + tuple(app.feed.on_of(src))))
         return " · ".join(out) or "None on"
@@ -302,6 +303,7 @@ mode()})()</script>""") % {
         colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
         rows = nav_row("clock", "Clock setup", "%s %d · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h"),
                        "/display/clock")
+        rows += nav_row("clock", "Mini clock setup", CLOCK_SIZES[s["corner_clock_size"]] if s["always_clock"] else "Off", "/settings/miniclock")
         rows += nav_row("cog", "Board setup", "Brightness %d%% · Dark period %s" % (
             int(s["brightness"]), "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "off"), "/display")
         rows += nav_row("film", "Animation and font manager", "%d animations · %d fonts" % (
@@ -312,6 +314,22 @@ mode()})()</script>""") % {
         rows += nav_row("sun", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
                         if s["splash_on"] else "Off", "/settings/splash")
         return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
+
+    def miniclock(req):
+        """The small clock at the top right of feeds and animations."""
+        here = "/settings/miniclock"
+        if req.method == "POST":
+            if req.form.get("k") == "clock":
+                s.update({"always_clock": not s["always_clock"]})
+                return ("redirect", here)
+            if req.form.get("size") in CLOCK_SIZES:
+                s.update({"corner_clock_size": req.form["size"]})
+            return ("redirect", "/settings")
+        body = ('<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>'
+                '<div class=actbar><button class=send>Save</button></div></form>') % (
+            switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "clock"), here,
+            sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]))
+        return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings")
 
     def splash(req):
         if req.method == "POST":
@@ -332,5 +350,5 @@ mode()})()</script>""") % {
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False),
-        "/settings": (settings_menu, False), "/settings/splash": (splash, False),
+        "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),
     }

@@ -47,7 +47,7 @@ def test_an_upgrade_keeps_everything(b):
         old, s = json.load(open(SAVED_BY_2_9_0)), b.app.settings
         assert len(old["order"]) == 8
         for k in old:
-            if k != "written_by":
+            if k not in ("written_by", "schema", "feat_trains", "info_colours", "football_team") and not k.startswith("trains_"):
                 assert s[k] == old[k], k
 
 

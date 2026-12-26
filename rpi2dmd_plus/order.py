@@ -32,14 +32,6 @@ def clean(steps):
     return out or [["clock", DEFAULT_SECS]]
 
 
-def with_animations(steps):
-    """The list with an Animations step in it: as it is, or with one added at the end."""
-    steps = clean(steps)
-    if any(k == "anim" for k, _s in steps):
-        return steps
-    return clean(steps[:MAX_STEPS - 1] + [["anim", DEFAULT_SECS]])
-
-
 def offered(app):
     """(kind, name, usable) for the drop-downs: a feed source that is not in use is not listed,
     and Built-in feeds is listed greyed out while none is switched on."""
@@ -56,13 +48,21 @@ def offered(app):
 def starting(d):
     """The order a board starts with: Clock, Animations, then each feed in use, 45 seconds each."""
     steps = [["clock", DEFAULT_SECS], ["anim", DEFAULT_SECS]]
-    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_football", "feat_trains", "feat_countdown")):
+    if any(d.get(k) for k in ("feat_weather", "feat_news", "feat_football", "feat_stocks", "feat_countdown")):
         steps.append(["builtin", DEFAULT_SECS])
     if d.get("feat_feed"):
         steps.append(["minty", DEFAULT_SECS])
     if d.get("use_ha"):
         steps.append(["ha", DEFAULT_SECS])
     return steps
+
+
+def with_ha(steps):
+    """The list with a Home Assistant step in it, for when the first of its readings is switched on."""
+    steps = clean(steps)
+    if any(k == "ha" for k, _s in steps) or len(steps) >= MAX_STEPS:
+        return steps
+    return clean(steps + [["ha", DEFAULT_SECS]])
 
 
 def summary(steps):

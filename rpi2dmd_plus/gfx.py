@@ -82,7 +82,7 @@ def rainbow(size, ms, speed=0.05):
     return line.resize((W, H), Image.NEAREST)
 
 
-THEME_KEYS = ("colour_mode", "colour", "colour2", "info_colours", "colour_up", "colour_other", "note_text_colour")
+THEME_KEYS = ("colour_mode", "colour", "colour2", "colour_up", "colour_other", "note_text_colour")
 
 
 def _mins(hhmm):
@@ -133,23 +133,16 @@ def main_colour(settings):
 
 
 class InfoColours:
-    """Colours for live info, scoreboard, timers: follow the clock colour, Mixed, or Red only.
-    Warnings always stay red."""
+    """The colours of the feeds. One fixed set since 2.10.0: names in orange, text in white,
+    good readings green, warnings red."""
 
     def __init__(self, settings):
-        main = main_colour(settings)
         settings = active(settings)
-        mode = settings["info_colours"]
-        if mode == "red":
-            self.text, self.head, self.dim_ = RED, dim(RED, 0.6), dim(RED, 0.35)
-        elif mode == "mixed":
-            self.text, self.head, self.dim_ = WHITE, ORANGE, dim(RED, 0.6)
-        else:
-            self.text, self.head, self.dim_ = main, dim(main, 0.6), dim(main, 0.4)
-        self.up = hex_rgb(settings["colour_up"]) if mode == "mixed" else self.text
-        self.other = hex_rgb(settings["colour_other"]) if mode == "mixed" else self.dim_
+        self.text, self.head, self.dim_ = WHITE, ORANGE, dim(RED, 0.6)
+        self.up = hex_rgb(settings["colour_up"])
+        self.other = hex_rgb(settings["colour_other"])
         self.warn = RED
-        self.good = GREEN if mode != "red" else RED
+        self.good = GREEN
 
 
 def place(box_w, box_h, w, h, align, x_off=0, y_off=0):

@@ -85,7 +85,7 @@ def test_clock_styles_hold_every_digit():
 def test_clock_is_run_18_and_the_date_is_gone(board):
     app, base, up = board
     s = app.settings
-    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 9
+    assert s["clock_style"] == "run18" and s["date_on"] is False and s["schema"] == 10
     assert (s["clock_align"], s["clock_x"], s["clock_y"]) == (4, 1, 1)
     assert s["corner_clock_size"] == "regular"
     sc = screens.ClockScreen(app)
@@ -276,9 +276,6 @@ def test_24_squares(board):
     assert app.feed.chosen() == 18
     post(base, "/feeds/toggle", k="g:m:grp1", back="/feeds/source?src=m")
     assert app.feed.chosen() == 24
-    app.settings.update({"use_ha": True})                                                           # both sources share the squares
-    app.feed.update("ha.one", piece(1), "h")
-    assert app.feed.chosen() == 24 and "h:ha.one" in app.settings["feed_items_off"]
     assert DEFAULTS["feed_items_off"] == []
 
 
@@ -286,5 +283,5 @@ def test_settings_file_from_2_2_1_is_copied_aside(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text(json.dumps(SAVED_BY_2_2_1))
     s = Settings(str(p))
-    assert (tmp_path / "settings.before-schema-9.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
+    assert (tmp_path / "settings.before-schema-10.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
     assert s["splash_on"] is True and s["splash_secs"] == 3 and s["msg_font"] == "arcade"
