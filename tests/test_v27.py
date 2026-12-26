@@ -253,7 +253,7 @@ def test_spotify_pieces_are_read(board):
 def test_home_button_and_how_long(board):
     app, base, _up = board
     button = "Show Spotify now playing</button>"
-    assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False}
+    assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False, "fb": ""}
     app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})
     spotify(app)
     home = page(base, "/")
@@ -269,7 +269,7 @@ def test_home_button_and_how_long(board):
     post(base, "/playing", a="how", how="60")
     assert app.engine.playing["mode"] == "time" and 3500 < app.engine.playing["until"] - time.time() <= 3600
     assert app.settings["playing_for"] == "60" and '<option value="60" selected>' in page(base, "/")
-    assert json.loads(page(base, "/api/playing")) == {"on": True, "can": True}
+    assert json.loads(page(base, "/api/playing")) == {"on": True, "can": True, "fb": ""}
     sc, _dark = app.engine._owner(time.time())
     assert isinstance(sc, screens.PlayingScreen)
     post(base, "/playing", a="stop")

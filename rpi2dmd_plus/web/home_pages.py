@@ -86,9 +86,13 @@ def routes(app, page, esc, font_name):
         elif can:
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
                        '<button>Show Spotify now playing</button></form>')
+        fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
+        if fb:
+            remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'
+                       % (("0", "alt", "Stop") if fb == "on" else ("1", "fb", "Show")))
         remove += ('<script>setInterval(function(){if(!document.hidden)fetch("/api/playing",{cache:"no-store"}).then(function(r){return r.json()})'
-                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s)location.reload()}).catch(function(){})},4000)</script>') % (
-            "true" if on else "false", "true" if can else "false")
+                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s||d.fb!="%s")location.reload()}).catch(function(){})},4000)</script>') % (
+            "true" if on else "false", "true" if can else "false", fb)
         return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     def playing_action(req):
@@ -101,6 +105,11 @@ def routes(app, page, esc, font_name):
             elif req.form.get("a") == "how" and app.engine.playing and req.form.get("how") in dict(playing.HOW_LONG):
                 s.update({"playing_for": req.form["how"]})
                 app.engine.show_playing(req.form["how"])
+        return ("redirect", "/")
+
+    def football_action(req):
+        if req.method == "POST" and req.form.get("on") in ("0", "1") and app.live.football_ready():
+            app.engine.show_football(req.form["on"] == "1")
         return ("redirect", "/")
 
     # ---------------- Display a custom message ----------------
@@ -351,6 +360,6 @@ mode()})()</script>""") % {
         "/": (home, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
-        "/playing": (playing_action, False),
+        "/playing": (playing_action, False), "/football": (football_action, False),
         "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),
     }

@@ -162,17 +162,26 @@ class Live:
             from .timers import countdown_days
             return countdown_days(self.s["countdown_date"]) >= 0
         if page == "football":
-            return bool(self.football_lines())
+            return False                  # never one of the feeds in the Display order: see football_on
         return page in self.data
 
     # ---------------- what the screens show ----------------
-    def matches(self):
-        s = self.s
-        d = self.data.get("football") or {}
-        return football.wanted(d.get("matches", []), s["football_comps"], football.clean_teams(s["football_teams"]), s["football_only"])
+    def football_ready(self):
+        """Is its button on Home? Football is switched on in Built-in feeds and has its key."""
+        return bool(self.feature("football") and self.s["football_key"])
 
-    def football_lines(self, now=None):
-        return football.lines(self.matches(), football.clean_teams(self.s["football_teams"]), time.time() if now is None else now)
+    def football_on(self):
+        return bool(self.football_ready() and self.s["football_on"])
+
+    def matches(self):
+        return [m for m in (self.data.get("football") or {}).get("matches", []) if m["comp"] == football.COMP]
+
+    def football_panel(self, now=None):
+        """(matches, dimmed) while the scores have the panel, otherwise ([], False)."""
+        if not self.football_on():
+            return [], False
+        d = self.data.get("football") or {}
+        return football.on_panel(self.matches(), d.get("ended") or {}, d.get("at", 0), time.time() if now is None else now)
 
     def refetch_soon(self, pages=None):
         """A setting changed: ask those sources again as soon as their limits allow."""
@@ -239,7 +248,7 @@ class Live:
         while not self._stop.is_set():
             now = time.time()
             for page in self.FETCHED:
-                if self.feature(page) and now >= self.next[page]:
+                if (self.football_on() if page == "football" else self.feature(page)) and now >= self.next[page]:
                     self.poll(page, now)
             self._kick.wait(20)
             self._kick.clear()
@@ -316,25 +325,22 @@ class Live:
         if not s["football_key"]:
             raise RuntimeError("needs a football-data.org key")
         old = self.data.get("football") or {}
-        comps = [c for c in s["football_comps"] if c in football.CODES]
         today = time.strftime("%Y-%m-%d", time.localtime(now))
-        # once a day (and after a change of competition) the week ahead; otherwise today and tomorrow
-        wide = old.get("wide") != today or old.get("comps") != comps
+        # once a day the week ahead; otherwise today and tomorrow
+        wide = old.get("wide") != today or old.get("comps") != [football.COMP]
         day = lambda n: time.strftime("%Y-%m-%d", time.gmtime(now + n * 86400))
         late = any(m["state"] in ("live", "ht") for m in old.get("matches", []))      # one still on after midnight
-        q = {"dateFrom": day(-1 if late else 0), "dateTo": day(football.DAYS_AHEAD if wide else 1)}
-        if comps:
-            q["competitions"] = ",".join(comps)
+        q = {"dateFrom": day(-1 if late else 0), "dateTo": day(football.DAYS_AHEAD if wide else 1), "competitions": football.COMP}
         d = json.loads(http_get(football.URL + "?" + urllib.parse.urlencode(q), {"X-Auth-Token": s["football_key"]}))
         got = football.parse(d)
         before = old.get("matches", [])
         if not wide:                          # the days further ahead stay as the morning's look found them
             ids = {m["id"] for m in got}
             got += [m for m in before if m["id"] not in ids and m["ko"] > now + 86400]
-        self.data["football"] = {"matches": got, "wide": today, "comps": comps, "at": now}
-        if now - old.get("at", 0) < 600 and s["football_goals"]:         # never a goal from before a restart
-            teams = football.clean_teams(s["football_teams"])
-            for kind, m, side in football.news(before, football.wanted(got, comps, teams, s["football_only"])):
+        self.data["football"] = {"matches": got, "wide": today, "comps": [football.COMP], "at": now,
+                                 "ended": football.finished(before, got, old.get("ended") or {}, now)}
+        if now - old.get("at", 0) < 600:         # never a goal from before a restart
+            for kind, m, side in football.news(before, self.matches()):
                 self.goal(kind, m, side)
 
 

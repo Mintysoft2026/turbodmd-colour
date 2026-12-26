@@ -1,33 +1,41 @@
-"""Live football (2.10.0): football-data.org, version 4, with the owner's own free key.
+"""Premier League scores (2.10.1, as Mintyserver shows them): football-data.org, version 4, with the
+owner's own free key.
 
-Most of this file is about not asking. While a match is on, or one should have started, the
-scores are read every 100 seconds. Otherwise nothing is asked until the daily look at the
-fixture list (10 in the morning), a quarter of an hour before the next kick-off and a minute
-after it. Whether the scores are live or delayed depends on the owner's football-data.org plan."""
+A button on Home switches them on and off. While a match is being played they take the panel over;
+otherwise the board carries on as usual. Most of this file is about not asking. While a match is on,
+or one should have started, the scores are read every 100 seconds. Otherwise nothing is asked until
+the daily look at the fixture list (10 in the morning), a quarter of an hour before the next kick-off
+and a minute after it. How late the scores are depends on the owner's football-data.org plan, and red
+cards come only with a paid one."""
 import calendar
 import time
 
 URL = "https://api.football-data.org/v4/matches"
-COMPETITIONS = [("PL", "Premier League"), ("ELC", "Championship"), ("CL", "Champions League"), ("PD", "La Liga"),
-                ("BL1", "Bundesliga"), ("SA", "Serie A"), ("FL1", "Ligue 1"), ("DED", "Eredivisie"),
-                ("PPL", "Primeira Liga"), ("BSA", "Brazil Serie A"), ("WC", "World Cup"), ("EC", "European Championship")]
-CODES = [c for c, _n in COMPETITIONS]
-MAX_COMPS, MAX_TEAMS = 3, 10
+COMP = "PL"
 LIVE_EVERY = 100
 OVERDUE_S = 3 * 3600              # a match that should have started this long ago is no longer waited for
 LOOK_HOUR = 10
 DAYS_AHEAD = 6
-KNOWN = {"57": "ARS", "64": "LIV", "65": "MCI", "66": "MUN", "61": "CHE", "73": "TOT"}     # numbers the page used to suggest
+PAGE_S = 10                       # how long each three matches stay up
+RESULTS_S = 1800                  # the final results, after the last match
+DIM_S, DROP_S = 600, 1800         # scores that have stopped arriving: dimmer, then gone
+
+# Each team's main colour, by the three letters football-data.org sends. Dark blues and clarets are
+# drawn brighter than the shirts, or the panel would hardly show them. Any other team is white.
+_RED, _BLUE, _SKY, _WHITE = (255, 0, 0), (40, 90, 255), (90, 190, 255), (255, 255, 255)
+_CLARET, _AMBER, _YELLOW = (200, 20, 90), (255, 150, 0), (255, 220, 0)
+TEAMS = {"ARS": _RED, "AVL": _CLARET, "BHA": _BLUE, "BOU": _RED, "BRE": _RED, "CHE": _BLUE, "COV": _SKY,
+         "CRY": _BLUE, "EVE": _BLUE, "FUL": _WHITE, "HUL": _AMBER, "IPS": _BLUE, "LEE": _YELLOW, "LIV": _RED,
+         "MCI": _SKY, "MUN": _RED, "NEW": _WHITE, "NOT": _RED, "SUN": _RED, "TOT": _WHITE,
+         # clubs that could come up, so that a board is right in August without an update
+         "WHU": _CLARET, "BUR": _CLARET, "WOL": _AMBER, "SOU": _RED, "LEI": _BLUE, "NOR": _YELLOW, "WBA": _BLUE,
+         "SHU": _RED, "SHE": _RED, "SHW": _BLUE, "MID": _RED, "WAT": _YELLOW, "STK": _RED, "SWA": _WHITE, "DER": _WHITE,
+         "BRC": _RED, "BIR": _BLUE, "BLA": _BLUE, "BBR": _BLUE, "MIL": _BLUE, "PNE": _WHITE, "PRE": _WHITE, "POR": _BLUE,
+         "QPR": _BLUE, "CHA": _RED, "WRE": _RED, "OXF": _YELLOW, "LUT": _AMBER, "CAR": _BLUE, "BOL": _WHITE}
 
 
-def clean_teams(text):
-    """"ars, LIV" -> ["ARS", "LIV"]: three-letter codes (or football-data.org team numbers)."""
-    out = []
-    for t in str(text or "").upper().replace(";", ",").replace(" ", ",").split(","):
-        t = "".join(ch for ch in t if ch.isalnum())[:8]
-        if t and t not in out:
-            out.append(t)
-    return out[:MAX_TEAMS]
+def team_colour(code):
+    return TEAMS.get(code, _WHITE)
 
 
 def _code(team):
@@ -58,39 +66,31 @@ def parse(d):
     return sorted(out, key=lambda m: (m["ko"], m["h"]))
 
 
-def follows(m, teams):
-    return any(t in teams for t in (m["h"], m["a"], m["hid"], m["aid"]))
-
-
-def wanted(matches, comps, teams, only):
-    """The matches the owner asked for."""
-    return [m for m in matches if (not comps or m["comp"] in comps) and (not only or not teams or follows(m, teams))]
-
-
 def _day(ts):
     return time.strftime("%Y-%m-%d", time.localtime(ts))
 
 
-MAX_LINES = 9            # three pages of the panel: a Saturday in every league would go by too fast
+def finished(old, new, ended, now):
+    """{match id: when it was seen to end}. Only matches that were seen being played count."""
+    was = {m["id"]: m for m in old if m["state"] in ("live", "ht")}
+    out = {i: t for i, t in ended.items() if now - t < 86400}
+    for m in new:
+        if m["state"] == "ft" and m["id"] in was and str(m["id"]) not in out and now - m["ko"] < 4 * 3600:
+            out[str(m["id"])] = now
+    return out
 
 
-def lines(matches, teams, now):
-    """[(text, right-hand word, state)]: today's matches, live ones first and followed teams
-    before the rest. On a day without matches, the next three to come."""
-    today = [m for m in matches if (m["state"] in ("live", "ht") and now - m["ko"] < 6 * 3600) or _day(m["ko"]) == _day(now)]
-    if not today:
-        ahead = [m for m in matches if m["state"] == "up" and m["ko"] > now]
-        mine = [m for m in ahead if follows(m, teams)]
-        return [("%s V %s" % (m["h"], m["a"]), time.strftime("%a %H:%M", time.localtime(m["ko"])).upper(), "up")
-                for m in (mine or ahead)[:3]]
-    rank = {"live": 0, "ht": 0, "up": 1, "ft": 1}
-    out = []
-    for m in sorted(today, key=lambda m: (rank[m["state"]], not follows(m, teams), m["ko"])):
-        if m["state"] == "up":
-            out.append(("%s V %s" % (m["h"], m["a"]), time.strftime("%H:%M", time.localtime(m["ko"])), "up"))
-        else:
-            out.append(("%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"]), {"live": "", "ht": "HT", "ft": "FT"}[m["state"]], m["state"]))
-    return out[:MAX_LINES]
+def on_panel(matches, ended, at, now):
+    """(matches to show, dimmed): the ones being played, by kick-off time. When none is, today's results
+    for half an hour after the last one ended. An empty list leaves the panel to everything else."""
+    by_ko = lambda ms: sorted(ms, key=lambda m: (m["ko"], m["id"]))
+    playing = [m for m in matches if m["state"] in ("live", "ht") and now - m["ko"] < 6 * 3600]
+    if playing:
+        return ([], False) if now - at > DROP_S else (by_ko(playing), now - at > DIM_S)
+    recent = {i for i, t in ended.items() if now - t < RESULTS_S}
+    if not recent:
+        return [], False
+    return by_ko(m for m in matches if m["state"] == "ft" and (str(m["id"]) in recent or _day(m["ko"]) == _day(now))), False
 
 
 def next_ask(matches, now):

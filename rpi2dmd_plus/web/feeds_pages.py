@@ -16,7 +16,7 @@ button that never changes size and, for Home Assistant, a bin).
 """
 import urllib.parse
 
-from .. import feed, football, gfx, ha, order
+from .. import feed, gfx, ha, order
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import outcode_to_place, postcode_to_place
 from ..timers import countdown_days
@@ -131,11 +131,7 @@ def routes(app, page, esc):
             host = urllib.parse.urlsplit(str(s["news_url"])).netloc
             return "BBC News" if "bbc" in host else (host or "News")
         if k == "football":
-            if app.live.available(k) or "football" not in app.live.data or not app.live.feature(k):
-                names = dict(football.COMPETITIONS)
-                return ", ".join(football.clean_teams(s["football_teams"])) or \
-                    ", ".join(names[c] for c in s["football_comps"] if c in names) or "All competitions"
-            return "No matches in the next week"
+            return "Button on Home" if app.live.football_ready() else "No button on Home"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
@@ -200,14 +196,6 @@ def routes(app, page, esc):
             c[name] = ""
         elif req.form.get(name, "").strip() and req.form[name] != "*****":
             c[name] = req.form[name].strip()
-
-    def select(name, items, cur, label=None):
-        out = '<select name="%s">%s</select>' % (name, "".join(
-            '<option value="%s"%s>%s</option>' % (esc(v), " selected" if v == cur else "", esc(n)) for v, n in items))
-        return "<label><span>%s</span>%s</label>" % (label, out) if label else out
-
-    def tick(name, label, on):
-        return '<label class=tk><input type=checkbox name="%s" value=1%s> %s</label>' % (name, " checked" if on else "", label)
 
     def final(label="Save"):
         return "<div class=actbar><button class=send>%s</button></div>" % label
@@ -278,28 +266,12 @@ def routes(app, page, esc):
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
         if k == "football":
-            have = (list(s["football_comps"]) + [""] * football.MAX_COMPS)[:football.MAX_COMPS]
             return key_field("football-data.org key", "football_key",
-                             "Get a free key from football-data.org. Free keys may give scores a few minutes late.") + \
-                select("comp0", [("", "All competitions")] + football.COMPETITIONS, have[0], "Competition") + \
-                "<div class=two>%s%s</div>" % tuple(select("comp%d" % i, [("", "None")] + football.COMPETITIONS, have[i], "And") for i in (1, 2)) + \
-                field("Teams to follow" + info("Three-letter codes with commas between them, such as ARS, LIV, MCI."),
-                      "football_teams", s["football_teams"], extra="maxlength=60 autocapitalize=characters autocorrect=off") + \
-                tick("football_only", "Only show these teams", s["football_only"]) + \
-                tick("football_goals", "Show goals and red cards as they happen", s["football_goals"])
+                             "Premier League scores need a free key from football-data.org. They may be a few minutes late.")
         if k == "countdown":
             return field("Counting down to", "countdown_name", s["countdown_name"], extra="maxlength=16") + \
                 field("Date", "countdown_date", s["countdown_date"], "date")
         return ""
-
-    def picks(f, name, count, allowed):
-        """The choices of a few drop-downs, without gaps or repeats."""
-        out = []
-        for i in range(count):
-            v = f.get("%s%d" % (name, i), "")
-            if v in allowed and v not in out:
-                out.append(v)
-        return out
 
     def feed_set(req):
         k = req.arg("f")
@@ -329,9 +301,6 @@ def routes(app, page, esc):
                         msg = "Couldn't look up %s: %s" % (pc, e)
             elif k == "football":
                 save_key(req, c, "football_key")
-                c["football_comps"] = picks(f, "comp", football.MAX_COMPS, football.CODES) if f.get("comp0") else []
-                c["football_teams"] = ", ".join(football.clean_teams(f.get("football_teams")))
-                c["football_only"], c["football_goals"] = f.get("football_only") == "1", f.get("football_goals") == "1"
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF

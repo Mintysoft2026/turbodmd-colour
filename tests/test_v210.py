@@ -1,4 +1,4 @@
-"""2.10.0: live football, Home Assistant read with an access token, one switch for the
+"""2.10.0: Home Assistant read with an access token, one switch for the
 built-in feeds, Mini clock setup, files checked before they are added, and a Firmware update page that
 checks by itself. Tried on a brand-new board and on a board carrying the settings file that the
 published 2.9.1 wrote (tests/data/settings-saved-by-2.9.1.json)."""
@@ -17,7 +17,7 @@ import zipfile
 import pytest
 from PIL import Image
 
-from rpi2dmd_plus import VERSION, football, ha, live, order, system
+from rpi2dmd_plus import VERSION, football, ha, order, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.settings import Settings
 from rpi2dmd_plus.web.server import WebServer
@@ -57,8 +57,8 @@ def test_the_upgrade(b):
     old = json.load(open(SAVED_BY_2_9_1))
     assert old["feat_trains"] and old["info_colours"] == "red"
     changed = {k for k in old if k in snap and snap[k] != old[k]}
-    assert changed <= {"schema", "written_by", "football_comps"}, changed
-    assert s["football_teams"] == "LIV" and s["football_only"] is True and s["football_comps"] == [] and s["football_key"] == "old-football-key"
+    assert changed <= {"schema", "written_by"}, changed
+    assert "football_teams" not in snap and s["football_key"] == "old-football-key"
     assert s["feat_feed"] and s["feat_mqtt"] and s["mqtt_host"] == "192.168.1.103" and s["mqtt_password"] == "old-mqtt-pass"
     assert "Not linked yet" in b.page("/feeds")
     again = Settings(s.path)
@@ -82,53 +82,6 @@ def test_one_switch_for_the_built_in_feeds(b):
     assert b.app.info_available("news")
     names = [n for n in ("Weather", "News", "Football", "Countdown") if "<b>%s</b>" % n in b.page("/feeds/builtin")]
     assert len(names) == 4 and "train" not in b.page("/feeds/builtin").lower()
-
-
-def fd(i, h, a, hs, as_, status, ko, comp="PL"):
-    return {"id": i, "status": status, "utcDate": time.strftime("%Y-%m-%dT%H:%M:00Z", time.gmtime(ko)), "competition": {"code": comp},
-            "homeTeam": {"id": i * 10, "tla": h, "name": h}, "awayTeam": {"id": i * 10 + 1, "tla": a, "name": a},
-            "score": {"fullTime": {"home": hs, "away": as_}}}
-
-
-def test_live_football_and_the_goal_screen(b, monkeypatch):
-    s, L, e = b.app.settings, b.app.live, b.app.engine
-    b.post("/feeds/set?f=football", football_key="KEY1", comp0="PL", comp1="CL", comp2="PL", football_teams="ars liv", football_goals="1")
-    assert s["football_comps"] == ["PL", "CL"] and s["football_teams"] == "ARS, LIV" and s["football_only"] is False and s["football_goals"] is True
-    s.update({"feat_football": True})
-    now = time.time()
-    reply = {"matches": [fd(1, "ARS", "CHE", 0, 0, "IN_PLAY", now - 1800), fd(2, "EVE", "NEW", 1, 0, "PAUSED", now - 3000)]}
-    urls = []
-
-    def get(url, headers=None, **k):
-        urls.append(url)
-        assert headers == {"X-Auth-Token": "KEY1"}
-        return json.dumps(reply).encode()
-    monkeypatch.setattr(live, "http_get", get)
-    assert L.poll("football", now) and "competitions=PL%2CCL" in urls[0] and "KEY1" not in urls[0]
-    assert L.football_lines()[0] == ("ARS 0-0 CHE", "", "live") and L.football_lines()[1][1] == "HT"
-    assert L.next["football"] == pytest.approx(now + 100) and not e.goals
-    reply["matches"][0]["score"]["fullTime"]["home"] = 1
-    L.poll("football", now + 100)
-    assert len(e.goals) == 1 and e.goals[0].frame(0).getbbox()
-    e.goals.clear()
-    b.app.engine.show_message([[1] * 15 for _ in range(3)])                                # a message sent by hand is never interrupted
-    reply["matches"][0]["score"]["fullTime"]["home"] = 2
-    L.poll("football", now + 200)
-    assert not e.goals
-    e.exit_note()
-    s.update({"football_only": True, "football_teams": "EVE"})
-    reply["matches"][0]["score"]["fullTime"]["home"] = 3
-    L.poll("football", now + 300)
-    assert not e.goals and [x[0] for x in L.football_lines()] == ["EVE 1-0 NEW"]           # not one of the owner's teams
-
-
-def test_football_list_stays_short():
-    now = time.mktime((2026, 12, 26, 12, 0, 0, 0, 0, -1))
-    m = [{"id": i, "ko": now + 3600, "state": "up", "h": "AAA", "a": "BBB", "hid": "1", "aid": "2", "hs": 0, "as": 0, "hr": 0, "ar": 0} for i in range(30)]
-    m[29]["h"] = "LIV"
-    assert len(football.lines(m, ["LIV"], now)) == 9 and football.lines(m, ["LIV"], now)[0][0] == "LIV V BBB"
-    old = [dict(m[0], ko=now - 3 * 86400, state="live")]                                       # the scores have not been read for days
-    assert football.lines(old, [], now) == []
 
 
 def test_football_only_asks_when_it_matters():

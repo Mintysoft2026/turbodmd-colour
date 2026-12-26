@@ -10,7 +10,7 @@ import time
 from PIL import Image, ImageDraw
 
 from .playing import fmt as playing_fmt
-from . import APP_NAME, VERSION, clockfonts, fonts, gfx, note
+from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
@@ -521,49 +521,45 @@ class NewsScreen(InfoScreen):
         return img
 
 
-class ListScreen(InfoScreen):
-    """Short lines, three to a page like the readings: words on the left, a figure on the right."""
+def draw_score(img, m, x, y, dimmed=False):
+    """"ARS 2-1 CHE", each team in its own colour. Returns the width."""
+    f = (lambda c: gfx.dim(c, 0.4)) if dimmed else (lambda c: c)
+    for word, colour in ((m["h"], football.team_colour(m["h"])), ("%d-%d" % (m["hs"], m["as"]), gfx.GREEN if m["state"] in ("live", "ht") else gfx.WHITE),
+                         (m["a"], football.team_colour(m["a"]))):
+        draw_text(img, word, x, y, f(colour))
+        x += len(word) * 6 + 6
+    return x
+
+
+class FootballScreen(InfoScreen):
+    """The matches being played, three at a time and round again; after the last one, the results."""
     PITCH = 11
 
-    def __init__(self, app, page, length_ms):
-        super().__init__(app, page, length_ms)
-        self.rows = max(1, min(3, (self.H + 4) // self.PITCH))
-
-    def lines(self):
-        """[(left, its colour, right, its colour)]"""
-        return []
+    def __init__(self, app):
+        super().__init__(app, "football", None)
 
     def frame(self, ms):
         img = self.blank()
-        rows = self.lines()
-        pages = max(1, -(-len(rows) // self.rows))
-        n = min(pages - 1, int(ms * pages // max(1, self.length_ms)))
-        shown = rows[n * self.rows:(n + 1) * self.rows]
-        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + 7)) // 2)
-        for i, (left, lc, right, rc) in enumerate(shown):
+        rows, dimmed = self.app.live.football_panel()
+        per = max(1, min(3, (self.H + 4) // self.PITCH))
+        pages = max(1, -(-len(rows) // per))
+        n = int(ms // (football.PAGE_S * 1000)) % pages
+        shown = rows[n * per:(n + 1) * per]
+        top = max(0, (self.H - (self.PITCH * (min(per, len(rows)) - 1) + 7)) // 2)      # the last page starts at the same height
+        for i, m in enumerate(shown):
             y = top + i * self.PITCH
-            space = (self.W - (CORNER[0] if y < CORNER[1] else 0) + 1) // 6
-            room = space - (len(right) + 1 if right else 0)
-            draw_text(img, left[:max(0, room)], 0, y, lc)
-            if right:
-                draw_text(img, right, 0, y, rc, align=2)
+            x = draw_score(img, m, 0, y, dimmed)
+            word = {"ht": "HT", "ft": "FT"}.get(m["state"])
+            if word:
+                draw_text(img, word, x, y, gfx.dim(self.c.head, 0.4) if dimmed else self.c.head)
         return img
 
 
-class FootballScreen(ListScreen):
-    """Today's matches: live scores in green, results and matches to come in white."""
-
-    def lines(self):
-        c = self.c
-        return [(text, c.good if state in ("live", "ht") else c.text, right, c.head)
-                for text, right, state in self.app.live.football_lines()]
-
-
-class GoalScreen(Screen):
+class GoalScreen(InfoScreen):
     """GOAL! (or RED CARD) above the score, with a coloured tile beside the side it belongs to."""
 
     def __init__(self, app, kind, match, side):
-        super().__init__(app)
+        super().__init__(app, "football", None)
         self.name = "goal" if kind == "goal" else "red card"
         self.kind, self.m, self.side = kind, match, side
 
@@ -571,13 +567,17 @@ class GoalScreen(Screen):
         img = self.blank()
         m, goal = self.m, self.kind == "goal"
         col = gfx.GREEN if goal else gfx.RED
+        big = "GOAL!" if goal else "RED CARD"
+        w = text_width(big, 2)
+        under = w > self.W - CORNER[0]                       # too wide to stand beside a large mini clock: just below it
         if not goal or ms > 4000 or int(ms // 400) % 2 == 0:             # GOAL! flashes for the first four seconds
-            draw_text(img, "GOAL!" if goal else "RED CARD", 0, 2, col, 2, align=1)
-        score = "%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"])
-        x = (self.W - text_width(score)) // 2
-        draw_text(img, score, x, 22, gfx.WHITE)
-        d, tx = ImageDraw.Draw(img), x - 11 if self.side == "h" else x + text_width(score) + 4
-        d.rectangle([tx, 22, tx + 6, 28], fill=col)
+            draw_text(img, big, max(0, min((self.W - w) // 2, self.W - CORNER[0] - w)), CORNER[1] if under else 2, col, 2)      # clear of the mini clock
+        w = text_width("%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"]))
+        x = (self.W - w) // 2
+        y = 24 if under else 22
+        draw_score(img, dict(m, state="ft"), x, y)
+        d, tx = ImageDraw.Draw(img), x - 11 if self.side == "h" else x + w + 4
+        d.rectangle([tx, y, tx + 6, y + 6], fill=col)
         return img
 
 
@@ -678,7 +678,7 @@ class FeedScreen(InfoScreen):
         return img
 
 
-INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, "football": FootballScreen,
+INFO_SCREENS = {"weather": WeatherScreen, "news": NewsScreen, 
                 "countdown": CountdownScreen, "feed": FeedScreen}
 
 
