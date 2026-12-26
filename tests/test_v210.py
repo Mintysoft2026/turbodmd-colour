@@ -94,6 +94,7 @@ def test_stock_market(b, monkeypatch):
     s, L = b.app.settings, b.app.live
     now = time.time()
     asked, answer = [], {}
+    monkeypatch.setattr(stocks, "PAUSE_S", 0)
 
     def get(url, headers=None, timeout=12, redirect=True):
         code = urllib.parse.unquote(url.split("/chart/")[1].split("?")[0])
@@ -141,7 +142,7 @@ def test_stock_market(b, monkeypatch):
 
 def test_a_closed_market_is_left_alone_until_it_opens():
     fri = calendar.timegm((2026, 12, 18, 8, 0, 0))                                        # a Friday
-    q = [{"open": fri, "close": fri + 8.5 * 3600}]
+    q = [{"level": 1.0, "open": fri, "close": fri + 8.5 * 3600}]
     assert stocks.next_ask(q, fri + 3600) == fri + 3600 + 900
     assert stocks.next_ask(q, fri + 9 * 3600) == fri + 3 * 86400 + 60                     # Monday's opening
     assert stocks.parse(yahoo(100, None, 1, 2))["pct"] is None

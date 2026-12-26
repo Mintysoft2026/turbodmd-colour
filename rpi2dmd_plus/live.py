@@ -148,7 +148,7 @@ class Live:
         self.calls = {}                               # page -> [day, requests made that day]
         self.cache_path = cache_path
         self._load_cache()
-        self.stock_fails = 0
+        self.stock_fails, self.stock_err = 0, ""
         self.wait = 0
         self.goal = lambda kind, match, side: None    # called for a goal or a red card while a match is on
         self._stop = threading.Event()
@@ -358,11 +358,12 @@ class Live:
     def _fetch_stocks(self):
         """One request for each index or share. One that fails keeps its last figures and never
         holds up the others; it is shown dimmer after a while, and then not at all."""
-        now, data, good, last = time.time(), {}, 0, None
-        old = self.data.get("stocks") or {}
-        for k in self.symbols():
-            q = dict(old.get(k, {}))
-            data[k] = q
+        now, good, last = time.time(), 0, None
+        asked = self.last.get("stocks") or now            # when this round began
+        old, codes = self.data.get("stocks") or {}, self.symbols()
+        data = {k: dict(old.get(k, {})) for k in codes}
+        for n, k in enumerate(stocks.to_ask(codes, old, asked)):
+            q = data[k]
             if getattr(last, "code", 0) == 429:
                 q.setdefault("bad", now)                 # told to wait: leave the rest of this round
                 continue
@@ -370,27 +371,36 @@ class Live:
             if c[1] >= self.DAY["stocks"]:
                 last = RuntimeError("today's %d requests are used: showing saved data" % self.DAY["stocks"])
                 break
+            if n:
+                self._stop.wait(stocks.PAUSE_S)
             c[1] += 1
             try:
-                data[k] = stocks.parse(json.loads(http_get(stocks.url(k), stocks.HEADERS, 10, redirect=False)))
+                data[k] = dict(stocks.parse(json.loads(http_get(stocks.url(k), stocks.HEADERS, 10, redirect=False))), at=asked)
                 good += 1
             except Exception as e:
                 last = e
                 q.setdefault("bad", now)
+                q["tries"] = q.get("tries", 0) + 1
                 q["missing"] = isinstance(e, urllib.error.HTTPError) and e.code == 404
-        for k, q in old.items():
-            data.setdefault(k, q)
-        self.data["stocks"] = {k: q for k, q in data.items() if k in self.symbols()}
+        self.data["stocks"] = data
         refused = isinstance(last, urllib.error.HTTPError) and last.code == 429
-        if good:
+        if good or any("level" in q and not q.get("bad") for q in data.values()):
             self.stock_fails = 0
             self.wait = stocks.REFUSED_S if refused else 0
+            if last and err_text(last) != self.stock_err:
+                self.log.add("Stock market, some did not answer: " + err_text(last))
+            self.stock_err = err_text(last) if last else ""
         else:
             self._save_cache()                           # so that "failing since" survives a restart
             self.stock_fails += 1
             self.wait = stocks.REFUSED_S if refused else \
                 stocks.SLOW_S if self.stock_fails >= stocks.SLOW_AFTER else 0
             raise last or RuntimeError("nothing chosen")
+
+    def stocks_silent(self):
+        """The ones not on the panel because the service has not answered for them yet."""
+        d, now = self.data.get("stocks") or {}, time.time()
+        return [k for k in self.symbols() if k in d and not d[k].get("missing") and not stocks.line(k, d[k], now)]
 
     def stocks_missing(self):
         """Codes the service does not know."""

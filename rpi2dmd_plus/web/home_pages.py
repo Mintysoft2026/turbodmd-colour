@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
-from .feeds_pages import BUILTIN, svg
+from .feeds_pages import BUILTIN, already, svg
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
@@ -320,7 +320,8 @@ mode()})()</script>""") % {
         here = "/settings/miniclock"
         if req.method == "POST":
             if req.form.get("k") == "clock":
-                s.update({"always_clock": not s["always_clock"]})
+                if not already(req, bool(s["always_clock"])):
+                    s.update({"always_clock": not s["always_clock"]})
                 return ("redirect", here)
             if req.form.get("size") in CLOCK_SIZES:
                 s.update({"corner_clock_size": req.form["size"]})
@@ -334,7 +335,8 @@ mode()})()</script>""") % {
     def splash(req):
         if req.method == "POST":
             if req.form.get("k") == "splash":
-                s.update({"splash_on": not s["splash_on"]})
+                if not already(req, bool(s["splash_on"])):
+                    s.update({"splash_on": not s["splash_on"]})
             else:
                 s.update({"splash_secs": _int(req.form.get("splash_secs"), 3, 1, 10)})
                 return ("redirect", "/settings")

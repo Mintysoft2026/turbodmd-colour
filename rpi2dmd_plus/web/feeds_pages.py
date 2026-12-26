@@ -26,6 +26,13 @@ GAUGE_PER_PAGE = 5                # rows of readings on a phone screen that also
 BUTTON_PER_PAGE = 4               # and with a button or a search box as well
 SEARCH_FROM = 12                  # a group with more readings than this gets a search box
 
+
+def already(req, now):
+    """The page says how an ON/OFF button should stand (on=1 or 0), so a press that arrives twice
+    changes nothing. Without it the button just changes over."""
+    return now is not None and "on" in req.form and now == (req.form["on"] == "1")
+
+
 _ICONS = {
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     "server": '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
@@ -158,6 +165,9 @@ def routes(app, page, esc):
                     return "Not available", "st-bad"
                 if missing:
                     return "%s not found" % ", ".join(missing), "st-bad"
+                silent = app.live.stocks_silent()
+                if silent:
+                    return "%s not available" % ", ".join(stocks.SHORT.get(c, c) for c in silent), "st-bad"
                 if bad:
                     return "Not available: showing the last levels", "st-bad"
             elif bad:
@@ -522,9 +532,28 @@ def routes(app, page, esc):
                   "order": order.with_ha(s["order"])})
         return ""
 
+    def stands(k):
+        """How a button shows now: True, False, or None for one that isn't known."""
+        if k in ("builtin", "ha", "mintyserver"):
+            return bool(s[{"builtin": "builtin_on", "ha": "use_ha", "mintyserver": "feat_feed"}[k]])
+        if k[:2] == "b:" and k[2:] in BY_KEY:
+            return state(k[2:]) == "on"
+        if k[:4] in ("g:h:", "g:m:"):
+            g = k[2:]
+            return g not in s["feed_groups_off"] and (k[2] == "m" or any(p["group"] == g and app.feed.picked(p) for p in app.feed.list()))
+        if k[:4] == "i:h:":
+            return k[4:] in s["ha_on"]
+        if k[:4] == "i:m:":
+            return k[2:] not in s["feed_items_off"]
+        return None
+
     def toggle(req):
         back, k = safe_back(req), req.form.get("k", "")
         if req.method != "POST":
+            return ("redirect", back)
+        if k == "ha":
+            back = "/feeds/source?src=h"
+        if already(req, stands(k)):
             return ("redirect", back)
         full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
         if k == "builtin":
@@ -544,7 +573,6 @@ def routes(app, page, esc):
             flip(name, value)
         elif k == "ha":
             s.update({"use_ha": not s["use_ha"]})
-            back = "/feeds/source?src=h"
         elif k == "mintyserver":
             on = not s["feat_feed"]
             s.update({"feat_feed": on, "feat_mqtt": bool(on and s["mqtt_host"])})

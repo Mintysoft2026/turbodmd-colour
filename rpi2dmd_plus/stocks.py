@@ -6,7 +6,8 @@ permission for its use in a product, and it can change or stop without notice. E
 that belongs to it is in this file, so another source can take its place.
 
 Most of this is about not asking: every 15 minutes while a chosen market is open and for 20
-minutes after it closes, then nothing until the next opening time."""
+minutes after it closes, then nothing until the next opening time. One that did not answer is
+asked again, before the others, at the next quarter of an hour, whatever its market is doing."""
 import math
 import time
 import urllib.parse
@@ -19,7 +20,8 @@ MAX_INDICES, MAX_SHARES = 4, 2
 DAY_LIMIT = 700                   # requests a day, one for each index or share
 EVERY_S, SETTLE_S = 900, 1200
 REFUSED_S = 1800                  # "too many requests": this long before asking again
-SLOW_S, SLOW_AFTER = 6 * 3600, 4  # after four rounds with no answer at all
+SLOW_S, SLOW_AFTER = 6 * 3600, 4  # after four rounds with no answer
+PAUSE_S = 1                       # between one request and the next
 DIM_S, DROP_S = 1800, 24 * 3600   # failing this long: shown dimmer, then not shown
 # the service turns away anything that does not look like a browser
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
@@ -76,11 +78,33 @@ def _next_open(start, now):
     return t
 
 
+def failing(q):
+    """It did not answer last time (not the same as a code the service does not know)."""
+    return bool(q.get("bad") or "level" not in q) and not q.get("missing")
+
+
+def to_ask(symbols, data, now):
+    """The ones to ask in this round, those that did not answer last time first, so that the same
+    ones never lose out each time the service has had enough. A closed market is left alone."""
+    first, then, unknown = [], [], []
+    for k in symbols:
+        q = data.get(k, {})
+        if q.get("missing"):
+            unknown.append(k)
+        elif failing(q):
+            first.append(k)
+        elif now >= next_ask([q], q.get("at", 0)) - 120:
+            then.append(k)
+    return first + then + unknown
+
+
 def next_ask(quotes, now):
     times = []
     for q in quotes:
         o, c = q.get("open"), q.get("close")
-        if not o or not c:
+        if failing(q) and q.get("tries", 0) < SLOW_AFTER:
+            times.append(now + EVERY_S)
+        elif not o or not c or failing(q):
             times.append(now + SLOW_S)
         elif o <= now < c + SETTLE_S:
             times.append(now + EVERY_S)
