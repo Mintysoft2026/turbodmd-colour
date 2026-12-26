@@ -112,7 +112,7 @@ def test_stock_market(b, monkeypatch):
     assert L.feature("stocks") and L.poll("stocks", now) and asked == ["^FTSE", "^GSPC", "VOD.L"]
     assert L.stock_lines(now)[0] == ("FTSE", "9500 +0.4%", 1, False)
     assert L.next["stocks"] == pytest.approx(now + 900)                                   # the market is open
-    assert screens.StocksScreen(b.app, "stocks", 5000).frame(0).getbbox()
+    assert screens.StocksScreen(b.app, "stocks", 5000).frame(1500).getbbox()
     # one share the service does not know: the others still show, and the row names it
     answer["VOD.L"] = urllib.error.HTTPError("u", 404, "no", {}, None)
     L.poll("stocks", now + 1000)

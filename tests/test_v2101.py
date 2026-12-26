@@ -160,3 +160,50 @@ def test_the_name_beside_the_mini_clock(b, monkeypatch):
         for room in range(20):
             assert len(screens.fit_name(label, label[:4], room)) <= room
     assert screens.fit_name("LEXUS BATTERY", "LEXU", 8) == "LEXUS" and screens.fit_name("LEXUS BATTERY", "LEX", 4) == "LEX"
+
+
+def test_the_stock_market_is_a_ticker(b, monkeypatch):
+    L = b.app.live
+    rows = [(n, "10938 +0.3%", 1, False) for n in ("FTSE", "FTSE250", "NASDAQ", "DOW")]
+    monkeypatch.setattr(L, "stock_lines", lambda now=None: rows)
+    sc = screens.StocksScreen(b.app, "stocks", 30000)
+    assert sc.frame(0).getbbox() is None and sc.speed == 60                          # it comes in from the right
+    left = [sc.frame(ms).getbbox()[0] for ms in (300, 600, 900, 1200)]
+    assert left == sorted(left, reverse=True) and left[0] > 100
+    assert all(sc.frame(ms).getbbox() for ms in range(1000, 60000, 500))              # round and round, never blank
+    assert L.ticker_next == 0
+    # a short turn goes faster, and the next turn carries on where it stopped: all four are seen
+    seen = []
+    for _ in range(4):
+        sc = screens.StocksScreen(b.app, "stocks", 5000)
+        assert sc.speed == 90
+        seen.append(sc.rows[0][0].strip())
+    assert seen == ["FTSE", "FTSE250", "NASDAQ", "DOW"]
+    monkeypatch.setattr(L, "stock_lines", lambda now=None: [])
+    assert screens.StocksScreen(b.app, "stocks", 5000).frame(900).getbbox() is None
+
+
+def test_no_spotify_readings_unless_music_plays(b):
+    s, f = b.app.settings, b.app.feed
+    s.update({"feat_feed": True, "feed_items_off": [], "feed_groups_off": [], "ha_on": []})
+    now = int(time.time())
+
+    def put(i, **d):
+        f.update(i, json.dumps(dict({"ts": now, "stale_after_s": 120}, **d)).encode())
+
+    def play(word, value):
+        put("spotify.playing", label="PLAYING", text=word, value=value, order=902)
+        s.update({"feed_items_off": []})
+        return [p["id"] for p in f.shown()]
+    put("lexus.battery", label="LEXUS BATTERY", text="96%", order=300)
+    put("spotify.track", label="TRACK", text="BLUE MONDAY", order=900)
+    put("spotify.art", label="ALBUM PICTURE", text="--", order=904)
+    assert play("PLAYING", 1) == ["lexus.battery", "spotify.track", "spotify.playing"]
+    assert play("PAUSED", 0) == ["lexus.battery"] and play("STOPPED", 0) == ["lexus.battery"]
+    assert "spotify" in str(f.groups("m")).lower() and f.chosen() == 4                # still listed on the pages
+    s.update({"feed_items_off": ["m:lexus.battery"]})
+    assert f.shown() == [] and b.app.engine._start_step("minty", 10, time.time()) is None      # nothing left: the step is passed over
+    s.update({"feed_items_off": []})
+    play("PLAYING", 1)
+    f.server = "offline"
+    assert [p["id"] for p in f.shown()] == ["lexus.battery"]

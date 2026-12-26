@@ -525,7 +525,6 @@ class NewsScreen(InfoScreen):
 class ListScreen(InfoScreen):
     """Short lines, three to a page like the readings: words on the left, a figure on the right."""
     PITCH = 11
-    SHORT = {}
 
     def __init__(self, app, page, length_ms):
         super().__init__(app, page, length_ms)
@@ -545,10 +544,6 @@ class ListScreen(InfoScreen):
         for i, (left, lc, right, rc) in enumerate(shown):
             y = top + i * self.PITCH
             space = (self.W - (CORNER[0] if y < CORNER[1] else 0) + 1) // 6
-            if len(left) + len(right) + 1 > space:              # beside the mini clock: the short name, and no % sign
-                left = self.SHORT.get(left, left)
-                if len(left) + len(right) + 1 > space:
-                    right = right.rstrip("%")
             room = space - (len(right) + 1 if right else 0)
             draw_text(img, left[:max(0, room)], 0, y, lc)
             if right:
@@ -565,17 +560,47 @@ class FootballScreen(ListScreen):
                 for text, right, state in self.app.live.football_lines()]
 
 
-class StocksScreen(ListScreen):
-    """Each index or share: its level, and the change on the day in green or red. Dimmer when it
-    has not been possible to read it for a while."""
-    SHORT = {"FTSE250": "F250", "NASDAQ": "NDAQ", "S&P 500": "S&P", "CAC 40": "CAC", "NIKKEI": "NIKK"}
+class StocksScreen(InfoScreen):
+    """A ticker, as in Times Square: each index or share, its level and the change on the day in
+    green or red, moving right to left one after another for as long as the feed is shown. Dimmer
+    when it has not been possible to read it for a while."""
+    SCALE, GAP = 2, 36                # double height letters, and three letters between one and the next
+    SPEED, FASTEST = 60, 90           # lights a second: faster, up to a limit, when that lets them all go by
 
-    def lines(self):
-        c, out = self.c, []
-        for name, text, way, old in self.app.live.stock_lines():
+    def __init__(self, app, page, length_ms):
+        super().__init__(app, page, length_ms)
+        c, rows = self.c, []
+        for name, text, way, old in app.live.stock_lines():
             col = c.good if way > 0 else c.warn if way < 0 else c.text
-            out.append((name, gfx.dim(c.head, 0.35) if old else c.head, text, gfx.dim(col, 0.35) if old else col))
-        return out
+            head = c.head
+            if old:
+                head, col = gfx.dim(head, 0.35), gfx.dim(col, 0.35)
+            rows.append((name + " ", head, text, col, text_width(name + " " + text, self.SCALE) + self.GAP))
+        secs, n = (length_ms or 10000) / 1000.0, len(rows)
+        start = app.live.ticker_next % n if n else 0        # carries on where a short turn stopped
+        self.rows = rows[start:] + rows[:start]
+        ends = [sum(r[4] for r in self.rows[:k + 1]) + self.W // 2 for k in range(n)]
+        self.speed = max(self.SPEED, min(self.FASTEST, ends[-1] / secs)) if n else self.SPEED
+        done = sum(1 for e in ends if e <= self.speed * secs + 1)
+        app.live.ticker_next = 0 if done >= n else start + max(1, done)
+
+    def frame(self, ms):
+        img = self.blank()
+        total = sum(r[4] for r in self.rows)
+        if not total:
+            return img
+        gone = int(ms * self.speed / 1000)
+        x = self.W - gone
+        if x < -total:
+            x += (-x // total) * total                      # round and round
+        y, k = max(CORNER[1] + 1, (self.H - 7 * self.SCALE) // 2), 0
+        while x < self.W:
+            name, head, text, col, w = self.rows[k % len(self.rows)]
+            if x + w > 0:
+                draw_text(img, name, x, y, head, self.SCALE)
+                draw_text(img, text, x + len(name) * 6 * self.SCALE, y, col, self.SCALE)
+            x, k = x + w, k + 1
+        return img
 
 
 class GoalScreen(Screen):

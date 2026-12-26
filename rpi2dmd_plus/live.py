@@ -149,6 +149,7 @@ class Live:
         self.cache_path = cache_path
         self._load_cache()
         self.stock_fails, self.stock_err = 0, ""
+        self.ticker_next = 0                # the index the ticker starts with next time
         self.wait = 0
         self.goal = lambda kind, match, side: None    # called for a goal or a red card while a match is on
         self._stop = threading.Event()

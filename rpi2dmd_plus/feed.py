@@ -225,7 +225,21 @@ class Feed:
 
     def shown(self):
         """The readings the panel shows: only the ones switched on, lowest order first, 24 at most."""
-        return [p for p in self.list() if self.is_on(p)][:MAX_SHOWN]
+        return [p for p in [p for p in self.list() if self.is_on(p)][:MAX_SHOWN] if self.worth_showing(p)]
+
+    def worth_showing(self, piece):
+        """Spotify's readings show only while music is playing: paused or stopped they say nothing.
+        The album picture's is a web address, so never."""
+        if piece["src"] == "h":
+            return not (piece["id"].startswith("media_player.") and "spotify" in piece["id"]) or piece["text"].upper() == "PLAYING"
+        if not piece["id"].startswith("spotify."):
+            return True
+        on = self.pieces.get("m:spotify.playing")
+        if piece["id"] == "spotify.art":
+            return False
+        if on is None:                               # that one was not ticked in Mintyserver: go by this one
+            return piece["text"] != "--" and not self.stale(piece)
+        return on["value"] == 1 and not self.stale(on)
 
     def on_of(self, src):
         """(readings switched on, readings listed) for one source: the "3 of 12 on" of the Feeds tab."""
