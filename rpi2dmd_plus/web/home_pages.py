@@ -79,7 +79,7 @@ def routes(app, page, esc, font_name):
                       '<button>Remove message now</button></form>')
         on, can = bool(app.engine.playing), app.playing.available()
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
-            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop showing Spotify</button></form>'
+            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify now playing</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
                        '<select name=how id=how onchange="this.form.submit()">%s</select></form></div>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)

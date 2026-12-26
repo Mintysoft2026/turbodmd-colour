@@ -59,6 +59,13 @@ def group_name(group):
     return group.replace("_", " ").replace("-", " ").strip().title() or "Other"
 
 
+def of_spotify(piece):
+    """What Spotify is playing never counts as a reading (2.10.1): it shows only when the owner
+    presses the button on Home (playing.py)."""
+    i = piece["id"]
+    return i.startswith("spotify.") or (piece.get("src") == "h" and i.startswith("media_player.") and "spotify" in i)
+
+
 class Feed:
     def __init__(self, app):
         self.app = app
@@ -109,7 +116,7 @@ class Feed:
             if new and self.is_on(p) and sum(1 for q in self.pieces.values() if self.is_on(q)) >= MAX_SHOWN:
                 park = True                    # no square left
             self.pieces[key] = p
-        if new:
+        if new and not of_spotify(p):
             self._meet(key, park)
         self.app.changed()
 
@@ -200,9 +207,9 @@ class Feed:
 
     # ---------------- what to show ----------------
     def list(self):
-        """Pieces lowest order first (ties by id)."""
+        """The readings, lowest order first (ties by id). What Spotify is playing is not one of them."""
         with self._lock:
-            return sorted(self.pieces.values(), key=lambda p: (p["src"] == "h", p["order"], p.get("full", "").lower(), p["id"]))
+            return sorted((p for p in self.pieces.values() if not of_spotify(p)), key=lambda p: (p["src"] == "h", p["order"], p.get("full", "").lower(), p["id"]))
 
     def count(self, src=None):
         with self._lock:
@@ -220,26 +227,12 @@ class Feed:
     def is_on(self, piece):
         """Switched on by the owner: its source, its group and the reading itself."""
         s = self.app.settings
-        return (self.source_on(piece["src"]) and piece["group"] not in s["feed_groups_off"]
+        return (not of_spotify(piece) and self.source_on(piece["src"]) and piece["group"] not in s["feed_groups_off"]
                 and self.picked(piece))
 
     def shown(self):
         """The readings the panel shows: only the ones switched on, lowest order first, 24 at most."""
-        return [p for p in [p for p in self.list() if self.is_on(p)][:MAX_SHOWN] if self.worth_showing(p)]
-
-    def worth_showing(self, piece):
-        """Spotify's readings show only while music is playing: paused or stopped they say nothing.
-        The album picture's is a web address, so never."""
-        if piece["src"] == "h":
-            return not (piece["id"].startswith("media_player.") and "spotify" in piece["id"]) or piece["text"].upper() == "PLAYING"
-        if not piece["id"].startswith("spotify."):
-            return True
-        on = self.pieces.get("m:spotify.playing")
-        if piece["id"] == "spotify.art":
-            return False
-        if on is None:                               # that one was not ticked in Mintyserver: go by this one
-            return piece["text"] != "--" and not self.stale(piece)
-        return on["value"] == 1 and not self.stale(on)
+        return [p for p in self.list() if self.is_on(p)][:MAX_SHOWN]
 
     def on_of(self, src):
         """(readings switched on, readings listed) for one source: the "3 of 12 on" of the Feeds tab."""

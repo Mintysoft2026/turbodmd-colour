@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime
 
 from . import VERSION
-from .feed import clean_text
+from .feed import clean_text, of_spotify
 
 DEFAULT_URL = "http://homeassistant.local:8123"
 VALUES_S, LIST_S, LIST_GAP_S, MUSIC_S = 30, 3600, 15, 10
@@ -218,7 +218,7 @@ class HomeAssistant:
         d = self.get("/api/states")
         if not isinstance(d, list):
             raise Problem("That address answered, but not as Home Assistant")
-        pcs = [p for p in map(self.piece, d) if p]
+        pcs = [p for p in map(self.piece, d) if p and not of_spotify(p)]
         s = self.app.settings
         gone_g, gone_i, on = set(s["ha_groups_removed"]), set(s["ha_removed"]), set(s["ha_on"])
         pcs = [p for p in pcs if p["group"][2:] not in gone_g and p["id"] not in gone_i]

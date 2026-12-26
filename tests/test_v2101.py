@@ -139,27 +139,24 @@ def test_the_name_beside_the_mini_clock(b, monkeypatch):
     assert screens.fit_name("LEXUS BATTERY", "LEXU", 8) == "LEXUS" and screens.fit_name("LEXUS BATTERY", "LEX", 4) == "LEX"
 
 
-def test_no_spotify_readings_unless_music_plays(b):
+def test_spotify_shows_only_by_its_button(b):
     s, f = b.app.settings, b.app.feed
-    s.update({"feat_feed": True, "feed_items_off": [], "feed_groups_off": [], "ha_on": []})
-    now = int(time.time())
+    s.update({"feat_feed": True, "mqtt_host": "broker", "feed_items_off": [], "feed_groups_off": [], "ha_on": []})
 
     def put(i, **d):
-        f.update(i, json.dumps(dict({"ts": now, "stale_after_s": 120}, **d)).encode())
-
-    def play(word, value):
-        put("spotify.playing", label="PLAYING", text=word, value=value, order=902)
-        s.update({"feed_items_off": []})
-        return [p["id"] for p in f.shown()]
-    put("lexus.battery", label="LEXUS BATTERY", text="96%", order=300)
-    put("spotify.track", label="TRACK", text="BLUE MONDAY", order=900)
-    put("spotify.art", label="ALBUM PICTURE", text="--", order=904)
-    assert play("PLAYING", 1) == ["lexus.battery", "spotify.track", "spotify.playing"]
-    assert play("PAUSED", 0) == ["lexus.battery"] and play("STOPPED", 0) == ["lexus.battery"]
-    assert "spotify" in str(f.groups("m")).lower() and f.chosen() == 4                # still listed on the pages
-    s.update({"feed_items_off": ["m:lexus.battery"]})
-    assert f.shown() == [] and b.app.engine._start_step("minty", 10, time.time()) is None      # nothing left: the step is passed over
+        f.update(i, json.dumps(dict({"ts": int(time.time()), "stale_after_s": 120}, **d)).encode())
+    put("spotify.playing", label="PLAYING", text="PLAYING", value=1, order=1)
+    put("spotify.track", label="TRACK", text="BLUE MONDAY", order=2)
     s.update({"feed_items_off": []})
-    play("PLAYING", 1)
-    f.server = "offline"
-    assert [p["id"] for p in f.shown()] == ["lexus.battery"]
+    assert f.shown() == [] and f.groups("m") == [] and f.on_of("m") == (0, 0) and f.chosen() == 0
+    assert b.app.engine._start_step("minty", 10, time.time()) is None                  # playing, but nothing to show as a feed
+    put("lexus.battery", label="LEXUS BATTERY", text="96%", order=300)
+    s.update({"feed_items_off": []})
+    assert [p["id"] for p in f.shown()] == ["lexus.battery"] and f.on_of("m") == (1, 1)
+    assert not any("spotify" in k for k in s["feed_items_seen"])
+    assert "potify" not in b.page("/feeds/source?src=m")
+    assert "Show Spotify now playing" in b.page("/") and b.app.playing.state()["track"] == "BLUE MONDAY"
+    b.post("/playing", a="show")
+    assert b.app.engine.playing and "Stop Spotify now playing" in b.page("/")
+    b.post("/playing", a="stop")
+    assert not b.app.engine.playing and "Show Spotify now playing" in b.page("/")

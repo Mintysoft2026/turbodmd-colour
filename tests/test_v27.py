@@ -257,13 +257,13 @@ def test_home_button_and_how_long(board):
     app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})
     spotify(app)
     home = page(base, "/")
-    assert button in home and "Until the music stops" not in home and "Stop showing Spotify" not in home      # 2.9.0: no drop-down yet
+    assert button in home and "Until the music stops" not in home and "Stop Spotify now playing" not in home      # 2.9.0: no drop-down yet
     post(base, "/playing", a="how", how="60")                              # a choice from an old page starts nothing
     assert app.engine.playing is None
     post(base, "/playing", a="show")
     assert app.engine.playing["mode"] == "stop" and app.settings["playing_for"] == "stop"
     home = page(base, "/")
-    assert "Stop showing Spotify" in home and button not in home and '<option value="stop" selected>Until the music stops</option>' in home
+    assert "Stop Spotify now playing" in home and button not in home and '<option value="stop" selected>Until the music stops</option>' in home
     for name in ("30 minutes", "1 hour", "2 hours", "Until I stop it"):
         assert name in home
     post(base, "/playing", a="how", how="60")
@@ -273,7 +273,7 @@ def test_home_button_and_how_long(board):
     sc, _dark = app.engine._owner(time.time())
     assert isinstance(sc, screens.PlayingScreen)
     post(base, "/playing", a="stop")
-    assert app.engine.playing is None and "Stop showing Spotify" not in page(base, "/") and "Until the music stops" not in page(base, "/")
+    assert app.engine.playing is None and "Stop Spotify now playing" not in page(base, "/") and "Until the music stops" not in page(base, "/")
     # a set time that runs out: the drop-down goes with it
     post(base, "/playing", a="show")
     post(base, "/playing", a="how", how="30")
