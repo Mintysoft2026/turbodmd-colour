@@ -169,7 +169,8 @@ def test_bar_under_a_piece_with_a_range(app):
 def test_short_name_when_the_label_will_not_fit(app):
     send(app, "a", piece(label="LEXUS BATTERY", short="LEX", text="67% AT HOME NOW"))
     sc = screens.FeedScreen(app, "feed", 5000)
-    assert sc.row_text(sc.pieces[0]) == ("LEX", "67% AT HOME NOW")
+    assert sc.row_text(sc.pieces[0]) == ("LEXUS", "67% AT HOME NOW")               # whole words before the four-letter form
+    assert sc.row_text(sc.pieces[0], 14)[0] == "LEX"
     send(app, "a", piece(label="LEXUS BATTERY", short="LEX", text="67%"))
     sc = screens.FeedScreen(app, "feed", 5000)
     assert sc.row_text(sc.pieces[0]) == ("LEXUS BATTERY", "67%")

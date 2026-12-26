@@ -13,7 +13,7 @@ import urllib.parse
 
 import pytest
 
-from rpi2dmd_plus import VERSION, live, stocks, system
+from rpi2dmd_plus import VERSION, live, screens, stocks, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 from test_v26 import free_port
@@ -140,3 +140,23 @@ def test_the_cache_2_10_0_left_behind(b):
     now = time.time()
     data = {"^FTSE": {"level": 1.0, "pct": 0, "open": now - 90000, "close": now - 60000}, "^FTMC": {"bad": now}}
     assert stocks.to_ask(["^FTSE", "^FTMC", "^IXIC"], data, now) == ["^FTMC", "^IXIC", "^FTSE"]
+
+
+def test_the_name_beside_the_mini_clock(b, monkeypatch):
+    """With 10:04AM on the top row, LEXUS BATTERY was shown as LEXU: the sender's four-letter form."""
+    f = b.app.feed
+    b.app.settings.update({"feat_feed": True, "feed_learn_until": 0})
+    for i, (label, text) in enumerate((("LEXUS BATTERY", "96%"), ("LEXUS RANGE", "304MI"), ("LEXUS ODOMETER", "304MI"))):
+        f.update("lexus.t%d" % i, json.dumps({"label": label, "short": "LEXU", "text": text, "order": i}).encode())
+    ps = [p for p in f.list() if p["id"].startswith("lexus.t")]
+    monkeypatch.setattr(f, "shown", lambda: ps)
+    sc = screens.FeedScreen(b.app, "feed", 5000)
+    clock = 28                                                                 # lights that a small 10:04AM takes
+    names = [sc.row_text(p, clock) for p in ps]
+    assert names == [("LEXUS BATTERY", "96%"), ("LEXUS RANGE", "304MI"), ("LEXUS ODOME", "304MI")]
+    for name, text in names:
+        assert len(name) * 6 - 1 + 2 + len(text) * 6 - 1 + clock <= 128
+    for label in ("LEXUS BATTERY", "POWERWALL", "LIVING ROOM TEMP"):
+        for room in range(20):
+            assert len(screens.fit_name(label, label[:4], room)) <= room
+    assert screens.fit_name("LEXUS BATTERY", "LEXU", 8) == "LEXUS" and screens.fit_name("LEXUS BATTERY", "LEX", 4) == "LEX"

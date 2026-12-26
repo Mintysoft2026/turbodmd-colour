@@ -611,6 +611,19 @@ class CountdownScreen(InfoScreen):
         return img
 
 
+def fit_name(label, short, room):
+    """A reading's name in at most room letters. The sender's short form has four letters at most
+    (LEXUS becomes LEXU), so it is used only where no more than that fits."""
+    if len(label) <= room:
+        return label
+    if room <= 4:
+        return short[:room]
+    words = label[:room].split(" ")
+    if len(words) > 1 and len(words[-1]) < 3 and label[room] != " ":
+        words.pop()                                    # one or two letters of a word say nothing
+    return " ".join(words).rstrip()
+
+
 class FeedScreen(InfoScreen):
     """Data feed pieces (shared-contract.md): the name on the left, the reading on the right,
     three to a page, lowest "order" first. The reading takes its colour from the piece's level
@@ -639,12 +652,11 @@ class FeedScreen(InfoScreen):
         return {"ok": gfx.GREEN, "warn": gfx.AMBER, "alert": gfx.RED}.get(level, c.text)
 
     def row_text(self, p, lost=0):
-        """(name, reading): the full label if it fits beside the reading, otherwise the short one.
-        lost: letters of the row's width taken by the always-on clock."""
+        """(name, reading): the full label if it fits beside the reading, otherwise as much of it
+        as does. lost: lights at the end of the row taken by the always-on clock."""
         text = p["text"][:self.cols]
-        room = self.cols - lost - len(text) - 1
-        name = p["label"] if len(p["label"]) <= room else p["short"]
-        return name[:max(0, room)], text
+        room = max(0, (self.W - lost - text_width(text) - 2) // 6)          # a letter and its gap are six lights
+        return fit_name(p["label"], p["short"], room), text
 
     @staticmethod
     def bar_fraction(p):
@@ -670,7 +682,7 @@ class FeedScreen(InfoScreen):
         d = ImageDraw.Draw(img)
         for i, p in enumerate(shown):
             y = top + i * self.PITCH
-            name, text = self.row_text(p, -(-CORNER[0] // 6) if y < CORNER[1] else 0)
+            name, text = self.row_text(p, CORNER[0] if y < CORNER[1] else 0)
             head, col = self.c.head, self.level_colour(p["level"])
             if self.app.feed.stale(p, now):
                 head, col = gfx.dim(head, self.STALE_DIM), gfx.dim(col, self.STALE_DIM)
