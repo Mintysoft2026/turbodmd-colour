@@ -252,7 +252,7 @@ def test_spotify_pieces_are_read(board):
 
 def test_home_button_and_how_long(board):
     app, base, _up = board
-    button = "Show what&#39;s playing on Spotify now</button>"
+    button = "Show Spotify now playing</button>"
     assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False}
     app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})
     spotify(app)
