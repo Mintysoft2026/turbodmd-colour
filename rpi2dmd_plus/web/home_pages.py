@@ -341,15 +341,15 @@ mode()})()</script>""") % {
         colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
         rows = nav_row("clock", "Clock setup", "%s %d · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h"),
                        "/display/clock")
-        rows += nav_row("clock", "Mini clock setup", CLOCK_SIZES[s["corner_clock_size"]] if s["always_clock"] else "Off", "/settings/miniclock")
-        rows += nav_row("cog", "Board setup", "Brightness %d%% · Dark period %s" % (
+        rows += nav_row("mini", "Mini clock setup", CLOCK_SIZES[s["corner_clock_size"]] if s["always_clock"] else "Off", "/settings/miniclock")
+        rows += nav_row("slide", "Board setup", "Brightness %d%% · Dark period %s" % (
             int(s["brightness"]), "%s to %s" % (s["dark_from"], s["dark_to"]) if s["dark_on"] else "off"), "/display")
         rows += nav_row("film", "Animation and font manager", "%d animations · %d fonts" % (
             app.library.total, len(messages.font_choices(app.media_dir))), "/files")
         rows += nav_row("link", "Wi-Fi settings", "Connected" if app.network_ok() else "Not connected", "/wifi")
         rows += nav_row("pulse", "Diagnostics", "Paused" if app.engine.paused else "No problems found" if not probs
                         else "%d thing%s to look at" % (probs, "" if probs == 1 else "s"), "/diag")
-        rows += nav_row("sun", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
+        rows += nav_row("star", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
                         if s["splash_on"] else "Off", "/settings/splash")
         return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
 
@@ -366,7 +366,7 @@ mode()})()</script>""") % {
             return ("redirect", "/settings")
         body = ('<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>'
                 '<div class=actbar><button class=send>Save</button></div></form>') % (
-            switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "clock"), here,
+            switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
             sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]))
         return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings")
 
@@ -380,7 +380,7 @@ mode()})()</script>""") % {
                 return ("redirect", "/settings")
             return ("redirect", "/settings/splash")
         body = ('<div class=stack>%s</div><form method=post action=/settings/splash class=f><label><span>Seconds</span>%s</label>'
-                '<div class=savebar><button class=big>Save</button></div></form>') % (
+                '<div class=actbar><button class=send>Save</button></div></form>') % (
             switch_row("Splash screen", "/settings/splash", "splash", bool(s["splash_on"]), "/settings/splash"),
             sel("splash_secs", [(v, str(v)) for v in SPLASH_SECONDS], int(s["splash_secs"])))
         return frame("Splash screen", ("/settings", "Settings"), body, "/settings")

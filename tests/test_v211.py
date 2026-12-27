@@ -42,7 +42,7 @@ def press(b, k, on):
 
 
 def test_an_upgrade_keeps_everything(b):
-    assert VERSION == "2.11.0"
+    assert VERSION >= "2.11"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_1)), b.app.settings
         assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by"}

@@ -15,6 +15,7 @@ button that never changes size and, for Home Assistant, a bin).
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
 import time
+import urllib.error
 import urllib.parse
 
 from .. import feed, gfx, ha, order
@@ -57,6 +58,11 @@ _ICONS = {
     "grid": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     "server": '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
     "home": '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
+    "mini": '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="15.5" cy="11" r="3.2"/><path d="M15.5 9.6V11l1 .6"/>',
+    "slide": '<path d="M3 8h8M17 8h4M3 16h4M13 16h8"/><circle cx="14" cy="8" r="3"/><circle cx="10" cy="16" r="3"/>',
+    "star": '<path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/>',
+    "hahome": '<path d="M12 3l9 8v9H3v-9z"/><path d="M12 20v-9M12 17l-4-3M12 14.5l4-3"/>',
+    "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
     "moon": '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     "link": '<path d="M5 12a7 7 0 0 1 14 0"/><path d="M8.5 15a3.5 3.5 0 0 1 7 0"/><path d="M12 18h.01"/><path d="M2 9a10 10 0 0 1 20 0"/>',
@@ -121,6 +127,18 @@ BUILTIN = [
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
 NOT_LISTED = "Not in Display order"
+WEATHER_COLOURS = [("#ffff00", "Yellow"), ("#ffffff", "White"), ("#ff0000", "Red"), ("#00dc28", "Green"), ("#00a0ff", "Blue"), ("#ff8000", "Orange"),
+                   ("#aa3cff", "Purple")]
+
+
+def plain(e):
+    """What went wrong with a feed in a few everyday words. The whole text is in the Status report."""
+    e = e.split(" (")[0]
+    if e.startswith("HTTP") or e == "unexpected reply":
+        return "Not working at the moment"
+    if e.startswith(("key refused", "asked ", "today's ", "no headlines", "needs ")):
+        return e[:1].upper() + e[1:]
+    return "No connection"
 
 
 def routes(app, page, esc):
@@ -170,7 +188,7 @@ def routes(app, page, esc):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
             if bad:
-                return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
+                return plain(e), "st-bad" if k not in app.live.data else ""
             if k != "football" and not order.has(s["order"], "builtin"):      # it is on, and the panel still never shows it
                 return NOT_LISTED, "st-bad"
         return summary(k), ""
@@ -265,7 +283,7 @@ def routes(app, page, esc):
         rows = nav_row("grid", "Built-in feeds", st[0], "/feeds/builtin", st[1])
         if s["feat_feed"]:
             rows += nav_row("server", "Mintyserver feeds", source_status("m")[0], "/feeds/source?src=m", source_status("m")[1])
-        rows += nav_row("home", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1], grey=not s["use_ha"])
+        rows += nav_row("hahome", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1], grey=not s["use_ha"])
         return frame("Feeds", ("/", "Home"), "<div class=stack>%s</div>" % rows)
 
     # ---------------- built-in feeds ----------------
@@ -277,17 +295,30 @@ def routes(app, page, esc):
             rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1], locked=not all_on)
         return frame("Built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
 
+    def weather_colour():
+        """The drop-down of colours. A colour picked before 2.12.0 that isn't one of them stays, as the first in the list."""
+        cur = gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))
+        items = ([] if cur in dict(WEATHER_COLOURS) else [(cur, "As now")]) + WEATHER_COLOURS
+        menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in items)
+        return ('<label><span>Text colour</span><div class=csel><input type=hidden name=weather_text_colour id=wc value="%s">'
+                '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
+                '<div class="cmenu up" id=cm hidden>%s</div></div></label>'
+                '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm");cb.onclick=function(){cm.hidden=!cm.hidden};'
+                '[].forEach.call(cm.children,function(o){o.onclick=function(){document.getElementById("wc").value=o.dataset.c;'
+                'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true}})})()</script>') % (
+            cur, cur, dict(items)[cur], menu)
+
     def feed_form(k):
         if k == "weather":
             return ('<div class=two>%s<label><span>&nbsp;</span><button class=alt name=a value=postcode>Look up</button></label></div>%s'
-                    '<div class=two>%s%s</div><div class=two>%s<label class=col><span>Text colour</span><input type=color name=weather_text_colour value="%s"></label></div>') % (
+                    '<div class=two>%s%s</div><div class=two>%s%s</div>') % (
                 field("UK postcode", "weather_postcode", s["weather_postcode"]),
                 field("Place name", "weather_place", s["weather_place"], extra="maxlength=12"),
                 field("Latitude", "weather_lat", s["weather_lat"]), field("Longitude", "weather_lon", s["weather_lon"]),
                 key_field("OpenWeather key", "openweather_key", (
                     "Leave this blank and the board uses Open-Meteo, which is free and needs no key. "
                     "<b>Look up</b> fills in the place from a UK postcode or a district such as RG9.")),
-                esc(gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))))
+                weather_colour())
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
         if k == "football":
@@ -322,8 +353,11 @@ def routes(app, page, esc):
                     try:
                         lat, lon, place = (postcode_to_place if len(pc.replace(" ", "")) > 4 else outcode_to_place)(pc)
                         c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
+                    except (urllib.error.HTTPError, ValueError, KeyError, TypeError):
+                        msg = "Couldn't find %s" % pc
                     except Exception as e:
-                        msg = "Couldn't look up %s: %s" % (pc, e)
+                        app.log.add("Postcode look-up: %s" % e)
+                        msg = "Couldn't look up %s: no connection" % pc
             elif k == "football":
                 save_key(req, c, "football_key")
             s.update(c)
@@ -343,6 +377,8 @@ def routes(app, page, esc):
         msg = ('<style>.srow{min-height:50px;padding:2px 0}</style><div class=fullmsg>No more space. Switch off one or more readings before trying to add more.</div>'
                if req.arg("full") else "")
         cap = "<b>%d of %d</b> readings chosen" % (n, feed.MAX_SHOWN)
+        if req.arg("pick") and not any(p["group"] == src + ":" + req.arg("g") and app.feed.picked(p) for p in app.feed.list()):
+            cap = "<b>Choose at least one reading</b>"          # OFF was pressed on a group with none chosen
         if src == "h" and app.ha.error:
             cap = "<span class=st-bad>%s</span>" % esc(app.ha.error)
         return '<div class="gauge%s">%s<div class=gcap>%s</div><div class=gsq>%s</div></div>' % (" up" if up else "", msg, cap, sq)
@@ -356,7 +392,7 @@ def routes(app, page, esc):
     def ha_switch(back):
         st = ("", "") if not s["use_ha"] else ("Not linked yet", "st-bad") if not app.ha.on() else \
             ("Not connected", "st-bad") if app.ha.error else ("Linked", "st-ok")
-        return "<div class=stack>%s</div>" % feed_row("home", "Use Home Assistant", st[0], "", "on" if s["use_ha"] else "off", "ha", back, st[1])
+        return "<div class=stack>%s</div>" % feed_row("hahome", "Use Home Assistant", st[0], "", "on" if s["use_ha"] else "off", "ha", back, st[1])
 
     TOKEN_HELP = ("<b>How to get an access token</b><br>1. Open Home Assistant and click your name, bottom left.<br>2. Open the Security tab.<br>"
                   "3. Under Long-lived access tokens press Create token and call it %s.<br>4. Copy the whole token and paste it here." % APP)
@@ -479,7 +515,7 @@ def routes(app, page, esc):
             if key in gone or not picked:                # it shows OFF
                 if not picked:
                     s.update({"feed_groups_off": [g for g in gone if g != key]})
-                    return "/feeds/readings?src=h&g=" + urllib.parse.quote(key[2:])      # choose some first
+                    return "/feeds/readings?src=h&g=%s&pick=1" % urllib.parse.quote(key[2:])      # choose some first
                 if not app.feed.room_for("g", key):
                     return "full"
             flip("feed_groups_off", key)
@@ -652,7 +688,9 @@ def routes(app, page, esc):
         if app.mqtt.connected:
             pill = ("ok", "Connected to %s" % s["mqtt_host"])
         else:                                                  # the reason, so nobody has to look in Diagnostics
-            pill = ("bad", "Not connected" + (": " + app.mqtt.last_error[:60] if app.mqtt.last_error else ""))
+            e = app.mqtt.last_error
+            pill = ("bad", "Not connected" + ("" if not e or not s["mqtt_host"] else ": user name or password refused" if e.startswith("refused")
+                                              else ": nothing answers at " + s["mqtt_host"]))
         form = ('<form method=post action="/feeds/connection?src=m" class=f><div class=two><label style="flex:2"><span>Broker address</span>'
                 '<input name=mqtt_host value="%s" autocapitalize=off autocorrect=off></label>%s</div><div class=two>%s%s</div>%s</form>') % (
             esc(s["mqtt_host"]), field("Port", "mqtt_port", s["mqtt_port"], "number", "min=1 max=65535"),

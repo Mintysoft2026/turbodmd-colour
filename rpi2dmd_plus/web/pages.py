@@ -268,7 +268,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
             "<select name=ssid>%s</select>" % (nets or "<option value=''>(no networks found)</option>"),
             pw_field("password", "Wi-Fi password", "off", 20), text("country", "GB", "Country", 3),
-            pw_field("admin", "Admin password", "new-password", 16, "*****"), esc(s["admin_user"]))
+            pw_field("admin", "Admin password", "new-password", 16), esc(s["admin_user"]))
         return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Firmware update (called Updates before 2.9.0) ----------------
