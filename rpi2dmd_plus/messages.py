@@ -215,6 +215,13 @@ class Scheduler:
             self._save()
         return True
 
+    def bring_back(self, item):
+        """Undo: a message that was just removed, unless five others are waiting by now."""
+        with self._lock:
+            if len(self.items) < MAX_WAITING and all(i.get("id") != item["id"] for i in self.items):
+                self.items.append(item)
+                self._save()
+
     def cancel(self, ident):
         with self._lock:
             n = len(self.items)

@@ -326,11 +326,6 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
     def preview(req):
         return ("raw", 200, app.backend.last_png(int(req.query.get("scale", 6) or 6)), "image/png", {})
 
-    def api_playing(req):
-        """Home asks every few seconds, so its Spotify and football buttons follow the board."""
-        fb = "" if not app.live.football_ready() else "on" if app.settings["football_on"] else "off"
-        return {"on": bool(app.engine.playing), "can": app.playing.available(), "fb": fb}
-
     def api_state(req):
         return {"brightness": app.bright.current(), "display": app.engine.display_mode(), "showing": app.engine.showing(),
                 "note_mode": app.engine.note_mode, "version": VERSION}
@@ -349,6 +344,6 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
         "/files/upload": (lambda req: ("raw", 405, "Send files with PUT from the Files page", "text/plain", {}), False), "/config.txt": (config_txt, False),
         "/setup": (setup, "setup"), "/updates": (updates, False),
         "/info": (info, False),
-        "/preview.png": (preview, False), "/api/state": (api_state, False), "/api/playing": (api_playing, False),
+        "/preview.png": (preview, False), "/api/state": (api_state, False),
         "/api/firmware": (api_firmware, False), "/api/update": (lambda req: app.updater.progress_state(), False),
     }

@@ -14,6 +14,7 @@ button that never changes size and, for Home Assistant, a bin).
   /feeds/connection?src=m|h   Connection information: the broker, or Home Assistant's address
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
+import time
 import urllib.parse
 
 from .. import feed, gfx, ha, order
@@ -31,6 +32,25 @@ def already(req, now):
     """The page says how an ON/OFF button should stand (on=1 or 0), so a press that arrives twice
     changes nothing. Without it the button just changes over."""
     return now is not None and "on" in req.form and now == (req.form["on"] == "1")
+
+
+UNDO_S = 10                       # how long the strip with Undo stays on the page
+UNDO_LATE_S = 60                  # and how late a press on it still counts
+
+
+def set_undo(app, kind, what, back, do):
+    """A bin removed something: remember how to put it back. Only the last one can be undone."""
+    app.undo = {"kind": kind, "what": what, "back": back, "do": do, "at": time.time()}
+
+
+def undo_bar(app, esc, kind):
+    """"Energy removed  Undo", over the bottom of the page for ten seconds."""
+    u = app.undo
+    left = u["at"] + UNDO_S - time.time() if u and u["kind"] == kind else 0
+    if left <= 0:
+        return ""
+    return ('<div class=undo id=un><b>%s removed</b><form method=post action=/undo><button>Undo</button></form></div>'
+            '<script>setTimeout(function(){var u=document.getElementById("un");if(u)u.remove()},%d)</script>') % (esc(u["what"]), left * 1000)
 
 
 _ICONS = {
@@ -100,6 +120,7 @@ BUILTIN = [
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
+NOT_LISTED = "Not in Display order"
 
 
 def routes(app, page, esc):
@@ -150,6 +171,8 @@ def routes(app, page, esc):
             bad = bool(e) and not e.startswith("ok")
             if bad:
                 return e[:1].upper() + e[1:], "st-bad" if k not in app.live.data else ""
+            if k != "football" and not order.has(s["order"], "builtin"):      # it is on, and the panel still never shows it
+                return NOT_LISTED, "st-bad"
         return summary(k), ""
 
     # ---------------- the pieces of a page ----------------
@@ -220,6 +243,8 @@ def routes(app, page, esc):
     def source_status(src):
         on, n = app.feed.on_of(src)
         txt = "%d of %d on" % (on, n) if n else "No readings yet"
+        if on and not order.has(s["order"], "ha" if src == "h" else "minty"):
+            txt += " · " + NOT_LISTED
         if src == "h":
             if not s["use_ha"]:
                 return "Switched off", "st-bad"
@@ -376,7 +401,7 @@ def routes(app, page, esc):
         inner = "<div class=stack>%s</div>" % paged(rows, req, base, BUTTON_PER_PAGE) if rows else \
             "<p class=note>No readings have arrived from %s yet.</p>" % WHO[src]
         inner += gauge(req, src, True) + '<div class=actbar><a class=lineb href="/feeds/connection?src=%s">Connection information</a></div>' % src
-        return frame(WHO[src] + " feeds", ("/feeds", "Feeds"), inner)
+        return frame(WHO[src] + " feeds", ("/feeds", "Feeds"), inner + undo_bar(app, esc, "ha"))
 
     def readings(req):
         src = src_of(req)
@@ -406,7 +431,7 @@ def routes(app, page, esc):
         if not rows:
             rows = ["<div class=note>Nothing found</div>"]
         return frame(found[0][1], ("/feeds/source?src=" + src, WHO[src] + " feeds"), box + "<div class=stack>%s</div>" % paged(
-            rows, req, base, BUTTON_PER_PAGE if find else GAUGE_PER_PAGE) + gauge(req, src))
+            rows, req, base, BUTTON_PER_PAGE if find else GAUGE_PER_PAGE) + gauge(req, src) + undo_bar(app, esc, "ha"))
 
     def reading(req):
         """One Home Assistant reading: the name the panel shows for it."""
@@ -472,7 +497,7 @@ def routes(app, page, esc):
         if app.feed.chosen() + more > feed.MAX_SHOWN:
             return "full"
         s.update({"ha_on": (on + [p["id"]])[-feed.MAX_KNOWN:], "feed_groups_off": [g for g in gone if g != p["group"]],
-                  "order": order.with_ha(s["order"])})
+                  "order": order.with_step(s["order"], "ha")})
         return ""
 
     def stands(k):
@@ -492,6 +517,13 @@ def routes(app, page, esc):
             return k[2:] not in s["feed_items_off"]
         return None
 
+    def list_step(kind):
+        """These feeds get a step in the Display order, if they have none and there is room."""
+        steps = order.with_step(s["order"], kind)
+        if len(steps) != len(order.clean(s["order"])):
+            s.update({"order": steps})
+            app.engine.order_changed()
+
     def toggle(req):
         back, k = safe_back(req), req.form.get("k", "")
         if req.method != "POST":
@@ -501,6 +533,7 @@ def routes(app, page, esc):
         if already(req, stands(k)):
             return ("redirect", back)
         full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
+        used = order.builtin_used(app)
         if k == "builtin":
             s.update({"builtin_on": not s["builtin_on"]})
         elif k in ("s:m", "s:h"):
@@ -524,17 +557,44 @@ def routes(app, page, esc):
         elif k == "mintyserver":
             on = not s["feat_feed"]
             s.update({"feat_feed": on, "feat_mqtt": bool(on and s["mqtt_host"])})
+            if on:
+                list_step("minty")
+        if not used and order.builtin_used(app):         # the first one: what is switched on should show
+            list_step("builtin")
         return ("redirect", back)
+
+    def can_undo(what, back, pieces, name, value):
+        """Undo puts the readings back with the ones that were on still on, as far as there are squares."""
+        on = [p["id"] for p in pieces if p["id"] in s["ha_on"]]
+
+        def do():
+            s.update({name: [v for v in s[name] if v != value]})
+            app.feed.bring_back(pieces)
+            for i in on:
+                if i not in s["ha_on"] and app.feed.room_for("i", "h:" + i):
+                    s.update({"ha_on": (s["ha_on"] + [i])[-feed.MAX_KNOWN:]})
+            app.ha.refresh_list(now=True)
+        set_undo(app, "ha", what, back, do)
+
+    def undo(req):
+        u, app.undo = (app.undo, None) if req.method == "POST" else (None, app.undo)
+        if u and time.time() - u["at"] < UNDO_LATE_S:
+            u["do"]()
+            app.changed()
+        return ("redirect", u["back"] if u else "/")
 
     def remove(req):
         """The bin: a Home Assistant group or reading leaves the list until it is brought back."""
         back, k = safe_back(req), req.form.get("k", "")
         if req.method == "POST" and k.startswith("g:h:") and k[4:] in ha.KIND_NAMES:
-            ids = {p["id"] for p in app.feed.list() if p["group"] == k[2:]}
+            gone = [p for p in app.feed.list() if p["group"] == k[2:]]
+            ids = {p["id"] for p in gone}
+            can_undo(ha.KIND_NAMES[k[4:]], back, gone, "ha_groups_removed", k[4:])
             s.update({"ha_groups_removed": sorted(set(s["ha_groups_removed"]) | {k[4:]}), "ha_on": [i for i in s["ha_on"] if i not in ids]})
             app.feed.forget("h", lambda p: p["group"] == k[2:])
         elif req.method == "POST" and k.startswith("i:h:") and k[2:] in app.feed.pieces:
-            i = k[4:]
+            i, p = k[4:], app.feed.pieces[k[2:]]
+            can_undo(p.get("full") or p["label"].title(), back, [p], "ha_removed", i)
             s.update({"ha_removed": (s["ha_removed"] + [i])[-ha.MAX_LISTED:], "ha_on": [x for x in s["ha_on"] if x != i]})
             app.feed.forget("h", lambda p: p["id"] == i)
         app.changed()
@@ -620,7 +680,7 @@ def routes(app, page, esc):
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
         "/feeds/set": (feed_set, False), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
-        "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False),
+        "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),
     }

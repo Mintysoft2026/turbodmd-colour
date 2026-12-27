@@ -37,7 +37,7 @@ def offered(app):
     and Built-in feeds is listed greyed out while none is switched on."""
     s = app.settings
     out = [("clock", NAMES["clock"], True), ("anim", NAMES["anim"], True),
-           ("builtin", NAMES["builtin"], any(app.live.feature(p) for p in app.live.PAGES if p != "football"))]
+           ("builtin", NAMES["builtin"], builtin_used(app))]
     if s["feat_feed"]:
         out.append(("minty", NAMES["minty"], True))
     if s["use_ha"]:
@@ -57,12 +57,22 @@ def starting(d):
     return steps
 
 
-def with_ha(steps):
-    """The list with a Home Assistant step in it, for when the first of its readings is switched on."""
+def has(steps, kind):
+    return any(k == kind for k, _s in clean(steps))
+
+
+def with_step(steps, kind):
+    """The list with a step for these feeds in it, for when the first of them is switched on (2.11.0:
+    built-in and Mintyserver feeds too, not just Home Assistant). A full list stays as it is."""
     steps = clean(steps)
-    if any(k == "ha" for k, _s in steps) or len(steps) >= MAX_STEPS:
+    if has(steps, kind) or len(steps) >= MAX_STEPS:
         return steps
-    return clean(steps + [["ha", DEFAULT_SECS]])
+    return clean(steps + [[kind, DEFAULT_SECS]])
+
+
+def builtin_used(app):
+    """Is any built-in feed on that has a place in the order? Football has its own button instead."""
+    return any(app.live.feature(p) for p in app.live.PAGES if p != "football")
 
 
 def summary(steps):

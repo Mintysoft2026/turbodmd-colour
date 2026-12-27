@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
-from .feeds_pages import BUILTIN, already, svg
+from .feeds_pages import BUILTIN, already, set_undo, svg, undo_bar
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
@@ -66,6 +66,22 @@ def routes(app, page, esc, font_name):
                 out.append("%s %d of %d on" % ((name,) + tuple(app.feed.on_of(src))))
         return " · ".join(out) or "None on"
 
+    def panel_state():
+        """What the panel is doing that its picture does not tell: "paused", "dark" or ""."""
+        if app.engine.paused:
+            return "paused"
+        return "dark" if app.bright.dark() and time.time() >= app.bright.wake_until else ""
+
+    def state_line(st):
+        """Below the picture: why the panel is dark. The other line shows while the board does not answer."""
+        out = '<div class="hst off" id=off hidden><b>Can\'t reach the board</b><span>Trying again</span></div>'
+        if st == "paused":
+            out += ('<div class=hst id=hst><b>The display is paused</b><form method=post action=/action><input type=hidden name=a value=system>'
+                    '<input type=hidden name=do value=resume><button>Resume</button></form></div>')
+        elif st == "dark":
+            out += "<div class=hst id=hst><b>Dark period until %s</b></div>" % esc(s["dark_to"])
+        return out
+
     def home(req):
         pv = ('<img id=pv class=hpv style="aspect-ratio:%s" src="/preview.png" alt="What the panel shows">'
               '<script>setInterval(function(){var i=document.getElementById("pv");if(i&&!document.hidden)'
@@ -90,10 +106,20 @@ def routes(app, page, esc, font_name):
         if fb:
             remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'
                        % (("0", "alt", "Stop") if fb == "on" else ("1", "fb", "Show")))
-        remove += ('<script>setInterval(function(){if(!document.hidden)fetch("/api/playing",{cache:"no-store"}).then(function(r){return r.json()})'
-                   '.then(function(d){if(!document.getElementById("pv"))return;if(d.on!=%s||d.can!=%s||d.fb!="%s")location.reload()}).catch(function(){})},4000)</script>') % (
-            "true" if on else "false", "true" if can else "false", fb)
-        return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + "<div class=stack>%s</div>" % rows + remove, heading=False)
+        st = panel_state()
+        # three questions without an answer (twelve seconds) and the page says so; a single one is only weak Wi-Fi
+        remove += ("""<script>(function(){var miss=0;function E(i){return document.getElementById(i)}
+function heard(ok){if(!E("pv"))return;miss=ok?0:miss+1;var away=miss>2;E("off").hidden=!away;if(E("hst"))E("hst").hidden=away;E("pv").style.opacity=away?.35:""}
+setInterval(function(){if(document.hidden)return;var c=new AbortController(),t=setTimeout(function(){c.abort()},3500);
+fetch("/api/playing",{cache:"no-store",signal:c.signal}).then(function(r){clearTimeout(t);heard(true);if(r.status==401){location.reload();return}
+return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d.st!="%s"))location.reload()})},function(){heard(false)}).catch(function(){})},4000)})()</script>""") % (
+            "true" if on else "false", "true" if can else "false", fb, st)
+        return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + state_line(st) + "<div class=stack>%s</div>" % rows + remove, heading=False)
+
+    def api_playing(req):
+        """Home asks every few seconds, so its buttons and the line below the picture follow the board."""
+        fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
+        return {"on": bool(app.engine.playing), "can": app.playing.available(), "fb": fb, "st": panel_state()}
 
     def playing_action(req):
         if req.method == "POST":
@@ -145,8 +171,7 @@ def routes(app, page, esc, font_name):
         if strategy not in note.STANDARD:
             strategy = note.STANDARD[0]
         waiting = len(app.scheduled.list())
-        label = "Schedule" if it else "Send"
-        body = ("""<form method=post action=/message/send class="f mform" id=mf>
+        body = ("""<form method=post action=/message/send class="f mform" id=mf data-ask="Leave without sending?">
 <input type=hidden name=edit value="%(edit)s">
 <textarea name=text id=mt rows=2 maxlength=255 required>%(text)s</textarea>
 <div class=rad><span>Send as</span><label><input type=radio name=as value=dmd%(asd)s> DMD</label><label><input type=radio name=as value=vesta%(asv)s> Vestaboard</label></div>
@@ -160,14 +185,14 @@ def routes(app, page, esc, font_name):
 </div>
 <div class=mled id=ml style="aspect-ratio:%(ratio)s"><img id=mp alt="Preview"></div>
 <div class=actbar><a class=slim href=/message/scheduled>Scheduled messages &middot; %(waiting)d of %(max)d waiting &rsaquo;</a>
-<button type=button class=send id=sb>%(label)s</button></div>
+<div class=two2><button type=button class="send sec" id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>
 <div class=shade id=sh hidden></div>
 <div class=sheet id=st hidden><div class=title>When to send</div>
 <div class=two><label><span>Send</span>%(when)s</label><label><span>&nbsp;</span>%(inn)s</label><label><span>&nbsp;</span>%(inu)s</label></div>
 <button class=send>Schedule</button></div>
 </form>
 <script>(function(){var f=document.getElementById("mf"),b=document.getElementById("sb"),sheet=document.getElementById("st"),
-shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,edit=%(isedit)s,pw=%(pw)d,ph=%(ph)d,d,
+shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,pw=%(pw)d,ph=%(ph)d,d,
 ta=f.elements.text,good=ta.value;
 function q(n){return encodeURIComponent(f.elements[n].value)}
 function vesta(){return f.elements.as.value=="vesta"}
@@ -192,10 +217,11 @@ cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textCon
 function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}
 function now(){if(!f.reportValidity())return;f.elements.when.value="now";f.submit()}
 b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent="Schedule"},500)};
-b.onpointerup=function(){clearTimeout(t);if(held||edit){held=false;b.textContent="%(label)s";open()}else now()};
-b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent="%(label)s"};
+b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent="Send now";open()}else now()};
+b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent="Send now"};
+document.getElementById("sl").onclick=open;
 b.oncontextmenu=function(){return false};
-b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();if(edit)open();else now()}};
+b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();now()}};
 shade.onclick=function(){sheet.hidden=true;shade.hidden=true};
 mode()})()</script>""") % {
             "edit": esc(it["id"]) if it else "", "text": esc(it["text"]) if it else "",
@@ -205,10 +231,10 @@ mode()})()</script>""") % {
             "vmin": sel("vmin", [(v, "%d minute%s" % (v, "" if v == 1 else "s")) for v, _l in numbers(vmin)], vmin),
             "font": sel("font", messages.font_choices(app.media_dir), font), "size": sel("size", messages.SIZES, size),
             "colour": colour_select(colour), "hn": sel("hold_n", numbers(hold_n), hold_n), "hu": sel("hold_unit", HOLD_UNITS, hold_unit),
-            "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING, "label": label,
+            "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING,
             "when": sel("when", (("in", "In"), ("now", "Now")), "in"), "inn": sel("in_n", numbers(in_n), in_n),
             "inu": sel("in_unit", (("minutes", "minutes"), ("hours", "hours")), in_unit),
-            "isedit": "true" if it else "false", "pw": app.size[0], "ph": app.size[1]}
+            "pw": app.size[0], "ph": app.size[1]}
         msg = "Five messages are already waiting" if req.arg("full") else ""
         return frame("Display a custom message", ("/", "Home"), body, msg=msg)
 
@@ -294,15 +320,18 @@ mode()})()</script>""") % {
                                         **({"as": "vesta"} if i.get("as") == "vesta" else {})})
             rows += ('<div class=sched><div class=l><img style="aspect-ratio:%s" src="/message/preview.png?%s" alt="%s"><small>%s &middot; %s</small></div>'
                      '<a class="btn alt" href="/message?edit=%s">Edit</a>'
-                     '<form method=post action=/message/cancel><input type=hidden name=id value="%s"><button class=bad>Cancel</button></form></div>') % (
+                     '<form method=post action=/message/cancel><input type=hidden name=id value="%s"><button class=bad>Remove</button></form></div>') % (
                 ratio(), esc(q), esc(i["text"]), esc(when_text(i["at"])), esc(hold_text(int(i["hold_s"]))), esc(i["id"]), esc(i["id"]))
         if not rows:
             rows = "<div class=note>None waiting</div>"
-        return frame("Scheduled messages", ("/message", "Display a custom message"), rows)
+        return frame("Scheduled messages", ("/message", "Display a custom message"), rows + undo_bar(app, esc, "message"))
 
     def message_cancel(req):
         if req.method == "POST":
-            app.scheduled.cancel(req.form.get("id", ""))
+            it = app.scheduled.get(req.form.get("id", ""))
+            if it:
+                app.scheduled.cancel(it["id"])
+                set_undo(app, "message", "Message", "/message/scheduled", lambda: app.scheduled.bring_back(it))
         return ("redirect", "/message/scheduled")
 
     # ---------------- Settings ----------------
@@ -357,7 +386,7 @@ mode()})()</script>""") % {
         return frame("Splash screen", ("/settings", "Settings"), body, "/settings")
 
     return {
-        "/": (home, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
+        "/": (home, False), "/api/playing": (api_playing, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False), "/football": (football_action, False),
