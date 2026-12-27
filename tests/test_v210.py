@@ -193,7 +193,7 @@ def test_home_assistant_readings_on_off_and_bin(b, fake):
     b.post("/feeds/remove", k="g:h:doors", back="/feeds/source?src=h")
     b.app.ha.read_list()
     body = b.page("/feeds/source?src=h")
-    assert "Doors" not in body and "0 of 1 shown" in body and s["ha_on"] == [] and f.shown() == []
+    assert "<b>Doors</b>" not in body and "0 of 1 shown" in body and s["ha_on"] == [] and f.shown() == []
     assert "Bring back removed feeds (2)" in b.page("/feeds/connection?src=h")
     b.post("/feeds/connection?src=h", a="restore")
     b.app.ha.read_list()
@@ -354,6 +354,6 @@ def test_saved_passwords_show_as_five_asterisks(b, fake):
 
 
 def test_the_ha_step_joins_the_order_once():
-    assert order.with_ha([["clock", 45], ["ha", 20]]) == [["clock", 45], ["ha", 20]]
+    assert order.with_step([["clock", 45], ["ha", 20]], "ha") == [["clock", 45], ["ha", 20]]
     full = [["clock", 45], ["anim", 45]] * 4
-    assert order.with_ha(full) == full
+    assert order.with_step(full, "ha") == full

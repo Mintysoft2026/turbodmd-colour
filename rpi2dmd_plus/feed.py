@@ -138,6 +138,12 @@ class Feed:
         with self._lock:
             self.pieces = {k: p for k, p in self.pieces.items() if p["src"] != src or not test(p)}
 
+    def bring_back(self, pieces):
+        """Undo: the readings a bin has just taken off."""
+        with self._lock:
+            for p in pieces:
+                self.pieces.setdefault(p["key"], p)
+
     def _meet(self, key, park=False):
         """A reading the board has not met before arrives switched off (2.5.0), so the 24 squares
         only ever fill with readings the owner picked. One it has met keeps the state it was left in.

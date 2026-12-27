@@ -65,6 +65,7 @@ class App:
             self.settings.update({"feat_scoreboard": False, "guest_scoreboard": False})   # removed in 1.1.0
         self.settings.on_change(self._settings_changed)
         self.last_message_from = ""
+        self.undo = None                  # what the last bin removed, see feeds_pages.undo_bar
 
     # ---------------- start ----------------
     def start(self):

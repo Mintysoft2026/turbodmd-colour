@@ -197,7 +197,7 @@ def test_send_now_and_how_long_it_stays(board):
     app, base, _up = board
     page = get(base + "/message")[1].decode()
     for want in ("Classic", "Arcade", "Silkscreen", "Terminal", "Small", "Large", "White", "Purple", "Until I change it",
-                 "Scheduled messages &middot; 0 of 5 waiting", "class=send id=sb>Send<", "class=actbar"):
+                 "Scheduled messages &middot; 0 of 5 waiting", "class=send id=sb>Send now<", "class=actbar"):
         assert want in page, want
     t0 = time.time()
     post(base, "/message/send", text="Hello Paul", font="terminal", size="large", colour="green", hold_n="2", hold_unit="hours", when="now")
@@ -229,11 +229,11 @@ def test_schedule_up_to_five(board, tmp_path):
     assert len(app.scheduled.list()) == 5
     assert "Five messages are already waiting" in get(base + "/message?full=1")[1].decode()
     page = get(base + "/message/scheduled")[1].decode()
-    assert page.count("class=sched") == 5 and "for 30 minutes" in page and "Edit" in page and "Cancel" in page
+    assert page.count("class=sched") == 5 and "for 30 minutes" in page and "Edit" in page and "Remove" in page
     first = app.scheduled.list()[0]
     assert 590 <= first["at"] - time.time() <= 610
     edit = get(base + "/message?edit=" + first["id"])[1].decode()
-    assert ">Later 0</textarea>" in edit and "id=sb>Schedule<" in edit
+    assert ">Later 0</textarea>" in edit and "id=sl>Schedule<" in edit
     post(base, "/message/send", text="Changed", edit=first["id"], font="arcade", size="small", colour="white", hold_n="1", hold_unit="hours",
          when="in", in_n="2", in_unit="hours")
     texts = [i["text"] for i in app.scheduled.list()]

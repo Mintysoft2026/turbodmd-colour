@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from rpi2dmd_plus import VERSION, football, live, screens, system
+from rpi2dmd_plus import football, live, screens, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 from test_v26 import free_port
@@ -42,7 +42,6 @@ def buttons(b, path):
 
 
 def test_an_upgrade_keeps_everything(b):
-    assert VERSION == "2.10.1"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_0)), b.app.settings
         assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "feat_stocks", "stocks_indices", "stocks_shares",
