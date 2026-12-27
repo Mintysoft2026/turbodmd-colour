@@ -252,18 +252,18 @@ def test_spotify_pieces_are_read(board):
 
 def test_home_button_and_how_long(board):
     app, base, _up = board
-    button = "Show Spotify now playing</button>"
+    button = "Show Spotify &ldquo;Now Playing&rdquo;</button>"
     assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False, "fb": "", "st": ""}
     app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})
     spotify(app)
     home = page(base, "/")
-    assert button in home and "Until the music stops" not in home and "Stop Spotify now playing" not in home      # 2.9.0: no drop-down yet
+    assert button in home and "Until the music stops" not in home and "Stop Spotify &ldquo;Now Playing&rdquo;" not in home      # 2.9.0: no drop-down yet
     post(base, "/playing", a="how", how="60")                              # a choice from an old page starts nothing
     assert app.engine.playing is None
     post(base, "/playing", a="show")
     assert app.engine.playing["mode"] == "stop" and app.settings["playing_for"] == "stop"
     home = page(base, "/")
-    assert "Stop Spotify now playing" in home and button not in home and '<option value="stop" selected>Until the music stops</option>' in home
+    assert "Stop Spotify &ldquo;Now Playing&rdquo;" in home and button not in home and '<option value="stop" selected>Until the music stops</option>' in home
     for name in ("30 minutes", "1 hour", "2 hours", "Until I stop it"):
         assert name in home
     post(base, "/playing", a="how", how="60")
@@ -273,7 +273,7 @@ def test_home_button_and_how_long(board):
     sc, _dark = app.engine._owner(time.time())
     assert isinstance(sc, screens.PlayingScreen)
     post(base, "/playing", a="stop")
-    assert app.engine.playing is None and "Stop Spotify now playing" not in page(base, "/") and "Until the music stops" not in page(base, "/")
+    assert app.engine.playing is None and "Stop Spotify &ldquo;Now Playing&rdquo;" not in page(base, "/") and "Until the music stops" not in page(base, "/")
     # a set time that runs out: the drop-down goes with it
     post(base, "/playing", a="show")
     post(base, "/playing", a="how", how="30")
