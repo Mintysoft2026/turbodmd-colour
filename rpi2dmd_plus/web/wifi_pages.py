@@ -37,7 +37,7 @@ def routes(app, page, esc):
         rows += nav_row("lock", "Admin password", "Still the starting password" if starting else "Set", "/wifi/password",
                         "st-bad" if starting else "")
         rows += nav_row("server", "Name on the network", "%s.local" % s["hostname"], "/wifi/name")
-        rows += nav_row("clock", "Time zone", s["timezone"], "/wifi/timezone")
+        rows += nav_row("globe", "Time zone", s["timezone"], "/wifi/timezone")
         return page("Wi-Fi settings", "<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Wi-Fi settings</div>"
                     "<div class=stack>%s</div>" % rows, "/settings", one=True)
 
@@ -76,7 +76,7 @@ def routes(app, page, esc):
                 app.log.add("Admin password changed")
                 return ("redirect", "/login?changed=1")
         body = form("password", "<p>User name: <b>%s</b></p>%s%s<div class=note>At least 6 characters. Changing it signs out every device.</div>" % (
-            esc(s["admin_user"]), pw_field("p1", "New password", "new-password", 14, "*****"), pw_field("p2", "Again", "new-password", 14, "*****")), "Change")
+            esc(s["admin_user"]), pw_field("p1", "New password", "new-password", 14), pw_field("p2", "Again", "new-password", 14)), "Change")
         return frame("Admin password", body, msg)
 
     def name(req):

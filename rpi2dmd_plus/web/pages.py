@@ -268,7 +268,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
             "<select name=ssid>%s</select>" % (nets or "<option value=''>(no networks found)</option>"),
             pw_field("password", "Wi-Fi password", "off", 20), text("country", "GB", "Country", 3),
-            pw_field("admin", "Admin password", "new-password", 16, "*****"), esc(s["admin_user"]))
+            pw_field("admin", "Admin password", "new-password", 16), esc(s["admin_user"]))
         return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Firmware update (called Updates before 2.9.0) ----------------
@@ -289,7 +289,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
 <script>(function(){var box=document.getElementById("fw"),btn=document.getElementById("fwb"),last="",wait=false;
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent="";btn.hidden=!d.available;
-if(d.available){var l=el("div","uok","Firmware version ");l.appendChild(el("b","",d.available));l.appendChild(document.createTextNode(" available - please update now"));box.appendChild(l);
+if(d.available){var l=el("div","uup","Firmware version ");l.appendChild(el("b","",d.available));l.appendChild(document.createTextNode(" available - please update now"));box.appendChild(l);
 if(d.lines.length){var u=el("ul","ulist");d.lines.forEach(function(t){u.appendChild(el("li","",t))});box.appendChild(u)}
 if(d.more)box.appendChild(el("div","umore","and other changes"))}
 else if(d.error)box.appendChild(el("div","uok st-bad",d.error));

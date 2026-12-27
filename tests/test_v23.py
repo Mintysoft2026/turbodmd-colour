@@ -136,7 +136,7 @@ def test_home_and_settings(board):
     app, base, _up = board
     app.engine.exit_note()
     body = get(base + "/")[1].decode()
-    assert "class=one" in body and "Display a custom message" in body and "What to display" not in body
+    assert "class=one" in body and "Display a message" in body and "What to display" not in body
     assert "Display order" in body and "<b>Feeds</b>" in body and "Board setup" not in body
     for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Remove message now"):
         assert gone not in body, gone

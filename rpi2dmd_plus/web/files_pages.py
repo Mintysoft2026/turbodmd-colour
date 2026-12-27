@@ -89,7 +89,7 @@ def routes(app, page, esc):
         """The drop box. dest: the JavaScript that gives the folder's address and its name for the
         message, or nothing when no name has been typed yet."""
         return """%s<input type=file id=pick multiple accept="%s" hidden>
-<div id=drop class="card drop"><b>Drop files here</b><small>or tap to choose files</small></div>
+<div id=drop class="card drop"><b class=mouse>Drop files here</b><small class=mouse>or click to choose files</small><b class=touch>Choose files</b></div>
 <details class="inf under"><summary aria-label='More information'>i</summary><div>%s</div></details>
 <div id=msg class=upmsg></div>
 <script>(function(){
@@ -184,8 +184,8 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
                 '<form method=post action=/files/folders id=reff><input type=hidden name=a value=refresh><input type=hidden name=p value=%d></form>'
                 '<form method=post action=/files/folders><input type=hidden name=a value=save><input type=hidden name=p value=%d>'
                 '<div class=stack>%s%s</div>'
-                '<div class=savebar><button class=big>Save</button> '
-                '<button class="alt big" form=reff>Refresh</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
+                '<div class="actbar two2"><button class=send>Save</button>'
+                '<button class="send sec" form=reff>Refresh</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
         return frame("Installed animations", BACK, body)
 
     # ---------------- Fonts ----------------

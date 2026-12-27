@@ -128,7 +128,7 @@ function free(){var a=K(n-1).value,b=K(0).value;return [].filter.call(K(0).optio
 function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value="";r.querySelector(".bin").style.visibility=n>1?"":"hidden"});
 for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%%n).value:"",x=n>1?K((i+1)%%n).value:"";
 [].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}
-add.hidden=n>=%d||!free()}
+add.hidden=n>=%d||!free();var c=add.form.classList,d=document.documentElement;c.toggle("roomy",n<=5);if(d.scrollHeight>innerHeight)c.remove("roomy")}
 function tidy(){for(var i=n-1;i>=0&&n>1;i--){if(K(i).value==K((i+n-1)%%n).value)drop(i)}}
 function drop(i){for(var j=i;j<n-1;j++){K(j).value=K(j+1).value;T(j).value=T(j+1).value}n--;K(n).value=""}
 rows.forEach(function(r,i){r.querySelector(".bin").onclick=function(){if(n>1){drop(i);tidy();paint()}};K(i).onchange=paint});
