@@ -11,7 +11,7 @@ import urllib.error
 
 import pytest
 
-from rpi2dmd_plus import VERSION, live, system
+from rpi2dmd_plus import VERSION, live, messages, note, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web import feeds_pages
 from rpi2dmd_plus.web.server import WebServer
@@ -120,3 +120,23 @@ def test_every_row_of_settings_has_its_own_icon(b):
         icons = re.findall(r"<span class=ic>(.*?)</span>", page) + re.findall(r"<a href=[^>]*>(<svg.*?</svg>)", page.split("<nav>")[1])
         shapes = [re.sub(r"^<svg[^>]*>", "", i) for i in icons]
         assert len(shapes) >= 6 and len(set(shapes)) == len(shapes), p
+
+
+def test_display_a_message_explains_dmd_and_vestaboard(b):
+    home, page = b.page("/"), b.page("/message")
+    assert "<b>Display a message</b>" in home and "<div class=title>Display a message</div>" in page and "custom message" not in home + page
+    row = page.split("<span>Send as</span>")[1].split("</div>")[0]
+    assert row.index("> DMD</label>") < row.index("> Vestaboard</label>") < row.index("id=hi")
+    for words in ("<b>DMD</b> shows a message of up to 255 characters in the colour you choose",
+                  "<b>Vestaboard</b> shows a white message on a virtual flip-flap board, up to 3 rows of 15 characters"):
+        assert words in page
+    assert (note.ROWS, note.COLS, messages.MAX_TEXT) == (3, 15, 255)
+
+
+def test_a_waiting_update_is_amber_and_up_to_date_is_green(b):
+    assert "uup" not in b.page("/")
+    b.app.updater.latest = {"version": "99.0.0", "notes": ""}
+    assert '<div class="banner uup"><a href=/updates><b>Version 99.0.0 is available' in b.page("/")
+    page, css = b.page("/updates"), b.page("/static/family.css")
+    assert '"uup","Firmware version "' in page and '"uok","Your board is running the latest firmware version"' in page
+    assert ".banner.uup{background:#ffb300" in css and ".uok{color:var(--ok)" in css

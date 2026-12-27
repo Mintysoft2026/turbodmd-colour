@@ -103,7 +103,7 @@ def rows(body):
 
 def test_the_rows_of_each_menu(b):
     home = rows(b.page("/"))
-    assert [r for r in home if r not in ("Change the password", "Can't reach the board")] == ["Display order", "Feeds", "Display a custom message"]
+    assert [r for r in home if r not in ("Change the password", "Can't reach the board")] == ["Display order", "Feeds", "Display a message"]
     assert rows(b.page("/display")) == ["Display brightness", "Dark period"]
     assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
                                            "Diagnostics", "Splash screen"]

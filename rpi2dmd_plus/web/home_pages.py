@@ -1,4 +1,4 @@
-"""Home, Display a custom message and Settings (2.3.0; 2.8.0: every page is reached from one of the two). Like the Feeds pages, each
+"""Home, Display a message and Settings (2.3.0; 2.8.0: every page is reached from one of the two). Like the Feeds pages, each
 one fits a phone screen without scrolling, and the button that finishes a page sits at
 the bottom of the screen."""
 import time
@@ -55,7 +55,7 @@ def routes(app, page, esc, font_name):
             out += '<div class="banner warn"><a href=/wifi/password><b>Change the password</b></a></div>'
         u = app.updater
         if u.available() and not u.trial:
-            out += '<div class=banner><a href=/updates><b>Version %s is available</b></a></div>' % esc(u.latest["version"])
+            out += '<div class="banner uup"><a href=/updates><b>Version %s is available</b></a></div>' % esc(u.latest["version"])
         return out
 
     def feeds_summary():
@@ -88,7 +88,7 @@ def routes(app, page, esc, font_name):
               'i.src="/preview.png?"+Date.now()},700)</script>') % ratio()
         rows = nav_row("list", "Display order", order.summary(s["order"]), "/display/order")
         rows += nav_row("grid", "Feeds", feeds_summary(), "/feeds")
-        rows += nav_row("news", "Display a custom message", "%d waiting" % len(app.scheduled.list()) if app.scheduled.list() else "", "/message")
+        rows += nav_row("news", "Display a message", "%d waiting" % len(app.scheduled.list()) if app.scheduled.list() else "", "/message")
         remove = ""
         if app.engine.note_mode:      # a command, not a way into a page, so it is a button
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
@@ -138,7 +138,7 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
             app.engine.show_football(req.form["on"] == "1")
         return ("redirect", "/")
 
-    # ---------------- Display a custom message ----------------
+    # ---------------- Display a message ----------------
     def colour_select(cur):
         names = {k: n for k, n, _rgb in messages.COLOURS}
         hexes = {k: "#%02x%02x%02x" % rgb for k, _n, rgb in messages.COLOURS}
@@ -174,7 +174,7 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
         body = ("""<form method=post action=/message/send class="f mform" id=mf data-ask="Leave without sending?">
 <input type=hidden name=edit value="%(edit)s">
 <textarea name=text id=mt rows=2 maxlength=255 required>%(text)s</textarea>
-<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd%(asd)s> DMD</label><label><input type=radio name=as value=vesta%(asv)s> Vestaboard</label></div>
+<div class=rad><span>Send as</span><label><input type=radio name=as value=dmd%(asd)s> DMD</label><label><input type=radio name=as value=vesta%(asv)s> Vestaboard</label>%(i)s</div>
 <div id=dmd>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Text size</span>%(size)s</label></div>
 <div class=two>%(colour)s<label><span>Display message for</span><span class=pair>%(hn)s%(hu)s</span></label></div>
@@ -190,6 +190,10 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
 <div class=sheet id=st hidden><div class=title>When to send</div>
 <div class=two><label><span>Send</span>%(when)s</label><label><span>&nbsp;</span>%(inn)s</label><label><span>&nbsp;</span>%(inu)s</label></div>
 <button class=send>Schedule</button></div>
+<div class=sheet id=hs hidden><div class=title>DMD or Vestaboard</div>
+<p><b>DMD</b> shows a message of up to %(maxt)d characters in the colour you choose. A long one scrolls.</p>
+<p><b>Vestaboard</b> shows a white message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>
+<button type=button class=wide id=hc>Close</button></div>
 </form>
 <script>(function(){var f=document.getElementById("mf"),b=document.getElementById("sb"),sheet=document.getElementById("st"),
 shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,pw=%(pw)d,ph=%(ph)d,d,
@@ -222,7 +226,9 @@ b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textC
 document.getElementById("sl").onclick=open;
 b.oncontextmenu=function(){return false};
 b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();now()}};
-shade.onclick=function(){sheet.hidden=true;shade.hidden=true};
+var help=document.getElementById("hs");
+document.getElementById("hi").onclick=function(){help.hidden=false;shade.hidden=false};
+document.getElementById("hc").onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};
 mode()})()</script>""") % {
             "edit": esc(it["id"]) if it else "", "text": esc(it["text"]) if it else "",
             "asd": "" if vesta else " checked", "asv": " checked" if vesta else "",
@@ -231,12 +237,13 @@ mode()})()</script>""") % {
             "vmin": sel("vmin", [(v, "%d minute%s" % (v, "" if v == 1 else "s")) for v, _l in numbers(vmin)], vmin),
             "font": sel("font", messages.font_choices(app.media_dir), font), "size": sel("size", messages.SIZES, size),
             "colour": colour_select(colour), "hn": sel("hold_n", numbers(hold_n), hold_n), "hu": sel("hold_unit", HOLD_UNITS, hold_unit),
+            "i": '<button type=button class=ibtn id=hi aria-label="About DMD and Vestaboard">%s</button>' % svg("info"), "maxt": messages.MAX_TEXT,
             "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING,
             "when": sel("when", (("in", "In"), ("now", "Now")), "in"), "inn": sel("in_n", numbers(in_n), in_n),
             "inu": sel("in_unit", (("minutes", "minutes"), ("hours", "hours")), in_unit),
             "pw": app.size[0], "ph": app.size[1]}
         msg = "Five messages are already waiting" if req.arg("full") else ""
-        return frame("Display a custom message", ("/", "Home"), body, msg=msg)
+        return frame("Display a message", ("/", "Home"), body, msg=msg)
 
     def _int(v, default, lo, hi):
         try:
@@ -324,7 +331,7 @@ mode()})()</script>""") % {
                 ratio(), esc(q), esc(i["text"]), esc(when_text(i["at"])), esc(hold_text(int(i["hold_s"]))), esc(i["id"]), esc(i["id"]))
         if not rows:
             rows = "<div class=note>None waiting</div>"
-        return frame("Scheduled messages", ("/message", "Display a custom message"), rows + undo_bar(app, esc, "message"))
+        return frame("Scheduled messages", ("/message", "Display a message"), rows + undo_bar(app, esc, "message"))
 
     def message_cancel(req):
         if req.method == "POST":
