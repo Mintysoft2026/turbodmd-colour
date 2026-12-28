@@ -17,10 +17,10 @@ UNIT_S = {"minutes": 60, "hours": 3600}
 def routes(app, page, esc, font_name):
     s = app.settings
 
-    def frame(title, back, inner, active="/", msg="", heading=True, side=""):
+    def frame(title, back, inner, active="/", msg="", heading=True):
         b = '<a class=back href="%s">&lsaquo; %s</a>' % (esc(back[0]), esc(back[1])) if back else ""
         m = '<div class="banner warn">%s</div>' % esc(msg) if msg else ""
-        h = '<div class=%s>%s%s</div>' % ('"title side"' if side else "title", esc(title), side) if heading else ""
+        h = "<div class=title>%s</div>" % esc(title) if heading else ""
         return page(title, b + h + m + inner, active, one=True)
 
     def nav_row(icon, name, st, href, cls=""):
@@ -159,22 +159,15 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
         in_n, in_unit, when, now = 15, "minutes", "in", time.time()
         half = time.localtime(now + 1800 - now % 1800)                          # "At" starts at the next half hour
         at_t, at_day = time.strftime("%H:%M", half), "1" if half[:3] != time.localtime(now)[:3] else "0"
-        recent = app.recent.list()
-        if not it and req.arg("again", "").isdigit() and int(req.arg("again")) < len(recent):      # one of the recent messages, to send again
-            again = recent[int(req.arg("again"))]
-            text = again["text"]
-            font, size, colour = messages.clean(again.get("font"), again.get("size"), again.get("colour"), media_dir=app.media_dir)
-        else:
-            again, text = None, it["text"] if it else ""
-        old = it or again
-        vesta = (old.get("as") if old else s["msg_as"]) == "vesta"
+        text = it["text"] if it else ""
+        vesta = (it.get("as") if it else s["msg_as"]) == "vesta"
         flap, strategy = bool(s["flip_effect"]), s["msg_strategy"]
         vmin = int(s["hold_min"] or 10)
-        if old:
-            hs = int(old.get("hold_s", 1800))
+        if it:
+            hs = int(it.get("hold_s", 1800))
             hold_n, hold_unit = (30, "forever") if hs <= 0 else ((hs // 3600, "hours") if hs % 3600 == 0 else (max(1, hs // 60), "minutes"))
             if vesta:
-                flap, strategy, vmin = bool(old.get("flap", True)), old.get("strategy", strategy), max(1, hs // 60)
+                flap, strategy, vmin = bool(it.get("flap", True)), it.get("strategy", strategy), max(1, hs // 60)
                 hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
         if it:
             left = max(60, it["at"] - now)
@@ -209,7 +202,7 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
 <p><b>DMD</b> shows a message of up to %(maxt)d characters in the colour you choose. A long one scrolls.</p>
 <p><b>Vestaboard</b> shows a white message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>
 <button type=button class=wide id=hc>Close</button></div>
-</form>%(recs)s
+</form>
 <script>(function(){var f=document.getElementById("mf"),b=document.getElementById("sb"),sheet=document.getElementById("st"),
 shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,pw=%(pw)d,ph=%(ph)d,d,
 ta=f.elements.text,good=ta.value;
@@ -249,16 +242,9 @@ b.oncontextmenu=function(){return false};
 b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();now()}};
 var help=document.getElementById("hs");
 document.getElementById("hi").onclick=function(){help.hidden=false;shade.hidden=false};
-document.getElementById("hc").onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true;if(rs)rs.hidden=true};
-var rs=document.getElementById("rs"),rb=document.getElementById("rb");
-if(rb){rb.onclick=function(){rs.hidden=false;shade.hidden=false};document.getElementById("rc").onclick=function(){
-fetch("/message/forget",{method:"POST",credentials:"same-origin"}).then(function(r){if(!r.ok)throw 0;rs.hidden=shade.hidden=true;rb.style.visibility="hidden"}).catch(function(){location.reload()})}}
+document.getElementById("hc").onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};
 mode()})()</script>""") % {
             "edit": esc(it["id"]) if it else "", "text": esc(text),
-            "recs": ('<div class=sheet id=rs hidden><div class=title>Recent messages</div><div class=stack>%s</div>'
-                     '<button type=button class=wide id=rc>Clear recent messages</button></div>' % "".join(
-                         '<a class=srow href="/message?again=%d"><span class=tx><b>%s</b></span><span class=go>&rsaquo;</span></a>' % (i, esc(r["text"]))
-                         for i, r in enumerate(recent))) if recent else "",
             "att": at_t, "atd": sel("at_day", (("0", "Today"), ("1", "Tomorrow")), at_day),
             "clock": time.localtime(now)[3] * 60 + time.localtime(now)[4],
             "asd": "" if vesta else " checked", "asv": " checked" if vesta else "",
@@ -273,8 +259,7 @@ mode()})()</script>""") % {
             "inu": sel("in_unit", (("minutes", "minutes"), ("hours", "hours")), in_unit),
             "pw": app.size[0], "ph": app.size[1]}
         msg = "Five messages are already waiting" if req.arg("full") else ""
-        return frame("Display a message", ("/", "Home"), body, msg=msg,
-                     side="<button type=button class=recb id=rb>Recent</button>" if recent else "")
+        return frame("Display a message", ("/", "Home"), body, msg=msg)
 
     def _int(v, default, lo, hi):
         try:
@@ -299,11 +284,6 @@ mode()})()</script>""") % {
                         return at
         return now + _int(form.get("in_n"), 15, 1, 999) * UNIT_S.get(form.get("in_unit", "minutes"), 60)
 
-    def message_forget(req):
-        if req.method == "POST":
-            app.recent.clear()
-        return ("redirect", "/message")
-
     def message_send(req):
         if req.method != "POST":
             return ("redirect", "/message")
@@ -322,7 +302,6 @@ mode()})()</script>""") % {
             strategy = req.form.get("strategy") if req.form.get("strategy") in note.STANDARD else note.STANDARD[0]
             vmin = _int(req.form.get("vmin"), 10, 1, 999)
             s.update({"msg_as": "vesta", "flip_effect": flap, "msg_strategy": strategy, "hold_min": vmin})
-            app.recent.add({"text": text, "as": "vesta", "flap": flap, "strategy": strategy, "hold_s": vmin * 60})
             if later:
                 if not app.scheduled.add(text, font, size, colour, vmin * 60, at, replace=edit or None,
                                          extra={"as": "vesta", "flap": flap, "strategy": strategy}):
@@ -337,7 +316,6 @@ mode()})()</script>""") % {
         n = _int(req.form.get("hold_n"), 30, 1, 999)
         hold_s = 0 if unit == "forever" else n * UNIT_S[unit]
         s.update({"msg_as": "dmd", "msg_font": font, "msg_size": size, "msg_colour": colour, "msg_hold_n": n, "msg_hold_unit": unit})
-        app.recent.add({"text": text, "font": font, "size": size, "colour": colour, "hold_s": hold_s})
         if later:
             if not app.scheduled.add(text, font, size, colour, hold_s, at, replace=edit or None):
                 return ("redirect", "/message?full=1")
@@ -451,7 +429,7 @@ mode()})()</script>""") % {
 
     return {
         "/": (home, False), "/api/playing": (api_playing, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
-        "/message": (message, False), "/message/send": (message_send, False), "/message/forget": (message_forget, False), "/message/preview.png": (message_preview, False),
+        "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False), "/football": (football_action, False),
         "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),
