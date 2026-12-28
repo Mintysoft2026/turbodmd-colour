@@ -1,4 +1,4 @@
-"""2.13.0, the rest of the usability review: recent messages, a message for an exact time, the weather's place
+"""2.13.0, the rest of the usability review: a message for an exact time, the weather's place
 by town or postcode, lists that keep still, a page for the board password, and choices kept without a Save.
 Tried on a brand-new board and on a board carrying the settings file that the published 2.12.0 wrote
 (tests/data/settings-saved-by-2.12.0.json). The buttons themselves are tried in a browser before a release."""
@@ -11,7 +11,7 @@ import urllib.error
 
 import pytest
 
-from rpi2dmd_plus import live, messages, system
+from rpi2dmd_plus import live, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web import feeds_pages
 from rpi2dmd_plus.web.server import WebServer
@@ -46,7 +46,6 @@ def test_an_upgrade_keeps_everything(b):
         old, s = json.load(open(SAVED_BY_2_12_0)), b.app.settings.snapshot()
         assert {k for k in old if s.get(k) != old[k]} <= {"written_by"}
         assert s["weather_place"] == "LEEDS" and s["dark_on"] is True and s["timezone"] == "Europe/Paris" and s["gif_off"] == ["Space"]
-    assert b.app.recent.list() == []
 
 
 # ---------------- Display a message ----------------
@@ -56,37 +55,19 @@ def send(b, text, **k):
     return b.post("/message/send", **form)
 
 
-def test_recent_messages(b):
-    assert "Recent" not in b.page("/message")
-    for t in ("One", "Two <b>&", "Three", "Four", "Five", "Six"):
-        send(b, t)
-    send(b, "Three", colour="red", font="arcade")                                  # the same words again: to the top, not twice
-    assert [i["text"] for i in b.app.recent.list()] == ["Three", "Six", "Five", "Four", "Two <b>&"]
+def test_recent_messages_are_gone(b):
+    """Removed again: nothing on the page, nothing kept, and what 2.13.0 and 2.14.0 kept is deleted."""
+    send(b, "Dinner is ready")
     page = b.page("/message")
-    assert ">Recent</button>" in page and "Two &lt;b&gt;&amp;" in page and "Two <b>&" not in page
-    again = b.page("/message?again=0")
-    assert re.search(r"<textarea[^>]*>Three</textarea>", again) and '<option value="arcade" selected>' in again
-    assert messages.Recent(b.app.recent.path).list() == b.app.recent.list()          # kept over a restart
-    for bad in ("9", "-1", "x", ""):
-        assert re.search(r"<textarea[^>]*></textarea>", b.page("/message?again=" + bad))
-    b.get("/message/forget")
-    assert len(b.app.recent.list()) == 5                                            # only a press clears them, not opening an address
-    b.post("/message/forget")
-    assert b.app.recent.list() == [] and "Recent" not in b.page("/message")
+    assert "Recent" not in page and "<div class=title>Display a message</div>" in page and "Dinner is ready" not in page
+    assert re.search(r"<textarea[^>]*></textarea>", b.page("/message?again=0")) and b.get("/message/forget")[0] == 404
+    assert not os.path.exists(os.path.join(b.app.state_dir, "recent.json"))
 
 
-def test_a_recent_vestaboard_message_keeps_its_look(b):
-    send(b, "Dinner", **{"as": "vesta", "flap": "0", "strategy": "row", "vmin": "15"})
-    page = b.page("/message?again=0")
-    assert "value=vesta checked" in page and 'name=flap value=0><button type=button class="oo off">' in page and '<option value="row" selected>' in page
-    assert '<option value="15" selected>15 minutes</option>' in page
-
-
-def test_a_damaged_recent_file_is_ignored(tmp_path):
-    p = tmp_path / "recent.json"
-    for bad in ("{", '{"a": 1}', '[1, {"text": 2}, {"text": ""}]'):
-        p.write_text(bad)
-        assert messages.Recent(str(p)).list() == []
+def test_the_kept_messages_are_deleted_on_an_upgrade(tmp_path):
+    (tmp_path / "recent.json").write_text('[{"text": "Private"}]')
+    App(str(tmp_path), str(tmp_path / "media"), simulate=True, root=str(tmp_path / "opt"))
+    assert not (tmp_path / "recent.json").exists()
 
 
 def test_a_message_for_an_exact_time(b):
@@ -130,7 +111,7 @@ def test_find_a_town_and_tap_it(b, monkeypatch):
     assert "Newport%2C%20GB" in asked[0] and "<b>Newport</b><span>Wales, United Kingdom</span>" in page
     assert 'name=weather_lat value="51.5877"' in page and 'name=weather_place value="STRATFORD"' in page
     code, _, url = b.post("/feeds/set?f=weather", weather_place="NEWPORT", weather_lat="51.5877", weather_lon="-2.9984")
-    assert code == 200 and url.endswith("/feeds/builtin") and (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("NEWPORT", "51.5877", "-2.9984")
+    assert code == 200 and url.endswith("/feeds/set?f=weather") and (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("NEWPORT", "51.5877", "-2.9984")
 
 
 def test_places_that_cannot_be_found(b, monkeypatch):
@@ -179,16 +160,6 @@ def test_readings_that_are_on_come_first_and_keep_still(b):
     assert was or names(b.page(url))[0] == last                                                        # opened again: what is on is first
 
 
-def test_the_last_page_is_as_tall_as_the_others(b):
-    for i in range(7):
-        os.makedirs(os.path.join(b.app.media_dir, "gif", "F%d" % i))
-        open(os.path.join(b.app.media_dir, "gif", "F%d" % i, "A.gif"), "wb").close()
-    b.app.library.scan()
-    one, two = b.page("/files/folders"), b.page("/files/folders?p=1")
-    assert one.count('class="srow pad"') + one.count("<div class=srow ") == two.count('class="srow pad"') + two.count("<div class=srow ") == 5 or two.count('class="srow pad"') == 1
-    assert '<span class="btn none">Previous</span>' in one and '<span class="btn none">Next</span>' in two
-
-
 # ---------------- the board password, Wi-Fi settings and the time zone ----------------
 def test_board_password_has_its_own_page(b):
     page = b.page("/settings/password")
@@ -218,11 +189,9 @@ def test_time_zone_is_in_clock_setup(b, monkeypatch):
     assert b.app.settings["timezone"] == "Pacific/Auckland"
 
 
-# ---------------- choices kept without a Save ----------------
+# ---------------- one choice at a time ----------------
 def test_one_choice_leaves_the_others_alone(b):
     s = b.app.settings
-    for p in ("/display", "/settings/miniclock", "/settings/splash"):
-        assert ">Save<" not in b.page(p), p
     b.post("/display", brightness="40")
     b.post("/display", k="dark", on="1")
     b.post("/display", dark_from="21:00")

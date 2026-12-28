@@ -15,10 +15,24 @@ import shutil
 from PIL import Image
 
 from .. import fonts, messages, uploads
-from .feeds_pages import already, pager, svg
+from .feeds_pages import already, svg
 
-FOLDERS_PER_PAGE = 5
-FONTS_PER_PAGE = 5
+# Shows as many rows as the screen has room for. When there are more, Previous and Next stand at the foot. The
+# page holds every row, so turning a page asks the board for nothing. p, the first row shown, goes along with
+# ON/OFF and Delete, so that the same rows are there afterwards.
+FILLER = """<script>(function(){var d=document,box=d.querySelector(".fill"),rows=[].slice.call(box.children),n=rows.length,first=%d,per,
+bar=d.querySelector(".pager"),b=bar.querySelectorAll("button");
+function lay(){if(!d.contains(box))return;rows.forEach(function(r){r.hidden=false});bar.hidden=true;
+var h=Math.max.apply(null,rows.map(function(r){return r.getBoundingClientRect().height})),room=innerHeight-76-(box.getBoundingClientRect().top+scrollY);
+per=Math.floor(room/h);if(per<n){bar.hidden=false;per=Math.max(1,Math.floor((room-bar.offsetHeight)/h))}show(first)}
+function show(at){first=Math.floor(Math.max(0,Math.min(at,n-1))/per)*per;rows.forEach(function(r,i){r.hidden=i<first||i>=first+per});
+b[0].classList.toggle("none",!first);b[1].classList.toggle("none",first+per>=n);
+bar.querySelector("small").textContent="Page "+(first/per+1)+" of "+Math.ceil(n/per);
+[].forEach.call(d.querySelectorAll("input[name=p]"),function(i){i.value=first})}
+b[0].onclick=function(){show(first-per)};b[1].onclick=function(){show(first+per)};
+window.onresize=lay;lay()})()</script>"""
+PAGER = ('<div class="pager foot" hidden><button type=button class="btn alt">Previous</button><small></small>'
+         '<button type=button class="btn alt">Next</button></div>')
 LOOSE = "(no folder)"
 BIN = ('<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" '
        'stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>')
@@ -59,18 +73,12 @@ def routes(app, page, esc):
         return ('<a class=srow href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span>%s</span></span>'
                 '<span class=go>&rsaquo;</span></a>') % (esc(href), svg(icon), esc(name), esc(st))
 
-    def page_no(req, count, per):
-        last = max(0, (count - 1) // per)
-        try:
-            return max(0, min(last, int(req.arg("p", "0")))), last
-        except ValueError:
-            return 0, last
+    def first_row(req):
+        p = req.arg("p", "0")
+        return int(p) if p.isascii() and p.isdigit() and len(p) < 6 else 0
 
-    def more_row(base, p, last, count, per, height):
-        """Previous and Next, below as many empty rows as keep them in one place on a short last page."""
-        if not last:
-            return ""
-        return '<div class="srow pad" style="min-height:%dpx;padding:0"></div>' % height * (per - min(per, count - p * per)) + pager(esc, base + "?", p, last)
+    def filled(rows, first):
+        return '<div class="stack fill">%s</div>%s%s' % (rows, PAGER, FILLER % first)
 
     def plural(n, word):
         return "%d %s%s" % (n, word, "" if n == 1 else "s")
@@ -114,19 +122,20 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
         cats = sorted((c for c in app.library.categories if c != LOOSE), key=str.lower)
         fields = ('<div class=f><label><span>Add animations to folder:</span><select id=dir autocomplete=off><option value="">New folder</option>%s</select></label>'
                   '<label id=newl><span>New folder name</span><input id=newf maxlength=40 autocomplete=off></label></div>') % "".join(
-            '<option value="%s">%s</option>' % (esc(c), esc(c)) for c in cats)
+            '<option value="%s"%s>%s</option>' % (esc(c), "" if i else " selected", esc(c)) for i, c in enumerate(cats))
         # a folder just made joins the list and stays chosen, so more files can follow
         dest = ("var d=q('#dir'),v=d.value,n=v||q('#newf').value.replace(/[^A-Za-z0-9 _-]/g,'').trim();"
                 "if(!n){line('Type a name for the new folder first','bad-t');q('#newf').focus();return}"
                 "return ['gif/'+n,' to '+n,function(){if(v)return;if(!Array.from(d.options).some(function(o){return o.value==n}))d.add(new Option(n,n));"
                 "d.value=n;q('#newf').value='';d.onchange()}]")
         return frame("Add animations", BACK, upload(fields, ".gif,.zip", dest, "animation",
-                     "Animated or still GIF files, or a ZIP of them. %d x %d looks best. Up to %s frames each." % (
+                     "Animations must be static or animated GIFs. %d x %d looks best. Max %s frames per GIF. "
+                     "You can also submit a ZIP file containing GIFs." % (
                          app.size[0], app.size[1], format(uploads.MAX_FRAMES, ","))))
 
     def add_fonts(req):
         return frame("Add fonts", BACK, upload("", ".ttf,.otf,.zip", "return ['fonts','']", "font",
-                     "TrueType (.ttf) or OpenType (.otf) font files, or a ZIP of them."))
+                     "TrueType (.ttf) or OpenType (.otf) font files. You can also submit a ZIP file containing fonts in these formats."))
 
     # ---------------- Installed animations ----------------
     def delete_folder(name):
@@ -152,9 +161,7 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
     def folders(req):
         if req.method == "POST":
             a = req.arg("a")
-            if a == "refresh":
-                app.library.scan()
-            elif a == "delete":
+            if a == "delete":
                 delete_folder(req.arg("f"))
             elif req.arg("k") in app.library.categories:
                 c, off = req.arg("k"), set(s["gif_off"])
@@ -162,12 +169,12 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
                     s.update({"gif_off": sorted(x for x in off ^ {c} if x in app.library.categories)})
                     app.engine.refresh()
                     app.changed()
-            return ("redirect", "/files/folders?p=%s" % esc(req.arg("p", "0")) if req.arg("p", "0").isdigit() else "/files/folders")
+            return ("redirect", "/files/folders?p=%d" % first_row(req))
         cats = sorted(app.library.categories, key=str.lower)
-        p, last = page_no(req, len(cats), FOLDERS_PER_PAGE)
+        p = first_row(req)
         off = set(s["gif_off"])
         rows = ""
-        for c in cats[p * FOLDERS_PER_PAGE:(p + 1) * FOLDERS_PER_PAGE]:
+        for c in cats:
             n = len(app.library.categories[c])
             ask = "Delete %s and its %s?" % (c, plural(n, "animation"))
             rows += ('<div class=srow style="min-height:58px"><span class=tx><b>%s</b><span>%s</span></span>'
@@ -178,9 +185,7 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
         if not cats:
             rows = "<div class=srow><span class=tx><b>No animation folders yet</b></span></div>"
         body = ('<form method=post action=/files/folders id=delf><input type=hidden name=a value=delete><input type=hidden name=p value=%d></form>'
-                '<div class=stack>%s%s</div>'
-                '<form method=post action=/files/folders class=actbar><input type=hidden name=a value=refresh><input type=hidden name=p value=%d>'
-                '<button class="send sec">Refresh</button></form>') % (p, rows, more_row("/files/folders", p, last, len(cats), FOLDERS_PER_PAGE, 59), p)
+                '%s') % (p, filled(rows, p))
         return frame("Installed animations", BACK, body)
 
     # ---------------- Fonts ----------------
@@ -208,23 +213,22 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
         if req.method == "POST":
             if req.arg("a") == "delete":
                 delete_font(req.arg("f"))
-            return ("redirect", "/files/fonts?p=%s" % req.arg("p") if req.arg("p", "").isdigit() else "/files/fonts")
+            return ("redirect", "/files/fonts?p=%d" % first_row(req))
         own = {k for k, _n in messages.card_fonts(app.media_dir)}
         every = messages.font_choices(app.media_dir)
-        p, last = page_no(req, len(every), FONTS_PER_PAGE)
+        p = first_row(req)
         rows = ""
-        for key, shown in every[p * FONTS_PER_PAGE:(p + 1) * FONTS_PER_PAGE]:
+        for key, shown in every:
             delete = ""
             if key in own:
                 delete = ('<form method=post action=/files/fonts><input type=hidden name=a value=delete><input type=hidden name=p value=%d>'
                           '<input type=hidden name=f value="%s"><button class=bad style="margin:0" onclick="return confirm(%s)">Delete</button></form>') % (
                     p, esc(key), esc(json.dumps("Delete the font %s?" % shown)))
             rows += ('<div class=srow style="min-height:0;padding:4px 0"><span class=tx><b>%s</b>'
-                     '<img src="/files/font.png?f=%s" alt="" width=236 height=40 style="display:block;margin-top:3px;image-rendering:pixelated;'
+                     '<img src="/files/font.png?f=%s" alt="" loading=lazy width=236 height=40 style="display:block;margin-top:3px;image-rendering:pixelated;'
                      'background:#000;border:1px solid var(--line);border-radius:4px"></span>%s</div>') % (
                 esc(shown), esc(urlquote(key)), delete)
-        return frame("Installed fonts", BACK, "<style>.one main{padding-bottom:82px}</style><div class=stack>%s%s</div>" % (
-            rows, more_row("/files/fonts", p, last, len(every), FONTS_PER_PAGE, 76)))
+        return frame("Installed fonts", BACK, filled(rows, p))
 
     def font_png(req):
         every = dict(messages.font_choices(app.media_dir))

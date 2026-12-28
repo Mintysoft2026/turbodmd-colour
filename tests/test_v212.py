@@ -105,7 +105,7 @@ def test_off_on_an_empty_group_says_why(b):
 def test_the_same_save_button_everywhere(b):
     for p in ("/display/clock", "/display/order", "/feeds/set?f=news"):
         page = b.page(p)
-        assert "savebar" not in page and "<button class=send>Save</button>" in page, p
+        assert "savebar" not in page and '<button class="send sv">Save</button>' in page, p
 
 
 def test_new_password_boxes_start_empty(b):

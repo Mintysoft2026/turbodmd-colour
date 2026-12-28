@@ -178,7 +178,7 @@ def test_wifi_pages(b):
     assert ("Still the starting one" in b.page("/settings")) is (not b.up)
     assert "turbodmd-wifi.txt" in b.page("/wifi/network")
     _, _, url = b.post("/wifi/name", hostname="games-room")
-    assert url.endswith("/wifi") and b.app.settings["hostname"] == "games-room" and "games-room.local" in b.page("/wifi")
+    assert url.endswith("/wifi/name") and b.app.settings["hostname"] == "games-room" and "games-room.local" in b.page("/wifi")
     b.post("/display/clock", timezone="Europe/Paris")
     assert b.app.settings["timezone"] == "Europe/Paris"
     assert "NOT changed" in b.post("/settings/password", p1="abc", p2="abc")[1]

@@ -28,7 +28,7 @@ def routes(app, page, esc):
 
     def form(action, fields, button="Save"):
         return ('<form method=post action=/wifi/%s class="wform">%s'
-                '<div class=actbar><button class=send>%s</button></div></form>') % (action, fields, button)
+                '<div class=actbar><button class="send%s">%s</button></div></form>') % (action, fields, " sv" if button == "Save" else "", button)
 
     def menu(req):
         ssid, _dbm = system.wifi_signal()
@@ -82,7 +82,7 @@ def routes(app, page, esc):
         if req.method == "POST":
             new = system.set_hostname(req.arg("hostname")) if not app.simulate else req.arg("hostname")
             s.update({"hostname": new})
-            return ("redirect", "/wifi")
+            return ("redirect", "/wifi/name")
         return frame("Name on the network", form("name", "<p>%s <b>.local</b></p>" % text("hostname", s["hostname"], "", 16)))
 
     return {"/wifi": (menu, False), "/wifi/network": (network, False), "/wifi/name": (name, False), "/settings/password": (password, False),
