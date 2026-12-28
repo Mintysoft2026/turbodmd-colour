@@ -280,7 +280,7 @@ def test_goals_and_red_cards(b, fb):
 
 
 def test_final_results_then_back_to_normal(b, fb):
-    t = fb.now
+    t = fb.now = time.mktime(time.localtime()[:3] + (16, 0, 0, 0, 0, -1))        # an afternoon: "today's results" are one day's
     assert fb.panel() == ([], False)                                                                 # no match on: nothing from football
     fb.matches = [fd(1, "ARS", "CHE", 2, 1, "IN_PLAY", t - 6000), fd(2, "EVE", "NEW", 1, 0, "IN_PLAY", t - 5900)]
     fb.ask(t)

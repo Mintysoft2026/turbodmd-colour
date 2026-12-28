@@ -110,7 +110,7 @@ def test_the_old_starting_password_is_still_warned_about(board, tmp_path):
     app, base, up = board
     assert STARTING_PASSWORDS == ("turbodmd", "rpi2dmd")
     home = page(base, "/")
-    assert ("Change the password" in home) == (not up)
+    assert ("Change the board password" in home) == (not up)
 
 
 # ---------------- Display order: the list and its rules ----------------
@@ -252,6 +252,7 @@ def test_spotify_pieces_are_read(board):
 
 def test_home_button_and_how_long(board):
     app, base, _up = board
+    app.settings.update({"dark_on": False})                         # the saved dark period, whatever time this runs
     button = "Show Spotify &ldquo;Now Playing&rdquo;</button>"
     assert button not in page(base, "/") and json.loads(page(base, "/api/playing")) == {"on": False, "can": False, "fb": "", "st": ""}
     app.settings.update({"feat_feed": True, "feat_mqtt": True, "playing_for": "120"})

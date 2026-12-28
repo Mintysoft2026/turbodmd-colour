@@ -25,8 +25,8 @@ SAVED_BY_2_7_0 = os.path.join(HERE, "data", "settings-saved-by-2.7.0.json")
 
 HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/builtin",
         "/feeds/source?src=h"]
-SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/wifi/password",
-            "/wifi/name", "/wifi/timezone", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
+SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/settings/password",
+            "/wifi/name", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
             "/settings/panel", "/settings/panel/more", "/settings/splash", "/settings/miniclock"]
 
 
@@ -102,14 +102,15 @@ def rows(body):
 
 
 def test_the_rows_of_each_menu(b):
+    b.app.settings.update({"dark_on": False})                       # Home says so during the dark period, whatever time this runs
     home = rows(b.page("/"))
-    assert [r for r in home if r not in ("Change the password", "Can't reach the board")] == ["Display order", "Feeds", "Display a message"]
+    assert [r for r in home if r not in ("Change the board password", "Can't reach the board")] == ["Display order", "Feeds", "Display a message"]
     assert rows(b.page("/display")) == ["Display brightness", "Dark period"]
     assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
-                                           "Diagnostics", "Splash screen"]
+                                           "Diagnostics", "Splash screen", "Board password"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
     assert rows(b.page("/diag")) == ["Panel tests", "Status report", "Display panel hardware", "Settings readout", "Pause, restart or shut down"]
-    assert rows(b.page("/wifi")) == ["Network", "Admin password", "Name on the network", "Time zone"]
+    assert rows(b.page("/wifi")) == ["Network", "Name on the network"]
 
 
 def test_what_to_display_is_gone(b):
@@ -169,19 +170,19 @@ def test_report_and_readout(b):
     assert "SECRET-" not in rep + out
     if b.up:                                               # (a new board's password is also part of its name)
         assert b.pw not in rep + out
-    assert "Sign out" in b.page("/diag")
+    assert "Sign out" in b.page("/settings/password") and "Sign out" not in b.page("/diag")      # 2.13.0
 
 
 # ---------------- Wi-Fi settings ----------------
 def test_wifi_pages(b):
-    assert ("Still the starting password" in b.page("/wifi")) is (not b.up)
+    assert ("Still the starting one" in b.page("/settings")) is (not b.up)
     assert "turbodmd-wifi.txt" in b.page("/wifi/network")
     _, _, url = b.post("/wifi/name", hostname="games-room")
     assert url.endswith("/wifi") and b.app.settings["hostname"] == "games-room" and "games-room.local" in b.page("/wifi")
-    b.post("/wifi/timezone", timezone="Europe/Paris")
+    b.post("/display/clock", timezone="Europe/Paris")
     assert b.app.settings["timezone"] == "Europe/Paris"
-    assert "NOT changed" in b.post("/wifi/password", p1="abc", p2="abc")[1]
-    b.post("/wifi/password", p1="brand-new-pw", p2="brand-new-pw")
+    assert "NOT changed" in b.post("/settings/password", p1="abc", p2="abc")[1]
+    b.post("/settings/password", p1="brand-new-pw", p2="brand-new-pw")
     assert b.app.settings["admin_password"] == "brand-new-pw" and b.get("/wifi")[0] == 401
 
 

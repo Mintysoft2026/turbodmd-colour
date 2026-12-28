@@ -1,5 +1,5 @@
 """The web pages. Every page shows the version; all but the sign-in page and the
-Wi-Fi setup page (only while the setup hotspot is open) need the admin password."""
+Wi-Fi setup page (only while the setup hotspot is open) need the board password."""
 import html
 import json
 import os
@@ -16,11 +16,11 @@ def esc(s):
     return html.escape(str(s), quote=True)
 
 
-SIGN_OUT = "<form method=post action=/logout><button class=alt>Sign out</button></form>"
+SIGN_OUT = "<form method=post action=/logout id=sout></form>"        # its button is in the page's own bar (form=sout)
 
 
 def page(title, body, active="", refresh=None, bare=False, one=False, heading=True):
-    """bare: no menu (the sign-in and Wi-Fi setup pages, and error pages). Sign out is on the Diagnostics page."""
+    """bare: no menu (the sign-in and Wi-Fi setup pages, and error pages). Sign out is on the Board password page."""
     from .feeds_pages import svg
     nav = "" if bare else "<nav>%s</nav>" % "".join('<a href="%s"%s>%s<span>%s</span></a>' % (
         h, ' class=on' if h == active else "", svg(i), n) for h, n, i in NAV)
@@ -100,10 +100,10 @@ def login_page(user, msg="", warn=True):
     body += ("<form method=post action=/login class=card>"
              '<label>User name <input name=username value="%s" autocomplete=username readonly size=12></label><br>'
              "%s<br>%s<br><button class=big>Sign in</button></form>"
-             "<p><small>Forgotten the password? Put the card in a computer and add an empty file called <b>wifi-setup</b> to its "
+             "<p><small>Forgotten the board password? Put the card in a computer and add an empty file called <b>wifi-setup</b> to its "
              "boot partition. The board then opens the <b>TurboDMD-Colour-Setup</b> hotspot, where you set the Wi-Fi and a new "
-             "password. Nothing else is lost.</small></p>") % (
-        esc(user), pw_field("password", "Password", "current-password"), check("keep", True, "Keep me signed in on this device"))
+             "board password. Nothing else is lost.</small></p>") % (
+        esc(user), pw_field("password", "Board password", "current-password"), check("keep", True, "Keep me signed in on this device"))
     return page("Sign in", body, bare=True)
 
 
@@ -209,15 +209,13 @@ def routes(app):
         if cur <= 0:
             levels.insert(0, (0, "Off"))
         times = lambda k: select(k, list(TIMES), fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
-        body = """<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Board setup</div><form method=post action=/display class=dform>
-<div class=drow><b>Display brightness</b>%s</div>
-<label class=drow><b>Dark period</b><input type=hidden name=dark value=1><input type=checkbox name=dark_on value=1 id=dk%s></label>
+        body = """<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Board setup</div><div class=dform>
+<form method=post action=/display class="now drow"><b>Display brightness</b>%s</form>
+<div class=drow><b>Dark period</b><form method=post action=/display><input type=hidden name=k value=dark><button class="oo %s</button></form></div>
 <div class=dnote id=dk0>Screen stays on all the time</div>
-<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
-<div class=actbar><button class=send>Save</button></div></form>
-<script>(function(){var c=document.getElementById("dk");function f(){document.getElementById("dk0").hidden=c.checked;
-document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""" % (
-            select("brightness", levels, cur), " checked" if s["dark_on"] else "", times("dark_from"), times("dark_to"))
+<div id=dk1><div class=dnote>Turn off the screen between these times</div><form method=post action=/display class="now dtimes">%s<span>and</span>%s</form></div>
+</div>""" % (
+            select("brightness", levels, cur), 'on">ON' if s["dark_on"] else 'off">OFF', times("dark_from"), times("dark_to"))
         return page("Board setup", body, "/settings", one=True, heading=False)
 
     def clock_font_name(f):
@@ -226,14 +224,19 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
         return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
-        c = {"brightness": form_int(req, "brightness", 0, 100, s["brightness"])}
-        if req.form.get("dark") == "1":                  # not sent by a page still open from before 2.9.0
-            c["dark_on"] = req.form.get("dark_on") == "1"
-            for k in ("dark_from", "dark_to"):
-                if req.form.get(k) in TIMES:
-                    c[k] = req.form[k]
-        s.update(c)
-        return ("redirect", "/settings")
+        """Each control on the page counts at once, so a request holds one of them."""
+        from .feeds_pages import already
+        c = {}
+        if req.form.get("k") == "dark" and not already(req, bool(s["dark_on"])):
+            c["dark_on"] = not s["dark_on"]
+        if "brightness" in req.form:
+            c["brightness"] = form_int(req, "brightness", 0, 100, s["brightness"])
+        for k in ("dark_from", "dark_to"):
+            if req.form.get(k) in TIMES:
+                c[k] = req.form[k]
+        if c:
+            s.update(c)
+        return ("redirect", "/display")
 
     # ---------------- Files: see files_pages.py ----------------
     def config_txt(req):
@@ -242,7 +245,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
 
     # ---------------- Wi-Fi: see wifi_pages.py; this is the setup hotspot's own page ----------------
     def setup(req):
-        """The page the setup hotspot leads to: pick a network, type its password."""
+        """The page the setup hotspot leads to: pick a network, type its Wi-Fi password."""
         msg = ""
         if req.method == "POST":
             ssid = req.arg("other").strip() or req.arg("ssid")
@@ -251,11 +254,11 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             if not ssid:
                 msg = "Pick a network first."
             elif admin and (len(admin) < 6 or admin != admin.strip()):
-                msg = "NOT changed: the new admin password needs at least 6 characters and no space at the start or the end."
+                msg = "NOT changed: the new board password needs at least 6 characters and no space at the start or the end."
             elif admin:
                 s.update({"admin_password": admin})
                 app.sessions.forget_all()
-                app.log.add("Admin password changed on the setup page")
+                app.log.add("Board password changed on the setup page")
             if ssid and not msg:
                 threading.Thread(target=app.wifi.join, args=(ssid, pw, req.arg("country", "GB")), daemon=True).start()
                 return page("Joining", "<p>Joining <b>%s</b>. The panel shows its new address in a moment. "
@@ -268,7 +271,7 @@ document.getElementById("dk1").hidden=!c.checked}c.onchange=f;f()})()</script>""
             "<div class=\"banner warn\"><b>%s</b></div>" % esc(msg) if msg else "",
             "<select name=ssid>%s</select>" % (nets or "<option value=''>(no networks found)</option>"),
             pw_field("password", "Wi-Fi password", "off", 20), text("country", "GB", "Country", 3),
-            pw_field("admin", "Admin password", "new-password", 16), esc(s["admin_user"]))
+            pw_field("admin", "New board password", "new-password", 16), esc(s["admin_user"]))
         return page("Wi-Fi setup", body, bare=True)
 
     # ---------------- Firmware update (called Updates before 2.9.0) ----------------

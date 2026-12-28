@@ -48,6 +48,8 @@ class App:
         from .playing import Playing
         self.playing = Playing(self)          # Show what's playing (the Spotify pieces of the feed)
         self.scheduled = messages.Scheduler(self, os.path.join(state_dir, "scheduled.json"))
+        self.recent = messages.Recent(os.path.join(state_dir, "recent.json"))
+        self.opened_list = ("", [])           # the list of readings opened last, and its order (feeds_pages.py)
         self.live.goal = self.engine.show_goal
         self.mqtt = Broker(self)
         self.ha = HomeAssistant(self)

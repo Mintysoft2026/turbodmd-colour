@@ -116,10 +116,11 @@ def test_revert_page(b, tmp_path, monkeypatch):
         assert now["clock_on"] is False and now["schema"] == 8 and now["skip_version"] == VERSION
 
 
-def test_board_setup_saves_both_parts(b):
+def test_board_setup_keeps_each_choice(b):
     s = b.app.settings
-    _, _, url = b.post("/display", brightness="40", dark="1", dark_on="1", dark_from="21:00", dark_to="05:30")
-    assert url.endswith("/settings") and (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (40, True, "21:00", "05:30")
+    for form in ({"brightness": "40"}, {"k": "dark", "on": "1"}, {"dark_from": "21:00"}, {"dark_to": "05:30"}):      # 2.13.0: one at a time, no Save
+        _, _, url = b.post("/display", **form)
+    assert url.endswith("/display") and (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (40, True, "21:00", "05:30")
     assert "Brightness 40% · Dark period 21:00 to 05:30" in b.page("/settings")
     b.post("/display", brightness="50")                                              # from a page left open since 2.8.0
     assert s["brightness"] == 50 and s["dark_on"] is True

@@ -68,11 +68,11 @@ def test_files_folder_switches(web):
         os.makedirs(os.path.join(app.media_dir, "gif", f), exist_ok=True)
         Image.new("RGB", (8, 8)).save(os.path.join(app.media_dir, "gif", f, "A.gif"))
     app.library.scan()
-    code, _ = get(base + "/files/folders", data=b"a=save&shown=Halloween&shown=Pinball&on=Pinball", method="POST")
+    code, _ = get(base + "/files/folders", data=b"k=Halloween&on=0", method="POST")
     assert code in (200, 302, 303)
     assert app.settings["gif_off"] == ["Halloween"]
     code, body = get(base + "/files/folders")
-    assert b'value="Pinball" checked' in body and b'value="Halloween">' in body
+    assert body.count(b'class="oo on"') == 1 and body.count(b'class="oo off"') == 1
 
 
 def test_send_message(web):
