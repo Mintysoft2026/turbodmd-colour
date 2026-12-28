@@ -16,6 +16,7 @@ from . import gfx, note, screens
 POPUP_S = 15
 GOAL_S = 30                       # how long a goal or a red card holds the panel
 TRANSITION_MS = 500
+REDRAW_S = 1.0                    # a still picture is drawn again this often all the same
 GIF_TRIES = 5                     # damaged animations passed over in one go
 
 
@@ -59,6 +60,8 @@ class Engine:
         self.trans_start = 0.0
         self.trans_kind = "cut"
         self.last_frame = Image.new("RGB", self.size)
+        self.drawn = None                   # what last_frame was made from, None = draw the next one
+        self.drawn_at = 0.0
         self._stop = threading.Event()
         self.fps_measured = 0.0
         self.frame_ms = 0.0
@@ -361,6 +364,13 @@ class Engine:
         ms = (now - sc.t0) * 1000
         # the always-on clock: feeds keep the corner clear for it, an animation has it laid on top
         corner = bool(self.s["always_clock"]) and isinstance(sc, (screens.InfoScreen, screens.GifScreen))
+        still = sc.still(ms) if self.trans_from is None else None
+        made_from = None
+        if still is not None:
+            made_from = (sc, still, (screens.corner_clock_text(self.app, now), self.s["corner_clock_size"]) if corner else None)
+            if made_from == self.drawn and 0 <= now - self.drawn_at < REDRAW_S:
+                return self.last_frame, keep
+        self.drawn, self.drawn_at = None, now
         if corner and isinstance(sc, screens.InfoScreen):
             screens.CORNER[:] = screens.corner_size(self.app, now)
         try:
@@ -375,7 +385,7 @@ class Engine:
                 self.trans_from = None
             else:
                 img = gfx.blend_transition(self.trans_kind, self.trans_from, img, t, seed=int(self.trans_start))
-        self.last_frame = img
+        self.last_frame, self.drawn = img, made_from
         return img, keep
 
     # ---------------- commands ----------------

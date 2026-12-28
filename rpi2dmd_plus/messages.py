@@ -156,6 +156,9 @@ class MessageScreen(Screen):
         img.paste(fill, (0, 0), m)
         return img
 
+    def still(self, ms):
+        return "still" if self.kind == "still" else None
+
 
 def preview(text, font, size, colour, panel, media_dir):
     """A picture for the web page: the panel itself for a still message, the whole line for one that scrolls."""
