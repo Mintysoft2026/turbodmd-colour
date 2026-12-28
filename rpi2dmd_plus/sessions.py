@@ -3,7 +3,7 @@
 The board has its own sign-in page instead of the browser's pop-up box. Signing in gives the
 browser a pass (a cookie holding a random token). With "Keep me signed in on this device" the
 pass lasts a year; without it, until the browser is closed. Up to MAX_DEVICES devices are
-remembered and the oldest drops off when another signs in. Changing the admin password forgets
+remembered and the oldest drops off when another signs in. Changing the board password forgets
 them all.
 
 Only a SHA-256 of each token is kept on the card (sessions.json in the state folder, readable

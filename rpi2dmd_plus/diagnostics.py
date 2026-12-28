@@ -44,7 +44,7 @@ def problems(app):
     if s["feat_feed"] and not s["mqtt_host"]:
         p.append("Mintyserver feeds have no broker address. Type it under Feeds, Mintyserver feeds, Connection information.")
     elif s["feat_mqtt"] and not app.mqtt.connected:
-        p.append("Mintyserver feeds are not connected: %s. Check the address, user name and password: Feeds, Mintyserver feeds, Connection information." % app.mqtt.status())
+        p.append("Mintyserver feeds are not connected: %s. Check the broker address, broker user name and broker password: Feeds, Mintyserver feeds, Connection information." % app.mqtt.status())
     if app.ha.on() and app.ha.error:
         p.append("Home Assistant feeds: %s. Check Feeds, Home Assistant feeds, Connection information." % app.ha.error)
     for page in app.live.FETCHED:
@@ -56,7 +56,7 @@ def problems(app):
     if app.updater.error:
         p.append("Updates: " + app.updater.error)
     if s["admin_password"] in STARTING_PASSWORDS:
-        p.append("The web pages still use the starting password. Change it under Settings, Wi-Fi settings, Admin password.")
+        p.append("The board password is still the starting one. Change it under Settings, Board password.")
     return p
 
 

@@ -166,6 +166,48 @@ def preview(text, font, size, colour, panel, media_dir):
     return kind, img
 
 
+class Recent:
+    """The last five messages sent from the web page, newest first, each with its look. Kept in a file."""
+
+    KEEP = 5
+
+    def __init__(self, path):
+        self.path = path
+        self._lock = threading.Lock()
+        self.items = []
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                self.items = [d for d in data if isinstance(d, dict) and isinstance(d.get("text"), str) and d["text"]][:self.KEEP]
+        except (OSError, ValueError):
+            pass
+
+    def _save(self):
+        try:
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.items, f)
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def list(self):
+        with self._lock:
+            return [dict(i) for i in self.items]
+
+    def add(self, item):
+        """The same words again move to the top, with the look they have now."""
+        with self._lock:
+            self.items = ([dict(item)] + [i for i in self.items if i["text"] != item["text"]])[:self.KEEP]
+            self._save()
+
+    def clear(self):
+        with self._lock:
+            self.items = []
+            self._save()
+
+
 class Scheduler:
     """Messages waiting to be shown. Kept in a file, so they survive a restart."""
 

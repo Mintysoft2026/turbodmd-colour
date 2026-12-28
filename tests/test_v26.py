@@ -273,15 +273,15 @@ def test_dark_period_is_on_board_setup(board):
     for gone in ("Messages (Vestaboard", "Local API key", "Flap flips", "Tile grey", "Hinge lines", "note_text_colour", "port 7000",
                  "Show a test message"):
         assert gone not in body, gone
-    assert "class=one" in body and 'href=/settings>&lsaquo; Settings' in body and ("id=dk checked" in body) is up
-    assert body.count("<button") == 1 and "<div class=actbar><button class=send>Save</button></div>" in body
+    assert "class=one" in body and 'href=/settings>&lsaquo; Settings' in body and ('<button class="oo on">' in body) is up
+    assert body.count("<button") == 1 and ">Save<" not in body              # 2.13.0: each choice is kept as it is made
     if up:
         assert '<option value="23:00" selected>' in body and '<option value="07:30" selected>' in body
         assert "Dark period 23:00 to 07:30" in page(base, "/settings")
-    post(base, "/display", brightness="80", dark="1", dark_on="1", dark_from="22:00", dark_to="06:30")
+    post(base, "/display", brightness="80", k="dark", on="1", dark_from="22:00", dark_to="06:30")
     assert (s["dark_on"], s["dark_from"], s["dark_to"]) == (True, "22:00", "06:30")
     assert "Dark period 22:00 to 06:30" in page(base, "/settings")
-    post(base, "/display", brightness="80", dark="1", dark_from="22:00", dark_to="06:30")
+    post(base, "/display", brightness="80", k="dark", on="0", dark_from="22:00", dark_to="06:30")
     assert s["dark_on"] is False and "Dark period off" in page(base, "/settings")
 
 
@@ -298,7 +298,7 @@ def test_send_page_offers_dmd_or_vestaboard(board):
     mins = body.split('<select name="vmin"')[1].split("</select>")[0]
     assert mins.count("<option") == 10 and ">1 minute<" in mins and ">45 minutes<" in mins and "hour" not in mins and "Until" not in mins
     assert '<option value="10" selected>10 minutes</option>' in mins
-    assert ("name=flap value=1 checked" in body) is (not up)        # the upgraded board had flap flips switched off
+    assert ('name=flap value=1><button type=button class="oo on">' in body) is (not up)        # the upgraded board had flap flips switched off
     assert body.count("class=send") == 2 and "class=one" in body
 
 

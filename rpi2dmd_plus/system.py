@@ -163,9 +163,16 @@ def set_timezone(tz):
         time.tzset()
 
 
+_zones = []
+
+
 def timezones():
-    code, out = run(["timedatectl", "list-timezones"], 10)
-    return out.splitlines() if code == 0 else ["Europe/London", "Europe/Paris", "UTC"]
+    if not _zones:                    # the list doesn't change while the app runs
+        code, out = run(["timedatectl", "list-timezones"], 10)
+        if code != 0 or not out.strip():
+            return ["Europe/London", "Europe/Paris", "UTC"]
+        _zones.extend(out.split())
+    return list(_zones)
 
 
 def reboot():

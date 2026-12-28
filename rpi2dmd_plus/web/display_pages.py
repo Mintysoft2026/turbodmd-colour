@@ -6,7 +6,7 @@ import json
 
 from PIL import Image
 
-from .. import clockfonts, fonts, gfx, order
+from .. import clockfonts, fonts, gfx, order, system
 
 
 def routes(app, page, esc, font_name):
@@ -42,6 +42,7 @@ def routes(app, page, esc, font_name):
 <button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%(sw)s"></i><span>%(cname)s</span><b></b></button>
 <div class=cmenu id=cm hidden>%(menu)s</div></div></label>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Size</span>%(size)s</label></div>
+<label><span>Time zone</span>%(zone)s</label>
 <div class=actbar><button class=send>Save</button></div></form>
 <script>(function(){var f=document.getElementById("cf"),img=document.getElementById("cp"),
 sizes=%(sizes)s,fs=f.elements.font,zs=f.elements.size,cb=document.getElementById("cb"),cm=document.getElementById("cm");
@@ -55,15 +56,22 @@ Array.prototype.forEach.call(f.elements.h24,function(r){r.onchange=draw});
 cb.onclick=function(){cm.hidden=!cm.hidden};
 Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;
 cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});
-setInterval(function(){if(!document.hidden)draw()},10000);draw()})()</script>""") % {
+setInterval(function(){if(!document.hidden)draw()},10000);draw();
+var tz=f.elements.timezone;fetch("/api/timezones",{cache:"no-store"}).then(function(r){return r.json()}).then(function(d){var l=d.zones,v=tz.value;
+if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(new Option(z.replace(/_/g," "),z,z==v,z==v))})}).catch(function(){})})()</script>""") % {
             "ratio": "%d/%d" % app.size,
             "h12": "" if h24 else " checked", "h24": " checked" if h24 else "",
             "colour": colour, "sw": esc(clockfonts.swatch(colour)), "cname": esc(names[colour]), "menu": menu,
             "font": sel("font", [(k, font_name(k)) for k in fl], font),
             "size": sel("size", [(v, str(v)) for v in clockfonts.sizes_for(font)], size),
+            "zone": sel("timezone", [(s["timezone"], s["timezone"].replace("_", " "))], s["timezone"]),
             "sizes": json.dumps({k: list(clockfonts.sizes_for(k)) for k in fl}),
         }
         return page("Clock setup", body, "/settings", one=True)
+
+    def zones(req):
+        """The several hundred time zones, asked for once the page is up, so that they don't hold it back."""
+        return {"zones": system.timezones()}
 
     def save(req):
         f = req.form
@@ -74,6 +82,8 @@ setInterval(function(){if(!document.hidden)draw()},10000);draw()})()</script>"""
             c["clock_colour"] = f["colour"]
         if f.get("font") in font_list():
             c.update(clockfonts.store(f["font"], f.get("size", 18)))
+        if f.get("timezone") in system.timezones():
+            c["timezone"] = f["timezone"]
         s.update(c)
         return ("redirect", "/settings")
 
@@ -136,5 +146,5 @@ add.onclick=function(){var o=free();if(!o||n>=%d)return;K(n).value=o.value;T(n).
             "".join(rows), trans, len(steps), order.MAX_STEPS, order.MAX_STEPS, order.DEFAULT_SECS)
         return page("Display order", body, "/", one=True)
 
-    return {"/display/clock": (clock, False), "/display/clock/preview.png": (preview, False), "/display/dark": (lambda req: ("redirect", "/display"), False),      # on Board setup since 2.9.0
+    return {"/display/clock": (clock, False), "/api/timezones": (zones, False), "/display/clock/preview.png": (preview, False), "/display/dark": (lambda req: ("redirect", "/display"), False),      # on Board setup since 2.9.0
             "/display/order": (order_page, False)}

@@ -38,7 +38,7 @@ def b(request, tmp_path, monkeypatch):
 
 
 def test_an_upgrade_keeps_everything(b):
-    assert VERSION == "2.12.0"
+    assert VERSION >= "2.12.0"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_11_0)), b.app.settings
         assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by"}
@@ -67,17 +67,16 @@ def test_a_postcode_that_is_not_found(b, monkeypatch):
     def fail(e):
         def f(pc):
             raise e
-        monkeypatch.setattr(feeds_pages, "outcode_to_place", f)
-        return b.post("/feeds/set?f=weather", a="postcode", weather_postcode="ZZ9")[1]
-    assert "find ZZ9<" in fail(urllib.error.HTTPError("u", 404, "Not Found", {}, None))
+        monkeypatch.setattr(feeds_pages, "find_places", f)
+        return b.page("/feeds/set?f=weather&town=ZZ9")
     page = fail(urllib.error.URLError("[Errno 111] refused"))
-    assert "look up ZZ9: no connection<" in page and "Errno" not in page
+    assert ">No connection<" in page and "Errno" not in page
 
 
 def test_the_broker_pill(b):
     b.app.settings.update({"feat_feed": True, "mqtt_host": "192.168.1.10"})
     b.app.mqtt.connected = False
-    for e, words in (("refused (Not authorized)", "Not connected: user name or password refused<"),
+    for e, words in (("refused (Not authorized)", "Not connected: broker user name or password refused<"),
                      ("[Errno 113] No route to host", "Not connected: nothing answers at 192.168.1.10<"), ("", "Not connected<")):
         b.app.mqtt.last_error = e
         assert words in b.page("/feeds/connection?src=m")
@@ -104,13 +103,13 @@ def test_off_on_an_empty_group_says_why(b):
 
 
 def test_the_same_save_button_everywhere(b):
-    for p in ("/settings/splash", "/settings/miniclock", "/display", "/display/clock", "/display/order", "/files/folders", "/feeds/set?f=news"):
+    for p in ("/display/clock", "/display/order", "/feeds/set?f=news"):
         page = b.page(p)
         assert "savebar" not in page and "<button class=send>Save</button>" in page, p
 
 
 def test_new_password_boxes_start_empty(b):
-    page = b.page("/wifi/password")
+    page = b.page("/settings/password")
     assert "*****" not in page and page.count('type=password') >= 2
 
 

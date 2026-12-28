@@ -15,17 +15,17 @@ button that never changes size and, for Home Assistant, a bin).
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
 import time
-import urllib.error
 import urllib.parse
 
 from .. import feed, gfx, ha, order
 from ..feed import DEFAULT_PREFIX, clean_prefix
-from ..live import outcode_to_place, postcode_to_place
+from ..live import find_places, panel_place
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
 GAUGE_PER_PAGE = 5                # rows of readings on a phone screen that also shows the 24 squares
 BUTTON_PER_PAGE = 4               # and with a button or a search box as well
+GROUPS_PER_PAGE = 6               # Mintyserver's groups, in lower rows: seven fit when there is no Previous and Next
 SEARCH_FROM = 12                  # a group with more readings than this gets a search box
 
 
@@ -52,6 +52,13 @@ def undo_bar(app, esc, kind):
         return ""
     return ('<div class=undo id=un><b>%s removed</b><form method=post action=/undo><button>Undo</button></form></div>'
             '<script>setTimeout(function(){var u=document.getElementById("un");if(u)u.remove()},%d)</script>') % (esc(u["what"]), left * 1000)
+
+
+def pager(esc, base, p, last):
+    """Previous, "Page 2 of 5", Next: the last row of every list that runs over pages. base ends in ? or &."""
+    def go(to, name):
+        return '<a class="btn alt" href="%sp=%d">%s</a>' % (esc(base), to, name) if 0 <= to <= last else '<span class="btn none">%s</span>' % name
+    return "<div class=pager>%s<small>Page %d of %d</small>%s</div>" % (go(p - 1, "Previous"), p + 1, last + 1, go(p + 1, "Next"))
 
 
 _ICONS = {
@@ -242,7 +249,8 @@ def routes(app, page, esc):
         return "<div class=actbar><button class=send>%s</button></div>" % label
 
     def paged(rows, req, base, per):
-        """Rows that would run off the screen are split over pages, with a way on and back."""
+        """Rows that would run off the screen are split over pages. A short last page is filled up
+        with empty rows, so that Previous and Next stay where they are."""
         try:
             p = max(0, int(req.arg("p", "0")))
         except ValueError:
@@ -251,11 +259,20 @@ def routes(app, page, esc):
             return "".join(rows)
         last = (len(rows) - 1) // per
         p = min(p, last)
-        out = "".join(rows[p * per:(p + 1) * per])
-        nxt = p + 1 if p < last else 0
-        out += ('<a class=srow href="%s&p=%d"><span class=tx><b>%s</b><span>Page %d of %d</span></span><span class=go>&rsaquo;</span></a>'
-                % (esc(base), nxt, "More" if p < last else "Back to the first", p + 1, last + 1))
-        return out
+        show = rows[p * per:(p + 1) * per]
+        return "".join(show) + '<div class="srow pad"></div>' * (per - len(show)) + pager(esc, base + "&", p, last)
+
+    def on_first(req, base, rows):
+        """rows: (key, on, html). What is on comes first, worked out when the list is opened: pressing a
+        button, turning a page or Undo (keep=1) never moves a row."""
+        was = app.opened_list if req.arg("keep") and app.opened_list[0] == base else None
+        if was:
+            at = {k: i for i, k in enumerate(was[1])}
+            rows = sorted(rows, key=lambda r: at.get(r[0], len(at)))
+        else:
+            rows = sorted(rows, key=lambda r: not r[1])
+            app.opened_list = (base, [r[0] for r in rows])
+        return [r[2] for r in rows]
 
     # ---------------- /feeds ----------------
     def source_status(src):
@@ -310,14 +327,10 @@ def routes(app, page, esc):
 
     def feed_form(k):
         if k == "weather":
-            return ('<div class=two>%s<label><span>&nbsp;</span><button class=alt name=a value=postcode>Look up</button></label></div>%s'
-                    '<div class=two>%s%s</div><div class=two>%s%s</div>') % (
-                field("UK postcode", "weather_postcode", s["weather_postcode"]),
-                field("Place name", "weather_place", s["weather_place"], extra="maxlength=12"),
+            return ('%s<div class=two>%s%s</div><div class=two>%s%s</div>') % (
+                field("Place name on the panel", "weather_place", s["weather_place"], extra="maxlength=12"),
                 field("Latitude", "weather_lat", s["weather_lat"]), field("Longitude", "weather_lon", s["weather_lon"]),
-                key_field("OpenWeather key", "openweather_key", (
-                    "Leave this blank and the board uses Open-Meteo, which is free and needs no key. "
-                    "<b>Look up</b> fills in the place from a UK postcode or a district such as RG9.")),
+                key_field("OpenWeather key", "openweather_key", "Leave this blank and the board uses Open-Meteo, which is free and needs no key."),
                 weather_colour())
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
@@ -334,9 +347,11 @@ def routes(app, page, esc):
         if k not in BY_KEY:
             return ("redirect", "/feeds/builtin")
         msg = ""
+        if k == "weather" and req.arg("town", "").strip():
+            return towns(req.arg("town").strip()[:60])
         if req.method == "POST":
             f, c = req.form, {}
-            keys = {"weather": ("weather_postcode", "weather_place", "weather_lat", "weather_lon"), "news": ("news_url",),
+            keys = {"weather": ("weather_place", "weather_lat", "weather_lon"), "news": ("news_url",),
                     "countdown": ("countdown_name", "countdown_date")}.get(k, ())
             for name in keys:
                 if name in f:
@@ -348,25 +363,34 @@ def routes(app, page, esc):
                 save_key(req, c, "openweather_key")
                 if "weather_text_colour" in f:
                     c["weather_text_colour"] = gfx.rgb_hex(gfx.hex_rgb(f["weather_text_colour"]))
-                if f.get("a") == "postcode" and c.get("weather_postcode"):
-                    pc = c["weather_postcode"]
-                    try:
-                        lat, lon, place = (postcode_to_place if len(pc.replace(" ", "")) > 4 else outcode_to_place)(pc)
-                        c.update(weather_lat=lat, weather_lon=lon, weather_place=place)
-                    except (urllib.error.HTTPError, ValueError, KeyError, TypeError):
-                        msg = "Couldn't find %s" % pc
-                    except Exception as e:
-                        app.log.add("Postcode look-up: %s" % e)
-                        msg = "Couldn't look up %s: no connection" % pc
             elif k == "football":
                 save_key(req, c, "football_key")
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
-            if f.get("a") != "postcode" and not msg:
-                return ("redirect", "/feeds/builtin")
-        body = '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
-        return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body, msg)
+            return ("redirect", "/feeds/builtin")
+        body = find_box("") if k == "weather" else ""
+        body += '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
+        return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
+
+    def find_box(q):
+        return ('<form method=get action=/feeds/set class=find><input type=hidden name=f value=weather>'
+                '<input type=search name=town value="%s" placeholder="Town or postcode" required><button class=alt>Find</button></form>') % esc(q)
+
+    def towns(q):
+        """The places called that: a tap on one fills in the weather's place."""
+        try:
+            found = find_places(q)
+            msg = "" if found else "Nothing found. Check the spelling."
+        except Exception as e:
+            app.log.add("Looking up a place: %s" % e)
+            found, msg = [], "No connection"
+        rows = "".join('<form method=post action="/feeds/set?f=weather"><input type=hidden name=weather_place value="%s"><input type=hidden name=weather_lat value="%s">'
+                       '<input type=hidden name=weather_lon value="%s"><button class="srow rowbtn"><span class=tx><b>%s</b><span>%s</span></span><span class=go>&rsaquo;</span></button></form>' % (
+                           esc(panel_place(n)), esc(lat), esc(lon), esc(n), esc(about)) for n, about, lat, lon in found)
+        return frame("Weather place", ("/feeds/set?f=weather", "Weather"), find_box(q) + (
+            "<div class=stack>%s</div>%s" % (rows, "<div class=note>Not there? Add the country, such as Newport, Wales.</div>" if len(found) > 4 else "")
+            if rows else "<div class=note>%s</div>" % msg))
 
     # ---------------- readings from Mintyserver and Home Assistant ----------------
     def gauge(req, src, up=False):
@@ -434,7 +458,8 @@ def routes(app, page, esc):
                                  "%d of %d %sshown" % (shown, len(pcs), "" if src == "h" else "readings " if len(pcs) != 1 else "reading "),
                                  "/feeds/readings?src=%s&g=%s" % (src, urllib.parse.quote(key)), "on" if on else "off", "g:" + g,
                                  base + "&p=" + page_arg(req), bin_=src == "h"))
-        inner = "<div class=stack>%s</div>" % paged(rows, req, base, BUTTON_PER_PAGE) if rows else \
+        tight = src == "m" and len(rows) > 5
+        inner = '<div class="stack%s">%s</div>' % (" tight" if tight else "", paged(rows, req, base, GROUPS_PER_PAGE if tight else BUTTON_PER_PAGE)) if rows else \
             "<p class=note>No readings have arrived from %s yet.</p>" % WHO[src]
         inner += gauge(req, src, True) + '<div class=actbar><a class=lineb href="/feeds/connection?src=%s">Connection information</a></div>' % src
         return frame(WHO[src] + " feeds", ("/feeds", "Feeds"), inner + undo_bar(app, esc, "ha"))
@@ -458,16 +483,15 @@ def routes(app, page, esc):
             if q and q.lower() not in name.lower():
                 continue
             st = p["text"] + (" · old reading" if app.feed.stale(p) else "")
-            rows.append(feed_row("", name, st, "/feeds/reading?i=" + urllib.parse.quote(p["id"]) if src == "h" else "",
-                                 "on" if app.feed.picked(p) else "off", "i:" + p["key"], base + "&p=" + page_arg(req), bin_=src == "h"))
+            rows.append((p["key"], app.feed.picked(p), feed_row("", name, st, "/feeds/reading?i=" + urllib.parse.quote(p["id"]) if src == "h" else "",
+                                 "on" if app.feed.picked(p) else "off", "i:" + p["key"], base + "&keep=1&p=" + page_arg(req), bin_=src == "h")))
         find = len(pcs) > SEARCH_FROM
         box = ('<form method=get action=/feeds/readings class=find><input type=hidden name=src value=%s><input type=hidden name=g value="%s">'
                '<input type=search name=q value="%s" placeholder="Search" autocapitalize=off><button class=alt>Search</button></form>') % (
             src, esc(key), esc(q)) if find else ""
-        if not rows:
-            rows = ["<div class=note>Nothing found</div>"]
+        rows = on_first(req, base, rows) or ["<div class=note>Nothing found</div>"]
         return frame(found[0][1], ("/feeds/source?src=" + src, WHO[src] + " feeds"), box + "<div class=stack>%s</div>" % paged(
-            rows, req, base, BUTTON_PER_PAGE if find else GAUGE_PER_PAGE) + gauge(req, src) + undo_bar(app, esc, "ha"))
+            rows, req, base + "&keep=1", BUTTON_PER_PAGE if find else GAUGE_PER_PAGE) + gauge(req, src) + undo_bar(app, esc, "ha"))
 
     def reading(req):
         """One Home Assistant reading: the name the panel shows for it."""
@@ -689,13 +713,13 @@ def routes(app, page, esc):
             pill = ("ok", "Connected to %s" % s["mqtt_host"])
         else:                                                  # the reason, so nobody has to look in Diagnostics
             e = app.mqtt.last_error
-            pill = ("bad", "Not connected" + ("" if not e or not s["mqtt_host"] else ": user name or password refused" if e.startswith("refused")
+            pill = ("bad", "Not connected" + ("" if not e or not s["mqtt_host"] else ": broker user name or password refused" if e.startswith("refused")
                                               else ": nothing answers at " + s["mqtt_host"]))
         form = ('<form method=post action="/feeds/connection?src=m" class=f><div class=two><label style="flex:2"><span>Broker address</span>'
                 '<input name=mqtt_host value="%s" autocapitalize=off autocorrect=off></label>%s</div><div class=two>%s%s</div>%s</form>') % (
             esc(s["mqtt_host"]), field("Port", "mqtt_port", s["mqtt_port"], "number", "min=1 max=65535"),
-            field("User name", "mqtt_user", s["mqtt_user"], extra="autocapitalize=off autocomplete=off"),
-            key_field("Password", "mqtt_password"), final())
+            field("Broker user name", "mqtt_user", s["mqtt_user"], extra="autocapitalize=off autocomplete=off"),
+            key_field("Broker password", "mqtt_password"), final())
         return frame("Connection information", back, '<p class=pillrow><span class="pill %s">%s</span></p>%s' % (pill[0], esc(pill[1]), form))
 
     # ---------------- /mintyserver: private, linked from nowhere ----------------

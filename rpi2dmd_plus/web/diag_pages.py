@@ -1,6 +1,6 @@
 """Diagnostics (2.8.0: a menu of short pages, each one phone screen).
 
-  /diag               the menu, and Sign out
+  /diag               the menu
   /settings/tests     the panel tests: pick one, see what it should look like, start it
   /diag/report        problems found, and the report to send, download or copy
   /diag/readout       every setting, with no passwords
@@ -15,7 +15,6 @@ import threading
 from .. import APP_NAME, diagnostics, system
 from ..screens import PANEL_TESTS
 from .feeds_pages import svg
-from .pages import SIGN_OUT
 from .panel_pages import summary as panel_summary
 
 TESTS = [("colour", "Colour test", "", "")] + list(PANEL_TESTS) + [("logo", "Show logo", "", "")]
@@ -42,7 +41,7 @@ def routes(app, page, esc):
         rows += nav_row("chip", "Display panel hardware", panel_summary(s), "/settings/panel")
         rows += nav_row("cog", "Settings readout", "", "/diag/readout")
         rows += nav_row("power", "Pause, restart or shut down", "Paused" if app.engine.paused else "", "/settings/system")
-        return frame("Diagnostics", ("/settings", "Settings"), "<div class=stack>%s</div><div class=signout>%s</div>" % (rows, SIGN_OUT))
+        return frame("Diagnostics", ("/settings", "Settings"), "<div class=stack>%s</div>" % rows)
 
     # ---------------- panel tests ----------------
     def tests(req):
@@ -136,7 +135,7 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
         ip = esc(app.ip or "(the board's IP address)")
         return ("<ol class=steps><li>On a PC, open Command Prompt and type<br><code>ssh pi@%s</code></li>"
                 "<li>If it says REMOTE HOST IDENTIFICATION HAS CHANGED, type<br><code>ssh-keygen -R %s</code><br>and do step 1 again</li>"
-                "<li>Type the password of user pi</li>"
+                "<li>Type the Raspberry Pi password (user pi)</li>"
                 "<li>Type<br><code>sudo bash /boot/*-switch.sh plus</code></li></ol>") % (ip, ip)
 
     return {"/diag": (menu, False), "/diag/report": (report, False), "/diag/readout": (readout, False), "/diag.txt": (diag_txt, False),

@@ -121,22 +121,22 @@ def test_display_page(board):
     assert body.index("<b>Display brightness</b>") < body.index("<b>Dark period</b>") and 'href=/display' not in body
     assert '<option value="80" selected>80%</option>' in body
     assert "Screen stays on all the time" in body and "Turn off the screen between these times" in body and body.count('<option value="00:30"') == 2
-    assert ("id=dk checked" in body) is up
+    assert ('<button class="oo on">' in body) is up
     for gone in ("Colours", "Night theme", "Use a schedule", "Hour by hour", "Wake to", "lights a dark panel", "type=color name=colour ",
                  "<legend>Clock</legend>", "Smooth edges", "Pattern", "hb0", "ps0", "clock_pick"):
         assert gone not in body, gone
     st = page(base, "/settings")
     assert 'href="/display/clock"' in st and 'href="/display"' in st and ("Run 18 · Red · 24h" if up else "Run 18 · Red · 12h") in st
-    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "/display/order" not in body and body.rstrip().count("<button class=send>Save</button>") == 1
+    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "/display/order" not in body and ">Save<" not in body
     # saving the page: brightness and the dark period change, and nothing of the clock or the old colours does
     before = {k: s[k] for k in ("clock_style", "clock_colour", "clock_secs", "colour", "colour_mode", "themes", "info_colours", "wake_pct")}
     post(base, "/display", brightness="60", gif_on="1", anim_every_min="0", anim_speed_pct="100", transition="cut", info_secs="20.5")
-    post(base, "/display", brightness="60", dark="1", dark_on="1", dark_from="23:30", dark_to="06:30")
+    post(base, "/display", brightness="60", k="dark", on="1", dark_from="23:30", dark_to="06:30")
     assert (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (60, True, "23:30", "06:30")
     assert before == {k: s[k] for k in before}
     post(base, "/display", brightness="100", gif_on="1")
     assert (s["brightness"], s["dark_on"]) == (100, True)                 # a page left open from before 2.9.0 leaves the dark period alone
-    post(base, "/display", brightness="100", dark="1", dark_from="nonsense", dark_to="25:00")
+    post(base, "/display", brightness="100", k="dark", on="0", dark_from="nonsense", dark_to="25:00")
     assert (s["brightness"], s["dark_on"], s["dark_from"], s["dark_to"]) == (100, False, "23:30", "06:30")
     assert "Screen stays on all the time" in page(base, "/display/dark")          # its old address leads to Board setup
     # Home Assistant may leave a level that is not a round ten: the drop-down still shows it

@@ -2,8 +2,10 @@
 live football (football.py) and a countdown. Each user brings their own keys; none are shipped."""
 import json
 import os
+import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -351,6 +353,43 @@ def postcode_to_place(postcode):
     r = d["result"]
     place = (r.get("admin_district") or r.get("parish") or postcode).upper()
     return "%.4f" % r["latitude"], "%.4f" % r["longitude"], place
+
+
+UK_POSTCODE = re.compile(r"^([A-Z]{1,2}[0-9][A-Z0-9]?)\s*([0-9][A-Z]{2})?$", re.I)
+PLACES = "https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name="
+
+
+def find_places(text):
+    """Up to five places for what was typed: a town anywhere in the world (a country may follow after a
+    comma) or a postcode. [(name, "England, United Kingdom", lat, lon)]"""
+    m = UK_POSTCODE.match(text.strip())
+    if m:
+        try:
+            lat, lon, place = (postcode_to_place if m.group(2) else outcode_to_place)(text.strip())
+            return [(place.title(), text.strip().upper(), lat, lon)]
+        except (urllib.error.HTTPError, ValueError, KeyError, TypeError):
+            pass                                   # not a UK one after all
+    text = re.sub(r",\s*(UK|USA)\s*$", lambda c: ", GB" if c.group(1).upper() == "UK" else ", US", text, flags=re.I)      # the look-up knows the two-letter codes
+    out = []
+    for r in json.loads(http_get(PLACES + urllib.parse.quote(text.strip()))).get("results") or []:
+        about = []
+        for k in ("admin2", "admin1", "country"):  # "Oxfordshire, England, United Kingdom"
+            if r.get(k) and r[k] not in about + [r.get("name")]:
+                about.append(str(r[k]))
+        out.append((str(r["name"]), ", ".join(about), "%.4f" % float(r["latitude"]), "%.4f" % float(r["longitude"])))
+    return out
+
+
+def panel_place(name):
+    """A place's name as the panel shows it: capitals, at most 12 characters, whole words where it can."""
+    s = "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c)).upper()
+    if len(s) <= 12:
+        return s
+    words = re.split(r"([ -])", s)
+    while len(words) > 1 and (len("".join(words)) > 12 or words[-1] in ("ON", "UPON", "IN", "LE", "THE", "OF", "UNDER", "NEXT", "BY")):
+        words = words[:-2]
+    short = "".join(words)
+    return short if 5 <= len(short) <= 12 else s[:12].rstrip(" -")
 
 
 def outcode_to_place(outcode):

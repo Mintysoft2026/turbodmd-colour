@@ -26,8 +26,8 @@ import feed_notes  # noqa: E402
 
 # SHA-256 of family.css. The same file, with the same value, is in the turbodmd repository
 # (firmware/Runboard/family.css). If you change the file, change it in BOTH and update BOTH numbers.
-FAMILY_CSS_SHA256 = "cd58435a3d9ca03c6d0334afe5b5ebcc2bb7ee4a9dba59ab0c879a4a523dfe79"
-TABS_JS_SHA256 = "33b927c7fac2474aacdf9865f97a8c837f1f6bf043e19f4c58f9aed557fd22e6"         # tabs.js, shared in the same way
+FAMILY_CSS_SHA256 = "5457cbedfc6ca51ad4489299b72e1e38770443915ede9f4140fd58cf54474a17"
+TABS_JS_SHA256 = "5064411e852e79cf908dc27a7caf9957b0a0b3572057e76ce9fc7065a1e4765f"         # tabs.js, shared in the same way
 
 
 def test_names():
@@ -199,13 +199,13 @@ def test_same_menu_on_every_page(web):
 def test_home_warns_until_password_changed_and_shows_updates(web):
     app, base = web
     code, body = get(base + "/")
-    assert "Change the password" in body and "is available" not in body
+    assert "Change the board password" in body and "is available" not in body
     app.updater.latest = {"version": "9.9.9", "package": "x", "notes": "n"}
     assert "Version 9.9.9 is available" in get(base + "/")[1]
     app.updater.latest = None
     app.settings.update({"admin_password": "something-else"})
     code, body = get(base + "/", pw="something-else")
-    assert code == 200 and "Change the password" not in body
+    assert code == 200 and "Change the board password" not in body
     app.settings.update({"admin_password": "turbodmd"})
 
 
@@ -229,13 +229,13 @@ def test_password_with_a_stray_space_is_refused(web):
     app, base = web
 
     def change(p1, p2):
-        req = urllib.request.Request(base + "/wifi/password", data=urllib.parse.urlencode({"p1": p1, "p2": p2}).encode())
+        req = urllib.request.Request(base + "/settings/password", data=urllib.parse.urlencode({"p1": p1, "p2": p2}).encode())
         req.add_header("Authorization", "Basic " + base64.b64encode(b"admin:turbodmd").decode())
         with urllib.request.urlopen(req) as r:
             return r.read().decode()
-    assert "NOT changed: the password has a space" in change("secret1 ", "secret1 ")
-    assert "NOT changed: the two passwords" in change("secret1", "secret2")
-    assert "NOT changed: the password needs" in change("abc", "abc")
+    assert "NOT changed: the board password has a space" in change("secret1 ", "secret1 ")
+    assert "NOT changed: the two board passwords" in change("secret1", "secret2")
+    assert "NOT changed: the board password needs" in change("abc", "abc")
     assert app.settings["admin_password"] == "turbodmd"
-    assert "Password changed." in change("secret1", "secret1") and app.settings["admin_password"] == "secret1"
+    assert "Board password changed." in change("secret1", "secret1") and app.settings["admin_password"] == "secret1"
     app.settings.update({"admin_password": "turbodmd"})

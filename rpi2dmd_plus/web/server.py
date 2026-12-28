@@ -98,15 +98,15 @@ def make_handler(app):
             if req.method != "POST":
                 if self.authed() and not req.has("changed"):
                     return self.redirect("/")
-                note = "Password changed. Sign in with the new password." if req.has("changed") else ""
+                note = "Board password changed. Sign in with the new board password." if req.has("changed") else ""
                 return self.send(200, pages.login_page(s["admin_user"], note, False))
             self.read_form(req)
             if app.sessions.locked():
                 return self.send(200, pages.login_page(s["admin_user"], "Too many wrong tries. Wait a minute, then try again."))
             if not hmac.compare_digest(req.arg("password").encode(), str(s["admin_password"]).encode()):
                 app.sessions.wrong()
-                app.log.add("Wrong password on the sign-in page")
-                return self.send(200, pages.login_page(s["admin_user"], "Wrong password. Capital letters matter."))
+                app.log.add("Wrong board password on the sign-in page")
+                return self.send(200, pages.login_page(s["admin_user"], "Wrong board password. Capital letters matter."))
             app.sessions.right()
             tok = app.sessions.new()
             app.log.add("Signed in on the web pages")

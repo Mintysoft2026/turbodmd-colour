@@ -4,6 +4,7 @@ brand-new board and on a board carrying settings saved by 2.3.0."""
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import time
@@ -81,18 +82,18 @@ def test_upload_page(board):
     assert "<b>New</b>" in page(base, "/files/fonts?p=1")
 
 
-def test_folders_tick_refresh_and_save(board):
+def test_folders_on_off_and_refresh(board):
     app, base, up = board
     body = page(base, "/files/folders")
-    assert body.count("type=checkbox") == 5 and "Page 1 of 2" in body            # eight folders: five, then three
-    assert ('value="Halloween" checked' in body) is (not up)                       # a folder switched off in 2.3.0 stays off
-    assert body.index(">Save<") < body.index(">Refresh<") and 'class="actbar two2"' in body
+    assert body.count('class="oo ') == 5 and "Page 1 of 2" in body            # eight folders: five, then three
+    assert (re.search(r'name=k value="Halloween">.*?class="oo (on|off)', body).group(1) == "off") is up                       # a folder switched off in 2.3.0 stays off
+    assert ">Save<" not in body and ">Refresh<" in body
     second = page(base, "/files/folders?p=1")
-    assert second.count("type=checkbox") == 3 and "<b>Sport</b>" in second and "Back to the first" in second
-    # Save on the second page changes only the folders shown there
-    post(base, "/files/folders", a="save", p="1", shown="Pinball")
+    assert second.count('class="oo ') == 3 and "<b>Sport</b>" in second and ">Previous</a>" in second
+    # a button changes only its own folder
+    post(base, "/files/folders", k="Pinball", on="0", p="1")
     assert "Pinball" in app.settings["gif_off"] and ("Halloween" in app.settings["gif_off"]) is up
-    get(base + "/files/folders", data=b"a=save&shown=Pinball&on=Pinball")
+    post(base, "/files/folders", k="Pinball", on="1")
     assert "Pinball" not in app.settings["gif_off"]
     os.makedirs(os.path.join(app.media_dir, "gif", "Zebra"))
     Image.new("RGB", (8, 8)).save(os.path.join(app.media_dir, "gif", "Zebra", "Z.gif"))
@@ -149,10 +150,10 @@ def test_fonts_page_pictures_and_delete(board):
     assert os.path.exists(os.path.join(app.media_dir, "gif", "Pinball", "A0.gif"))
 
 
-def test_readout_and_sign_out_live_on_diagnostics(board):
+def test_readout_is_on_diagnostics_and_sign_out_with_the_board_password(board):
     app, base, _up = board
     diag = page(base, "/diag")
-    assert "<b>Settings readout</b>" in diag and "/diag/readout" in diag and "action=/logout" in diag and ">Sign out<" in diag
+    assert "<b>Settings readout</b>" in diag and "/diag/readout" in diag and "action=/logout" in page(base, "/settings/password")      # 2.13.0: Sign out moved
     for p in ("/", "/display", "/feeds", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/info", "/settings"):
         body = page(base, p)
         assert "Sign out" not in body and "config.txt" not in body, p

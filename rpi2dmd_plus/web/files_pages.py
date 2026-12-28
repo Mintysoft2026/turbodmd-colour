@@ -3,7 +3,7 @@
   /files            the menu: Add animations, Add fonts, Installed animations, Installed fonts
   /files/add        send animations to the card
   /files/addfonts   send fonts to the card
-  /files/folders    the animation folders: a tick to play each one, a bin to delete it
+  /files/folders    the animation folders: ON/OFF to play each one, a bin to delete it
   /files/fonts      every font by name with a picture of it, Delete for the ones on the card
   /files/font.png   that picture: the first letters of the font's name drawn in the font
 """
@@ -15,7 +15,7 @@ import shutil
 from PIL import Image
 
 from .. import fonts, messages, uploads
-from .feeds_pages import svg
+from .feeds_pages import already, pager, svg
 
 FOLDERS_PER_PAGE = 5
 FONTS_PER_PAGE = 5
@@ -66,11 +66,11 @@ def routes(app, page, esc):
         except ValueError:
             return 0, last
 
-    def more_row(base, p, last):
+    def more_row(base, p, last, count, per, height):
+        """Previous and Next, below as many empty rows as keep them in one place on a short last page."""
         if not last:
             return ""
-        return ('<a class=srow href="%s?p=%d" style="min-height:48px"><span class=tx><b>%s</b><span>Page %d of %d</span></span>'
-                '<span class=go>&rsaquo;</span></a>') % (base, p + 1 if p < last else 0, "More" if p < last else "Back to the first", p + 1, last + 1)
+        return '<div class="srow pad" style="min-height:%dpx;padding:0"></div>' % height * (per - min(per, count - p * per)) + pager(esc, base + "?", p, last)
 
     def plural(n, word):
         return "%d %s%s" % (n, word, "" if n == 1 else "s")
@@ -156,13 +156,12 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
                 app.library.scan()
             elif a == "delete":
                 delete_folder(req.arg("f"))
-            else:                                        # Save: only the folders on the page that was showing change
-                shown = set(req.formlists.get("shown", []))
-                on = set(req.formlists.get("on", []))
-                off = (set(s["gif_off"]) - shown) | (shown - on)
-                s.update({"gif_off": sorted(c for c in off if c in app.library.categories)})
-                app.engine.refresh()
-                app.changed()
+            elif req.arg("k") in app.library.categories:
+                c, off = req.arg("k"), set(s["gif_off"])
+                if not already(req, c not in off):
+                    s.update({"gif_off": sorted(x for x in off ^ {c} if x in app.library.categories)})
+                    app.engine.refresh()
+                    app.changed()
             return ("redirect", "/files/folders?p=%s" % esc(req.arg("p", "0")) if req.arg("p", "0").isdigit() else "/files/folders")
         cats = sorted(app.library.categories, key=str.lower)
         p, last = page_no(req, len(cats), FOLDERS_PER_PAGE)
@@ -171,21 +170,17 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
         for c in cats[p * FOLDERS_PER_PAGE:(p + 1) * FOLDERS_PER_PAGE]:
             n = len(app.library.categories[c])
             ask = "Delete %s and its %s?" % (c, plural(n, "animation"))
-            rows += ('<div class=srow style="min-height:52px"><input type=hidden name=shown value="%s">'
-                     '<label class=tx style="margin:0;display:flex;align-items:center;gap:12px"><input type=checkbox name=on value="%s"%s>'
-                     '<div style="min-width:0"><b>%s</b><span>%s</span></div></label>'
-                     '<button class=cogb form=delf name=f value="%s" title="Delete" aria-label="Delete %s" '
-                     'style="width:44px;min-height:44px;margin:0;padding:0;border:0" onclick="return confirm(%s)">%s</button></div>') % (
-                esc(c), esc(c), "" if c in off else " checked", esc(c), plural(n, "animation"), esc(c), esc(c),
-                esc(json.dumps(ask)), BIN)
+            rows += ('<div class=srow style="min-height:58px"><span class=tx><b>%s</b><span>%s</span></span>'
+                     '<form method=post action=/files/folders><input type=hidden name=k value="%s"><input type=hidden name=p value=%d>'
+                     '<button class="oo %s</button></form>'
+                     '<button class="cogb binb" form=delf name=f value="%s" title="Delete" aria-label="Delete %s" onclick="return confirm(%s)">%s</button></div>') % (
+                esc(c), plural(n, "animation"), esc(c), p, 'off">OFF' if c in off else 'on">ON', esc(c), esc(c), esc(json.dumps(ask)), BIN)
         if not cats:
             rows = "<div class=srow><span class=tx><b>No animation folders yet</b></span></div>"
         body = ('<form method=post action=/files/folders id=delf><input type=hidden name=a value=delete><input type=hidden name=p value=%d></form>'
-                '<form method=post action=/files/folders id=reff><input type=hidden name=a value=refresh><input type=hidden name=p value=%d></form>'
-                '<form method=post action=/files/folders><input type=hidden name=a value=save><input type=hidden name=p value=%d>'
                 '<div class=stack>%s%s</div>'
-                '<div class="actbar two2"><button class=send>Save</button>'
-                '<button class="send sec" form=reff>Refresh</button></div></form>') % (p, p, p, rows, more_row("/files/folders", p, last))
+                '<form method=post action=/files/folders class=actbar><input type=hidden name=a value=refresh><input type=hidden name=p value=%d>'
+                '<button class="send sec">Refresh</button></form>') % (p, rows, more_row("/files/folders", p, last, len(cats), FOLDERS_PER_PAGE, 59), p)
         return frame("Installed animations", BACK, body)
 
     # ---------------- Fonts ----------------
@@ -229,7 +224,7 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
                      'background:#000;border:1px solid var(--line);border-radius:4px"></span>%s</div>') % (
                 esc(shown), esc(urlquote(key)), delete)
         return frame("Installed fonts", BACK, "<style>.one main{padding-bottom:82px}</style><div class=stack>%s%s</div>" % (
-            rows, more_row("/files/fonts", p, last)))
+            rows, more_row("/files/fonts", p, last, len(every), FONTS_PER_PAGE, 76)))
 
     def font_png(req):
         every = dict(messages.font_choices(app.media_dir))

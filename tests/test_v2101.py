@@ -159,13 +159,13 @@ def test_spotify_shows_only_by_its_button(b):
     assert s["spotify_m"] is True and s["spotify_h"] is (b.up or False)                # an upgraded board keeps the button it had
     for _ in range(2):
         b.post("/feeds/toggle", k="s:m", back="/feeds/source?src=m", on="0")
-    assert s["spotify_m"] is False and "Spotify now playing" not in b.page("/") and "No button on Home" in b.page("/feeds/source?src=m")
+    assert s["spotify_m"] is False and "Spotify &ldquo;Now Playing&rdquo;" not in b.page("/") and "No button on Home" in b.page("/feeds/source?src=m")
     b.post("/feeds/toggle", k="s:m", back="/feeds/source?src=m", on="1")
-    assert "Show Spotify now playing" in b.page("/") and b.app.playing.state()["track"] == "BLUE MONDAY"
+    assert "Show Spotify &ldquo;Now Playing&rdquo;" in b.page("/") and b.app.playing.state()["track"] == "BLUE MONDAY"
     b.post("/playing", a="show")
-    assert b.app.engine.playing and "Stop Spotify now playing" in b.page("/")
+    assert b.app.engine.playing and "Stop Spotify &ldquo;Now Playing&rdquo;" in b.page("/")
     b.post("/playing", a="stop")
-    assert not b.app.engine.playing and "Show Spotify now playing" in b.page("/")
+    assert not b.app.engine.playing and "Show Spotify &ldquo;Now Playing&rdquo;" in b.page("/")
 
 
 # ---------------- football, as Mintyserver shows it ----------------
@@ -280,7 +280,7 @@ def test_goals_and_red_cards(b, fb):
 
 
 def test_final_results_then_back_to_normal(b, fb):
-    t = fb.now
+    t = fb.now = time.mktime(time.localtime()[:3] + (16, 0, 0, 0, 0, -1))        # an afternoon: "today's results" are one day's
     assert fb.panel() == ([], False)                                                                 # no match on: nothing from football
     fb.matches = [fd(1, "ARS", "CHE", 2, 1, "IN_PLAY", t - 6000), fd(2, "EVE", "NEW", 1, 0, "IN_PLAY", t - 5900)]
     fb.ask(t)

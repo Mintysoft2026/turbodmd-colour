@@ -17,15 +17,15 @@ UNIT_S = {"minutes": 60, "hours": 3600}
 def routes(app, page, esc, font_name):
     s = app.settings
 
-    def frame(title, back, inner, active="/", msg="", heading=True):
+    def frame(title, back, inner, active="/", msg="", heading=True, side=""):
         b = '<a class=back href="%s">&lsaquo; %s</a>' % (esc(back[0]), esc(back[1])) if back else ""
         m = '<div class="banner warn">%s</div>' % esc(msg) if msg else ""
-        h = "<div class=title>%s</div>" % esc(title) if heading else ""
+        h = '<div class=%s>%s%s</div>' % ('"title side"' if side else "title", esc(title), side) if heading else ""
         return page(title, b + h + m + inner, active, one=True)
 
-    def nav_row(icon, name, st, href):
-        return ('<a class="srow wrap" href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span>%s</span></span>'
-                '<span class=go>&rsaquo;</span></a>') % (esc(href), svg(icon), esc(name), esc(st))
+    def nav_row(icon, name, st, href, cls=""):
+        return ('<a class="srow wrap" href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span%s>%s</span></span>'
+                '<span class=go>&rsaquo;</span></a>') % (esc(href), svg(icon), esc(name), ' class="%s"' % cls if cls else "", esc(st))
 
     def sel(name, items, cur, extra=""):
         return '<select name="%s" %s>%s</select>' % (name, extra, "".join(
@@ -52,7 +52,7 @@ def routes(app, page, esc, font_name):
     def banners():
         out = ""
         if s["admin_password"] in STARTING_PASSWORDS:
-            out += '<div class="banner warn"><a href=/wifi/password><b>Change the password</b></a></div>'
+            out += '<div class="banner warn"><a href=/settings/password><b>Change the board password</b></a></div>'
         u = app.updater
         if u.available() and not u.trial:
             out += '<div class="banner uup"><a href=/updates><b>Version %s is available</b></a></div>' % esc(u.latest["version"])
@@ -95,13 +95,13 @@ def routes(app, page, esc, font_name):
                       '<button>Remove message now</button></form>')
         on, can = bool(app.engine.playing), app.playing.available()
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
-            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify now playing</button></form>'
+            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
                        '<select name=how id=how onchange="this.form.submit()">%s</select></form></div>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
         elif can:
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
-                       '<button>Show Spotify now playing</button></form>')
+                       '<button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>')
         fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
         if fb:
             remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'
@@ -156,18 +156,32 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
         it = app.scheduled.get(req.arg("edit", "")) if req.arg("edit", "") else None
         font, size, colour = messages.clean(*((it["font"], it["size"], it["colour"]) if it else (s["msg_font"], s["msg_size"], s["msg_colour"])), media_dir=app.media_dir)
         hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
-        in_n, in_unit = 15, "minutes"
-        vesta = (it.get("as") if it else s["msg_as"]) == "vesta"
+        in_n, in_unit, when, now = 15, "minutes", "in", time.time()
+        half = time.localtime(now + 1800 - now % 1800)                          # "At" starts at the next half hour
+        at_t, at_day = time.strftime("%H:%M", half), "1" if half[:3] != time.localtime(now)[:3] else "0"
+        recent = app.recent.list()
+        if not it and req.arg("again", "").isdigit() and int(req.arg("again")) < len(recent):      # one of the recent messages, to send again
+            again = recent[int(req.arg("again"))]
+            text = again["text"]
+            font, size, colour = messages.clean(again.get("font"), again.get("size"), again.get("colour"), media_dir=app.media_dir)
+        else:
+            again, text = None, it["text"] if it else ""
+        old = it or again
+        vesta = (old.get("as") if old else s["msg_as"]) == "vesta"
         flap, strategy = bool(s["flip_effect"]), s["msg_strategy"]
         vmin = int(s["hold_min"] or 10)
-        if it:
-            hs = int(it["hold_s"])
+        if old:
+            hs = int(old.get("hold_s", 1800))
             hold_n, hold_unit = (30, "forever") if hs <= 0 else ((hs // 3600, "hours") if hs % 3600 == 0 else (max(1, hs // 60), "minutes"))
-            left = max(60, it["at"] - time.time())
-            in_n, in_unit = (max(1, int(round(left / 3600.0))), "hours") if left >= 5400 else (max(1, int(round(left / 60.0))), "minutes")
             if vesta:
-                flap, strategy, vmin = bool(it.get("flap", True)), it.get("strategy", strategy), max(1, hs // 60)
+                flap, strategy, vmin = bool(old.get("flap", True)), old.get("strategy", strategy), max(1, hs // 60)
                 hold_n, hold_unit = int(s["msg_hold_n"] or 30), s["msg_hold_unit"]
+        if it:
+            left = max(60, it["at"] - now)
+            in_n, in_unit = (max(1, int(round(left / 3600.0))), "hours") if left >= 5400 else (max(1, int(round(left / 60.0))), "minutes")
+            days = [i for i in (0, 1) if time.localtime(it["at"])[:3] == day_after(now, i)[:3]]
+            if days:                             # today or tomorrow: the exact time it is waiting for
+                when, at_t, at_day = "at", time.strftime("%H:%M", time.localtime(it["at"])), str(days[0])
         if strategy not in note.STANDARD:
             strategy = note.STANDARD[0]
         waiting = len(app.scheduled.list())
@@ -180,7 +194,7 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
 <div class=two>%(colour)s<label><span>Display message for</span><span class=pair>%(hn)s%(hu)s</span></label></div>
 </div>
 <div id=vb hidden>
-<label class=drow><b>Virtual flip flaps</b><input type=checkbox name=flap value=1%(flap)s></label>
+<div class=drow><b>Virtual flip flaps</b><input type=hidden name=flap value=%(flap)s</button></div>
 <div class=two><label><span>Transition</span>%(strategy)s</label><label><span>Show a message for</span>%(vmin)s</label></div>
 </div>
 <div class=mled id=ml style="aspect-ratio:%(ratio)s"><img id=mp alt="Preview"></div>
@@ -188,13 +202,14 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
 <div class=two2><button type=button class="send sec" id=sl>Schedule</button><button type=button class=send id=sb>Send now</button></div></div>
 <div class=shade id=sh hidden></div>
 <div class=sheet id=st hidden><div class=title>When to send</div>
-<div class=two><label><span>Send</span>%(when)s</label><label><span>&nbsp;</span>%(inn)s</label><label><span>&nbsp;</span>%(inu)s</label></div>
+<div class=two><label><span>Send</span>%(when)s</label><label class=w-in><span>&nbsp;</span>%(inn)s</label><label class=w-in><span>&nbsp;</span>%(inu)s</label>
+<label class=w-at><span>&nbsp;</span><input type=time name=at_t value="%(att)s"></label><label class=w-at><span>&nbsp;</span>%(atd)s</label></div>
 <button class=send>Schedule</button></div>
 <div class=sheet id=hs hidden><div class=title>DMD or Vestaboard</div>
 <p><b>DMD</b> shows a message of up to %(maxt)d characters in the colour you choose. A long one scrolls.</p>
 <p><b>Vestaboard</b> shows a white message on a virtual flip-flap board, up to 3 rows of 15 characters.</p>
 <button type=button class=wide id=hc>Close</button></div>
-</form>
+</form>%(recs)s
 <script>(function(){var f=document.getElementById("mf"),b=document.getElementById("sb"),sheet=document.getElementById("st"),
 shade=document.getElementById("sh"),img=document.getElementById("mp"),box=document.getElementById("ml"),t,held=false,pw=%(pw)d,ph=%(ph)d,d,
 ta=f.elements.text,good=ta.value;
@@ -218,7 +233,13 @@ var cb=document.getElementById("cb"),cm=document.getElementById("cm");
 cb.onclick=function(){cm.hidden=!cm.hidden};
 Array.prototype.forEach.call(cm.children,function(o){o.onclick=function(){f.elements.colour.value=o.dataset.v;
 cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});
-function open(){if(!f.reportValidity())return;sheet.hidden=false;shade.hidden=false}
+/* the board's own clock, in minutes after midnight, so that a time that has passed today means tomorrow */
+var clock=%(clock)d,t0=Date.now(),wh=f.elements.when,at=f.elements.at_t,day=f.elements.at_day;
+function past(){var m=/^(\\d+):(\\d+)/.exec(at.value);return m&&m[1]*60+ +m[2]<=clock+(Date.now()-t0)/60000}
+function when(){[].forEach.call(f.querySelectorAll(".w-in,.w-at"),function(l){l.classList.toggle("hide",l.className.indexOf("w-"+wh.value)<0)});
+at.required=wh.value=="at";if(day.value=="0"&&past())day.value="1"}
+wh.onchange=day.onchange=when;at.onchange=function(){day.value=past()?"1":"0"};when();
+function open(){if(!f.reportValidity())return;when();sheet.hidden=false;shade.hidden=false}
 function now(){if(!f.reportValidity())return;f.elements.when.value="now";f.submit()}
 b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent="Schedule"},500)};
 b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent="Send now";open()}else now()};
@@ -228,28 +249,60 @@ b.oncontextmenu=function(){return false};
 b.onkeydown=function(e){if(e.key=="Enter"||e.key==" "){e.preventDefault();now()}};
 var help=document.getElementById("hs");
 document.getElementById("hi").onclick=function(){help.hidden=false;shade.hidden=false};
-document.getElementById("hc").onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true};
+document.getElementById("hc").onclick=shade.onclick=function(){sheet.hidden=help.hidden=shade.hidden=true;if(rs)rs.hidden=true};
+var rs=document.getElementById("rs"),rb=document.getElementById("rb");
+if(rb){rb.onclick=function(){rs.hidden=false;shade.hidden=false};document.getElementById("rc").onclick=function(){
+fetch("/message/forget",{method:"POST",credentials:"same-origin"}).then(function(r){if(!r.ok)throw 0;rs.hidden=shade.hidden=true;rb.style.visibility="hidden"}).catch(function(){location.reload()})}}
 mode()})()</script>""") % {
-            "edit": esc(it["id"]) if it else "", "text": esc(it["text"]) if it else "",
+            "edit": esc(it["id"]) if it else "", "text": esc(text),
+            "recs": ('<div class=sheet id=rs hidden><div class=title>Recent messages</div><div class=stack>%s</div>'
+                     '<button type=button class=wide id=rc>Clear recent messages</button></div>' % "".join(
+                         '<a class=srow href="/message?again=%d"><span class=tx><b>%s</b></span><span class=go>&rsaquo;</span></a>' % (i, esc(r["text"]))
+                         for i, r in enumerate(recent))) if recent else "",
+            "att": at_t, "atd": sel("at_day", (("0", "Today"), ("1", "Tomorrow")), at_day),
+            "clock": time.localtime(now)[3] * 60 + time.localtime(now)[4],
             "asd": "" if vesta else " checked", "asv": " checked" if vesta else "",
-            "flap": " checked" if flap else "",
+            "flap": '1><button type=button class="oo on">ON' if flap else '0><button type=button class="oo off">OFF',
             "strategy": sel("strategy", [(k, note.STANDARD_NAMES[k]) for k in note.STANDARD], strategy),
             "vmin": sel("vmin", [(v, "%d minute%s" % (v, "" if v == 1 else "s")) for v, _l in numbers(vmin)], vmin),
             "font": sel("font", messages.font_choices(app.media_dir), font), "size": sel("size", messages.SIZES, size),
             "colour": colour_select(colour), "hn": sel("hold_n", numbers(hold_n), hold_n), "hu": sel("hold_unit", HOLD_UNITS, hold_unit),
             "i": '<button type=button class=ibtn id=hi aria-label="About DMD and Vestaboard">%s</button>' % svg("info"), "maxt": messages.MAX_TEXT,
             "ratio": ratio(), "waiting": waiting, "max": messages.MAX_WAITING,
-            "when": sel("when", (("in", "In"), ("now", "Now")), "in"), "inn": sel("in_n", numbers(in_n), in_n),
+            "when": sel("when", (("in", "In"), ("at", "At"), ("now", "Now")), when), "inn": sel("in_n", numbers(in_n), in_n),
             "inu": sel("in_unit", (("minutes", "minutes"), ("hours", "hours")), in_unit),
             "pw": app.size[0], "ph": app.size[1]}
         msg = "Five messages are already waiting" if req.arg("full") else ""
-        return frame("Display a message", ("/", "Home"), body, msg=msg)
+        return frame("Display a message", ("/", "Home"), body, msg=msg,
+                     side="<button type=button class=recb id=rb>Recent</button>" if recent else "")
 
     def _int(v, default, lo, hi):
         try:
             return max(lo, min(hi, int(float(v))))
         except (TypeError, ValueError):
             return default
+
+    def day_after(t, days):
+        lt = time.localtime(t)
+        return time.localtime(time.mktime((lt[0], lt[1], lt[2] + days, 12, 0, 0, 0, 0, -1)))
+
+    def send_time(form):
+        """When a scheduled message is due: in so many minutes or hours, or at a time today or tomorrow."""
+        now = time.time()
+        if form.get("when") == "at":
+            h, _, m = form.get("at_t", "").partition(":")
+            if h.isdigit() and m[:2].isdigit() and int(h) < 24 and int(m[:2]) < 60:
+                for days in (1,) if form.get("at_day") == "1" else (0, 1):       # a time that has passed today means tomorrow
+                    d = day_after(now, days)
+                    at = time.mktime((d[0], d[1], d[2], int(h), int(m[:2]), 0, 0, 0, -1))
+                    if at > now:
+                        return at
+        return now + _int(form.get("in_n"), 15, 1, 999) * UNIT_S.get(form.get("in_unit", "minutes"), 60)
+
+    def message_forget(req):
+        if req.method == "POST":
+            app.recent.clear()
+        return ("redirect", "/message")
 
     def message_send(req):
         if req.method != "POST":
@@ -259,8 +312,8 @@ mode()})()</script>""") % {
             return ("redirect", "/message")
         font, size, colour = messages.clean(req.form.get("font"), req.form.get("size"), req.form.get("colour"), app.media_dir)
         edit = req.form.get("edit", "")
-        later = req.form.get("when") == "in"
-        at = time.time() + _int(req.form.get("in_n"), 15, 1, 999) * UNIT_S.get(req.form.get("in_unit", "minutes"), 60)
+        later = req.form.get("when") in ("in", "at")
+        at = send_time(req.form)
         if req.form.get("as") == "vesta":
             # As a Vestaboard (2.6.0): 3 rows of 15 tiles, flap flips or not, one of its six transitions.
             if not note.fits(text):
@@ -269,6 +322,7 @@ mode()})()</script>""") % {
             strategy = req.form.get("strategy") if req.form.get("strategy") in note.STANDARD else note.STANDARD[0]
             vmin = _int(req.form.get("vmin"), 10, 1, 999)
             s.update({"msg_as": "vesta", "flip_effect": flap, "msg_strategy": strategy, "hold_min": vmin})
+            app.recent.add({"text": text, "as": "vesta", "flap": flap, "strategy": strategy, "hold_s": vmin * 60})
             if later:
                 if not app.scheduled.add(text, font, size, colour, vmin * 60, at, replace=edit or None,
                                          extra={"as": "vesta", "flap": flap, "strategy": strategy}):
@@ -283,6 +337,7 @@ mode()})()</script>""") % {
         n = _int(req.form.get("hold_n"), 30, 1, 999)
         hold_s = 0 if unit == "forever" else n * UNIT_S[unit]
         s.update({"msg_as": "dmd", "msg_font": font, "msg_size": size, "msg_colour": colour, "msg_hold_n": n, "msg_hold_unit": unit})
+        app.recent.add({"text": text, "font": font, "size": size, "colour": colour, "hold_s": hold_s})
         if later:
             if not app.scheduled.add(text, font, size, colour, hold_s, at, replace=edit or None):
                 return ("redirect", "/message?full=1")
@@ -346,7 +401,8 @@ mode()})()</script>""") % {
         probs = len(diagnostics.problems(app))
         font, size = clockfonts.picked(s)
         colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
-        rows = nav_row("clock", "Clock setup", "%s %d · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h"),
+        rows = nav_row("clock", "Clock setup", "%s %d · %s · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h",
+                                                                          s["timezone"].split("/")[-1].replace("_", " ")),
                        "/display/clock")
         rows += nav_row("mini", "Mini clock setup", CLOCK_SIZES[s["corner_clock_size"]] if s["always_clock"] else "Off", "/settings/miniclock")
         rows += nav_row("slide", "Board setup", "Brightness %d%% · Dark period %s" % (
@@ -358,7 +414,9 @@ mode()})()</script>""") % {
                         else "%d thing%s to look at" % (probs, "" if probs == 1 else "s"), "/diag")
         rows += nav_row("star", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
                         if s["splash_on"] else "Off", "/settings/splash")
-        return frame("Settings", None, "<div class=stack>%s</div>" % rows, "/settings")
+        starting = s["admin_password"] in STARTING_PASSWORDS
+        rows += nav_row("lock", "Board password", "Still the starting one" if starting else "Set", "/settings/password", "st-bad" if starting else "")
+        return frame("Settings", None, '<div class="stack eight">%s</div>' % rows, "/settings")
 
     def miniclock(req):
         """The small clock at the top right of feeds and animations."""
@@ -370,9 +428,9 @@ mode()})()</script>""") % {
                 return ("redirect", here)
             if req.form.get("size") in CLOCK_SIZES:
                 s.update({"corner_clock_size": req.form["size"]})
-            return ("redirect", "/settings")
-        body = ('<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>'
-                '<div class=actbar><button class=send>Save</button></div></form>') % (
+            return ("redirect", here)
+        body = ('<div class=stack>%s</div><form method=post action=%s class="f now"><label><span>Mini clock size</span>%s</label>'
+                '</form>') % (
             switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
             sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]))
         return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings")
@@ -384,17 +442,16 @@ mode()})()</script>""") % {
                     s.update({"splash_on": not s["splash_on"]})
             else:
                 s.update({"splash_secs": _int(req.form.get("splash_secs"), 3, 1, 10)})
-                return ("redirect", "/settings")
             return ("redirect", "/settings/splash")
-        body = ('<div class=stack>%s</div><form method=post action=/settings/splash class=f><label><span>Seconds</span>%s</label>'
-                '<div class=actbar><button class=send>Save</button></div></form>') % (
+        body = ('<div class=stack>%s</div><form method=post action=/settings/splash class="f now"><label><span>Seconds</span>%s</label>'
+                '</form>') % (
             switch_row("Splash screen", "/settings/splash", "splash", bool(s["splash_on"]), "/settings/splash"),
             sel("splash_secs", [(v, str(v)) for v in SPLASH_SECONDS], int(s["splash_secs"])))
         return frame("Splash screen", ("/settings", "Settings"), body, "/settings")
 
     return {
         "/": (home, False), "/api/playing": (api_playing, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
-        "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
+        "/message": (message, False), "/message/send": (message_send, False), "/message/forget": (message_forget, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False), "/football": (football_action, False),
         "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),

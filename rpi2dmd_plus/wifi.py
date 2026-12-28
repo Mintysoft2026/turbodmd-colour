@@ -179,7 +179,7 @@ class Wifi:
                     with open(f, "w") as fh:
                         fh.write("ssid=%s\npassword=(used)\ncountry=%s\n# %s\n" % (
                             vals["ssid"], vals.get("country", ""),
-                            "Joined OK" if ok else "Could not join: check the name and password, then type the password again above"))
+                            "Joined OK" if ok else "Could not join: check the Wi-Fi name and Wi-Fi password, then type the Wi-Fi password again above"))
                 except OSError:
                     pass
         f = boot_file("wifi-setup")
