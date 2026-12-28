@@ -13,7 +13,7 @@ from rpi2dmd_plus import media, screens, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.media import Library
 
-SAVED_BY_2_13_0 = os.path.join(os.path.dirname(__file__), "data", "settings-saved-by-2.13.0.json")
+SAVED_BY_2_14_0 = os.path.join(os.path.dirname(__file__), "data", "settings-saved-by-2.14.0.json")
 SIZE = (128, 32)
 
 
@@ -44,13 +44,13 @@ def lib(tmp_path):
     return lb
 
 
-@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.13.0"])
+@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.14.0"])
 def app(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
     (d / "media" / "gif" / "Show").mkdir(parents=True)
     if request.param:
-        shutil.copy(SAVED_BY_2_13_0, str(d / "settings.json"))
+        shutil.copy(SAVED_BY_2_14_0, str(d / "settings.json"))
     for i in range(6):
         gif(d / "media" / "gif" / "Show" / ("G%d.gif" % i), seed=i)
     a = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
