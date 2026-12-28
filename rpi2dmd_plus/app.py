@@ -19,6 +19,7 @@ from .sessions import Sessions
 from .settings import Settings
 from .timers import Timers
 from .updates import Updater
+from .webuse import WebUse
 from .wifi import Wifi
 
 class App:
@@ -55,6 +56,7 @@ class App:
         self.ha = HomeAssistant(self)
         self.wifi = Wifi(self) if not simulate else _NoWifi()
         self.updater = Updater(self, root)
+        self.webuse = WebUse(self)
         self.ip = ""
         self.web_ok = False
         self.web_port = web_port          # api_port: the Vestaboard message service on port 7000 was removed in 2.6.0
@@ -89,6 +91,7 @@ class App:
         self.mqtt.start()
         self.ha.start()
         self.wifi.start()
+        self.webuse.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
         self.log.add("Web pages on port %d, panel %dx%d (%s)" % (
             self.web_port, self.size[0], self.size[1], self.backend.name))

@@ -93,6 +93,16 @@ def pw_field(name, label, autocomplete, size=16, placeholder=""):
         label, esc(name), size, autocomplete, esc(placeholder), SHOW_JS)
 
 
+def live_picture():
+    """Keeps the picture of the panel (id=pv) up to date. The board sends one only when it has changed, at one dot
+    per light (the page draws the dots large), and is not asked again before it has answered."""
+    return """<script>(function(){var i=document.getElementById("pv"),seen="",busy=false;
+setInterval(function(){if(busy||document.hidden)return;busy=true;var c=new AbortController(),t=setTimeout(function(){c.abort()},5000);
+fetch("/preview.png?scale=1&seen="+seen,{cache:"no-store",credentials:"same-origin",signal:c.signal}).then(function(r){if(r.status!=200)return;
+return r.blob().then(function(b){var u=URL.createObjectURL(b);i.onload=i.onerror=function(){URL.revokeObjectURL(u)};i.src=u;seen=r.headers.get("X-Picture")||""})})
+.catch(function(){}).then(function(){clearTimeout(t);busy=false})},700)})()</script>"""
+
+
 def login_page(user, msg="", warn=True):
     body = ""
     if msg:
@@ -327,7 +337,11 @@ Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
 
     # ---------------- small JSON and picture endpoints ----------------
     def preview(req):
-        return ("raw", 200, app.backend.last_png(int(req.query.get("scale", 6) or 6)), "image/png", {})
+        """?seen=<X-Picture of the picture the page has>: 204 and no picture while it is still the same one."""
+        sign = app.backend.last_sign()
+        if req.query.get("seen") == sign:
+            return ("raw", 204, "", "image/png", {"X-Picture": sign})
+        return ("raw", 200, app.backend.last_png(int(req.query.get("scale", 6) or 6)), "image/png", {"X-Picture": sign})
 
     def api_state(req):
         return {"brightness": app.bright.current(), "display": app.engine.display_mode(), "showing": app.engine.showing(),
