@@ -12,18 +12,18 @@ from PIL import Image
 
 from rpi2dmd_plus import clockfonts, engine as engine_mod, football, messages, screens, system
 from rpi2dmd_plus.app import App
-from test_next_animation import SAVED_BY_2_13_0, gif
+from test_next_animation import SAVED_BY_2_14_0, gif
 
 T0 = 1798459170.0                 # 28 Dec 2026, half a minute before a new minute
 
 
-@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.13.0"])
+@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.14.0"])
 def app(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
     (d / "media" / "gif" / "Show").mkdir(parents=True)
     if request.param:
-        shutil.copy(SAVED_BY_2_13_0, str(d / "settings.json"))
+        shutil.copy(SAVED_BY_2_14_0, str(d / "settings.json"))
     a = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
     a.settings.update({"transition": "fade", "football_on": False, "dark_on": False})
     a.engine.startup = None
