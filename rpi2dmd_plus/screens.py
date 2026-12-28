@@ -99,6 +99,11 @@ class Screen:
     def frame(self, ms):
         return self.blank()
 
+    def still(self, ms):
+        """Everything the picture at ms is made from: while this stays the same, the picture does, and it is
+        not drawn again. None = moving, or not known: draw it every time."""
+        return None
+
 
 # ---------------- clock and date (original look: TTF font, pattern fill, background) ----------------
 _locale_set = [None]
@@ -189,6 +194,9 @@ class ClockScreen(TextStyleScreen):
         img.paste(clockfonts.fill(self.colour, m.size, ms), ((self.W - m.width) // 2, (self.H - m.height) // 2), m)
         return img
 
+    def still(self, ms):
+        return None if clockfonts.moving(self.colour) else clockfonts.time_text(self.h24)
+
 
 class GifScreen(Screen):
     name = "animation"
@@ -209,6 +217,9 @@ class GifScreen(Screen):
         if not self.frames:
             return self.blank()
         return self.frames.at(int(ms * self.speed))
+
+    def still(self, ms):
+        return id(self.frames.at(int(ms * self.speed))) if self.frames else 0        # the frames are kept as long as the screen is
 
 
 # ---------------- start-up, Wi-Fi setup, progress ----------------
@@ -390,6 +401,9 @@ class NoteScreen(Screen):
             self._cache = {k: note.render(b, self.size, self.text_rgb, self.grey, self.hinge, seams)}
         return self._cache[k]
 
+    def still(self, ms):
+        return self.board_at(ms)[1]
+
 
 class ScrollScreen(Screen):
     """A message too long for the 3 x 15 grid scrolls across in big letters."""
@@ -538,6 +552,9 @@ class FootballScreen(InfoScreen):
     def __init__(self, app):
         super().__init__(app, "football", None)
 
+    def still(self, ms):
+        return int(ms // (football.PAGE_S * 1000)), repr(self.app.live.football_panel())
+
     def frame(self, ms):
         img = self.blank()
         rows, dimmed = self.app.live.football_panel()
@@ -590,6 +607,10 @@ class CountdownScreen(InfoScreen):
         big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "%d DAYS" % d
         draw_text(img, big, 0, 14, c.text, 2 if len(big) <= 10 else 1, align=1)
         return img
+
+    def still(self, ms):
+        s = self.app.settings
+        return s["countdown_name"], countdown_days(s["countdown_date"])
 
 
 def fit_name(label, short, room):
@@ -651,6 +672,10 @@ class FeedScreen(InfoScreen):
         if lo is None or hi is None or hi <= lo:
             return None
         return max(0.0, min(1.0, (v - lo) / float(hi - lo)))
+
+    def still(self, ms):
+        now = time.time()                     # the readings themselves were picked when the screen was made
+        return min(self.pages - 1, int(ms // self.page_ms)), tuple(self.app.feed.stale(p, now) for p in self.pieces)
 
     def frame(self, ms):
         img = self.blank()

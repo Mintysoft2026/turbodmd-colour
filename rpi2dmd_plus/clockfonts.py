@@ -151,6 +151,11 @@ def fill(colour, size, ms=0):
     return Image.new("RGB", size, RED)
 
 
+def moving(colour):
+    """True for the one colour that changes by itself."""
+    return any(k == colour and how == "across" for k, _n, _stops, how in COLOURS)
+
+
 def swatch(colour):
     """A CSS background that shows the colour in a drop-down."""
     for k, _n, stops, how in COLOURS:

@@ -3,6 +3,7 @@
 import io
 import shlex
 import threading
+import time
 import zlib
 
 from PIL import Image
@@ -91,10 +92,16 @@ class MatrixBackend(Backend):
         self.size = (self.matrix.width, self.matrix.height)
         self._last = Image.new("RGB", self.size)
         self._applied = -1
+        self._sent = (None, None, 0.0)          # what is on the panel: the dots, the brightness and when
 
     def show(self, img, brightness):
         super().show(img, brightness)
         b = max(0, min(100, int(brightness)))
+        # the library keeps the LEDs lit by itself, so the same picture is only sent again once a second
+        dots = img.convert("RGB").tobytes() if b else b""
+        now = time.monotonic()
+        if (dots, b) == self._sent[:2] and now - self._sent[2] < 1:
+            return
         if b == 0:
             self.canvas.Clear()                     # 0% = panel dark
         else:
@@ -104,6 +111,7 @@ class MatrixBackend(Backend):
             self.canvas.brightness = b
             self.canvas.SetImage(img if img.mode == "RGB" else img.convert("RGB"))
         self.canvas = self.matrix.SwapOnVSync(self.canvas)
+        self._sent = (dots, b, now)
 
     def close(self):
         try:
