@@ -3,6 +3,7 @@
 import io
 import shlex
 import threading
+import zlib
 
 from PIL import Image
 
@@ -25,6 +26,12 @@ class Backend:
         with self._lock:
             self._last = img
             self.brightness = brightness
+
+    def last_sign(self):
+        """The same for the same picture, so that a page is not sent one it already has."""
+        with self._lock:
+            img = self._last
+        return "%08x" % zlib.crc32(img.convert("RGB").tobytes())
 
     def last_png(self, scale=6):
         with self._lock:

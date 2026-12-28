@@ -4,6 +4,8 @@ People sign in on the board's own sign-in page and the browser keeps a pass (see
 Programs can still send the user name and password with each request (HTTP Basic)."""
 import base64
 import errno
+import functools
+import gzip
 import hmac
 import json
 import os
@@ -20,6 +22,14 @@ from . import pages
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 MAX_FORM = 2 * 1024 * 1024
 MAX_UPLOAD = 1024 * 1024 * 1024
+
+
+@functools.lru_cache(maxsize=32)
+def static_file(path):
+    """A file of this version (they never change while the app runs) and, for text, its compressed copy."""
+    with open(path, "rb") as f:
+        body = f.read()
+    return body, gzip.compress(body, 9, mtime=0) if path.endswith((".css", ".js")) else None
 
 
 class Request:
@@ -46,6 +56,7 @@ def make_handler(app):
     class H(BaseHTTPRequestHandler):
         server_version = "TurboDMD-Colour"
         protocol_version = "HTTP/1.1"
+        disable_nagle_algorithm = True        # an answer goes out at once, not after the phone has confirmed its first part
 
         def log_message(self, *a):
             pass
@@ -55,12 +66,13 @@ def make_handler(app):
             if isinstance(body, str):
                 body = body.encode("utf-8")
             self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
+            if code != 204:                       # 204 is "nothing to send"
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
             for k, v in {"Cache-Control": "no-store", **(headers or {})}.items():      # one Cache-Control, never two
                 self.send_header(k, v)
             self.end_headers()
-            if self.command != "HEAD":
+            if self.command != "HEAD" and body:
                 self.wfile.write(body)
 
         def redirect(self, where):
@@ -157,6 +169,8 @@ def make_handler(app):
                 setup_open = public == "setup" and app.wifi.ap
                 if not (public is True or guest or setup_open or self.authed()):
                     return self.ask_password(method)
+                if method != "GET":
+                    app.webuse.used()
                 if method == "PUT":
                     return self.upload(req)
                 if method == "POST":
@@ -171,6 +185,8 @@ def make_handler(app):
                     return self.send(code, body, ctype, hdrs)
                 if isinstance(out, (dict, list)):
                     return self.send(200, json.dumps(out), "application/json")
+                if "auto=1" not in self.headers.get("Cookie", ""):      # Home loads itself again when its buttons change
+                    app.webuse.used()             # a whole page: somebody opened it
                 return self.send(200, out)
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -247,8 +263,13 @@ def make_handler(app):
                 return self.send(404, "not found", "text/plain")
             ctype = {"css": "text/css", "js": "application/javascript", "png": "image/png", "webp": "image/webp",
                      "svg": "image/svg+xml"}.get(p.rsplit(".", 1)[-1], "application/octet-stream")
-            with open(p, "rb") as f:
-                self.send(200, f.read(), ctype, {"Cache-Control": "max-age=31536000, immutable" if keep else "max-age=3600"})
+            headers = {"Cache-Control": "max-age=31536000, immutable" if keep else "max-age=3600"}
+            body, small = static_file(p)
+            if small:
+                headers["Vary"] = "Accept-Encoding"
+                if "gzip" in self.headers.get("Accept-Encoding", ""):
+                    body, headers["Content-Encoding"] = small, "gzip"
+            self.send(200, body, ctype, headers)
 
         def icon(self):
             # your own home-screen icon, if you put one in the media folder; else the built-in one

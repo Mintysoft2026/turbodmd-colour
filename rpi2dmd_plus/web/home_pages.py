@@ -6,6 +6,7 @@ import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
 from .feeds_pages import BUILTIN, already, set_undo, svg, undo_bar
+from .pages import live_picture
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
@@ -83,9 +84,7 @@ def routes(app, page, esc, font_name):
         return out
 
     def home(req):
-        pv = ('<img id=pv class=hpv style="aspect-ratio:%s" src="/preview.png" alt="What the panel shows">'
-              '<script>setInterval(function(){var i=document.getElementById("pv");if(i&&!document.hidden)'
-              'i.src="/preview.png?"+Date.now()},700)</script>') % ratio()
+        pv = ('<img id=pv class=hpv style="aspect-ratio:%s" src="/preview.png?scale=1" alt="What the panel shows">') % ratio() + live_picture()
         rows = nav_row("list", "Display order", order.summary(s["order"]), "/display/order")
         rows += nav_row("grid", "Feeds", feeds_summary(), "/feeds")
         rows += nav_row("news", "Display a message", "%d waiting" % len(app.scheduled.list()) if app.scheduled.list() else "", "/message")
@@ -97,7 +96,7 @@ def routes(app, page, esc, font_name):
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
             remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
-                       '<select name=how id=how onchange="this.form.submit()">%s</select></form></div>') % "".join(
+                       '<select name=how id=how onchange="this.form.requestSubmit?this.form.requestSubmit():this.form.submit()">%s</select></form></div>') % "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
         elif can:
             remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
@@ -112,7 +111,7 @@ def routes(app, page, esc, font_name):
 function heard(ok){if(!E("pv"))return;miss=ok?0:miss+1;var away=miss>2;E("off").hidden=!away;if(E("hst"))E("hst").hidden=away;E("pv").style.opacity=away?.35:""}
 setInterval(function(){if(document.hidden)return;var c=new AbortController(),t=setTimeout(function(){c.abort()},3500);
 fetch("/api/playing",{cache:"no-store",signal:c.signal}).then(function(r){clearTimeout(t);heard(true);if(r.status==401){location.reload();return}
-return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d.st!="%s"))location.reload()})},function(){heard(false)}).catch(function(){})},4000)})()</script>""") % (
+return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d.st!="%s")){document.cookie="auto=1;max-age=5;path=/";location.reload()}})},function(){heard(false)}).catch(function(){})},4000)})()</script>""") % (
             "true" if on else "false", "true" if can else "false", fb, st)
         return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + state_line(st) + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
@@ -240,7 +239,7 @@ function when(){[].forEach.call(f.querySelectorAll(".w-in,.w-at"),function(l){l.
 at.required=wh.value=="at";if(day.value=="0"&&past())day.value="1"}
 wh.onchange=day.onchange=when;at.onchange=function(){day.value=past()?"1":"0"};when();
 function open(){if(!f.reportValidity())return;when();sheet.hidden=false;shade.hidden=false}
-function now(){if(!f.reportValidity())return;f.elements.when.value="now";f.submit()}
+function now(){if(!f.reportValidity())return;f.elements.when.value="now";f.requestSubmit?f.requestSubmit():f.submit()}
 b.onpointerdown=function(){held=false;clearTimeout(t);t=setTimeout(function(){held=true;b.textContent="Schedule"},500)};
 b.onpointerup=function(){clearTimeout(t);if(held){held=false;b.textContent="Send now";open()}else now()};
 b.onpointerleave=b.onpointercancel=function(){clearTimeout(t);held=false;b.textContent="Send now"};
@@ -398,7 +397,7 @@ mode()})()</script>""") % {
 
     # ---------------- Settings ----------------
     def settings_menu(req):
-        probs = len(diagnostics.problems(app))
+        probs = len(diagnostics.problems(app, now=False))
         font, size = clockfonts.picked(s)
         colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
         rows = nav_row("clock", "Clock setup", "%s %d · %s · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h",

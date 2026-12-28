@@ -137,6 +137,11 @@ def wifi_signal():
     return (ssid.group(1).strip() if ssid else None), (int(sig.group(1)) if sig else None)
 
 
+def wifi_power_save(on):
+    """Let the Wi-Fi rest between messages, or keep it awake. True if the Wi-Fi took it."""
+    return run(["iw", "dev", "wlan0", "set", "power_save", "on" if on else "off"], 5)[0] == 0
+
+
 def hostname():
     return socket.gethostname()
 

@@ -185,6 +185,8 @@ class Settings:
     def __init__(self, path):
         self.path = path
         self._lock = threading.RLock()
+        self._file_lock = threading.Lock()     # held while the file is written; never taken while holding _lock for long
+        self._asked = self._written = 0        # which save is on the card
         self._data = copy.deepcopy(DEFAULTS)
         self._listeners = []
         self.migrated = []            # plain-word notes on what load() changed, for the event log
@@ -235,7 +237,7 @@ class Settings:
     def replace_and_freeze(self, data):
         """Write these settings to the file as they are and write nothing after that: the app
         is about to restart into the older version they belong to."""
-        with self._lock:
+        with self._file_lock:
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:
                 json.dump(data, f, indent=1, sort_keys=True)
@@ -378,16 +380,23 @@ class Settings:
             d["update_url"] = DEFAULTS["update_url"]          # the project was renamed TurboDMD Colour
 
     def save(self):
+        """Returns once the settings are safely on the card. The display reads settings for every
+        picture, so they stay readable while the card, which can be slow, is being written."""
         with self._lock:
-            if self._frozen:
+            text = json.dumps(self._data, indent=1, sort_keys=True)
+            self._asked += 1
+            mine = self._asked
+        with self._file_lock:
+            if self._frozen or self._written > mine:      # a later save, which holds this one too, is already there
                 return
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:
-                json.dump(self._data, f, indent=1, sort_keys=True)
+                f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(tmp, self.path)
+            self._written = mine
             try:
                 os.chmod(self.path, 0o600)    # holds passwords and keys
             except OSError:
@@ -407,8 +416,8 @@ class Settings:
             changed = {k: v for k, v in changes.items() if self._data.get(k) != v}
             self._data.update(changes)
             self._fix()
-            if save:
-                self.save()
+        if save:
+            self.save()
         if changed:
             for fn in list(self._listeners):
                 try:
