@@ -1,4 +1,4 @@
-"""2.13.0, the rest of the usability review: recent messages, a message for an exact time, the weather's place
+"""2.13.0, the rest of the usability review: a message for an exact time, the weather's place
 by town or postcode, lists that keep still, a page for the board password, and choices kept without a Save.
 Tried on a brand-new board and on a board carrying the settings file that the published 2.12.0 wrote
 (tests/data/settings-saved-by-2.12.0.json). The buttons themselves are tried in a browser before a release."""
@@ -11,7 +11,7 @@ import urllib.error
 
 import pytest
 
-from rpi2dmd_plus import live, messages, system
+from rpi2dmd_plus import live, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web import feeds_pages
 from rpi2dmd_plus.web.server import WebServer
@@ -46,7 +46,6 @@ def test_an_upgrade_keeps_everything(b):
         old, s = json.load(open(SAVED_BY_2_12_0)), b.app.settings.snapshot()
         assert {k for k in old if s.get(k) != old[k]} <= {"written_by"}
         assert s["weather_place"] == "LEEDS" and s["dark_on"] is True and s["timezone"] == "Europe/Paris" and s["gif_off"] == ["Space"]
-    assert b.app.recent.list() == []
 
 
 # ---------------- Display a message ----------------
@@ -56,37 +55,19 @@ def send(b, text, **k):
     return b.post("/message/send", **form)
 
 
-def test_recent_messages(b):
-    assert "Recent" not in b.page("/message")
-    for t in ("One", "Two <b>&", "Three", "Four", "Five", "Six"):
-        send(b, t)
-    send(b, "Three", colour="red", font="arcade")                                  # the same words again: to the top, not twice
-    assert [i["text"] for i in b.app.recent.list()] == ["Three", "Six", "Five", "Four", "Two <b>&"]
+def test_recent_messages_are_gone(b):
+    """Removed again: nothing on the page, nothing kept, and what 2.13.0 and 2.14.0 kept is deleted."""
+    send(b, "Dinner is ready")
     page = b.page("/message")
-    assert ">Recent</button>" in page and "Two &lt;b&gt;&amp;" in page and "Two <b>&" not in page
-    again = b.page("/message?again=0")
-    assert re.search(r"<textarea[^>]*>Three</textarea>", again) and '<option value="arcade" selected>' in again
-    assert messages.Recent(b.app.recent.path).list() == b.app.recent.list()          # kept over a restart
-    for bad in ("9", "-1", "x", ""):
-        assert re.search(r"<textarea[^>]*></textarea>", b.page("/message?again=" + bad))
-    b.get("/message/forget")
-    assert len(b.app.recent.list()) == 5                                            # only a press clears them, not opening an address
-    b.post("/message/forget")
-    assert b.app.recent.list() == [] and "Recent" not in b.page("/message")
+    assert "Recent" not in page and "<div class=title>Display a message</div>" in page and "Dinner is ready" not in page
+    assert re.search(r"<textarea[^>]*></textarea>", b.page("/message?again=0")) and b.get("/message/forget")[0] == 404
+    assert not os.path.exists(os.path.join(b.app.state_dir, "recent.json"))
 
 
-def test_a_recent_vestaboard_message_keeps_its_look(b):
-    send(b, "Dinner", **{"as": "vesta", "flap": "0", "strategy": "row", "vmin": "15"})
-    page = b.page("/message?again=0")
-    assert "value=vesta checked" in page and 'name=flap value=0><button type=button class="oo off">' in page and '<option value="row" selected>' in page
-    assert '<option value="15" selected>15 minutes</option>' in page
-
-
-def test_a_damaged_recent_file_is_ignored(tmp_path):
-    p = tmp_path / "recent.json"
-    for bad in ("{", '{"a": 1}', '[1, {"text": 2}, {"text": ""}]'):
-        p.write_text(bad)
-        assert messages.Recent(str(p)).list() == []
+def test_the_kept_messages_are_deleted_on_an_upgrade(tmp_path):
+    (tmp_path / "recent.json").write_text('[{"text": "Private"}]')
+    App(str(tmp_path), str(tmp_path / "media"), simulate=True, root=str(tmp_path / "opt"))
+    assert not (tmp_path / "recent.json").exists()
 
 
 def test_a_message_for_an_exact_time(b):
