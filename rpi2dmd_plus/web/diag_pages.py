@@ -15,6 +15,7 @@ import threading
 from .. import APP_NAME, diagnostics, system
 from ..screens import PANEL_TESTS
 from .feeds_pages import svg
+from .pages import live_picture
 from .panel_pages import summary as panel_summary
 
 TESTS = [("colour", "Colour test", "", "")] + list(PANEL_TESTS) + [("logo", "Show logo", "", "")]
@@ -34,7 +35,7 @@ def routes(app, page, esc):
     DIAG = ("/diag", "Diagnostics")
 
     def menu(req):
-        n = len(diagnostics.problems(app))
+        n = len(diagnostics.problems(app, now=False))
         rows = nav_row("grid", "Panel tests", "", "/settings/tests")
         rows += nav_row("doc", "Status report", "%d thing%s to look at" % (n, "" if n == 1 else "s") if n else "No problems found",
                         "/diag/report", "st-bad" if n else "")
@@ -57,15 +58,15 @@ def routes(app, page, esc):
         cur = req.arg("t", "")
         opts = "".join('<option value="%s"%s data-ok="%s" data-bad="%s">%s</option>' % (
             k, " selected" if k == cur else "", esc(e), esc(f), esc(n)) for k, n, e, f in TESTS)
-        body = ('<img id=pv class=hpv style="aspect-ratio:%d/%d" src="/preview.png" alt="What the panel shows">' % app.size +
+        body = ('<img id=pv class=hpv style="aspect-ratio:%d/%d" src="/preview.png?scale=1" alt="What the panel shows">' % app.size +
                 '<form method=post action=/settings/tests class=f><label><span>Test (30 seconds)</span><select name=t id=tt>%s</select></label>'
                 '<p id=ok class=tnote></p><p id=bad class="dim tnote"></p><style>.tnote{font-size:14px;margin:6px 0}</style>'
                 '<div class=actbar><button class=wide form=stopf>Stop the test</button><button class=send>Start</button></div></form>'
                 '<form method=post action=/settings/tests id=stopf><input type=hidden name=t value=stop></form>'
                 '<script>(function(){var t=document.getElementById("tt");function f(){var o=t.options[t.selectedIndex].dataset;'
                 'document.getElementById("ok").textContent=o.ok?"You should see: "+o.ok:"";'
-                'document.getElementById("bad").textContent=o.bad?"If not: "+o.bad:""}t.onchange=f;f();'
-                'setInterval(function(){if(!document.hidden)document.getElementById("pv").src="/preview.png?"+Date.now()},700)})()</script>' % opts)
+                'document.getElementById("bad").textContent=o.bad?"If not: "+o.bad:""}t.onchange=f;f()})()</script>' % opts +
+                live_picture())
         return frame("Panel tests", DIAG, body)
 
     # ---------------- status report and settings readout ----------------
@@ -97,7 +98,7 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
     # ---------------- pause, restart, shut down ----------------
     def system_page(req):
         paused = app.engine.paused
-        body = ('<form method=post action=/action class=acts><input type=hidden name=a value=system>'
+        body = ('<form method=post action=/action class=acts data-whole><input type=hidden name=a value=system>'
                 '<input type=hidden name=back value=/settings/system>'
                 '<button class=alt name=do value=%s>%s</button>'
                 '<button class=alt name=do value=reboot onclick="return confirm(\'Restart the Raspberry Pi?\')">Restart</button>'

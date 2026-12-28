@@ -8,15 +8,17 @@ from .settings import SECRET_KEYS
 SUPPORT_EMAIL = "support@mintysoft.com"
 
 
-def problems(app):
+def problems(app, now=True):
+    """now=False: the readings may be a few seconds old, for a page that only counts the problems."""
     p = []
     s = app.settings
-    ssid, dbm = system.wifi_signal()
+    got = app.webuse.readings.take() if now else app.webuse.readings.recent()
+    _ssid, dbm = got["wifi"]
     if not app.network_ok():
         p.append("Not on Wi-Fi. Check the router, or open Wi-Fi settings (or join the TurboDMD-Colour-Setup hotspot) to set it again.")
     elif dbm is not None and dbm < -80:
         p.append("The Wi-Fi signal is very weak (%d dBm). Move the board or the router closer." % dbm)
-    if not system.time_synced():
+    if not got["synced"]:
         p.append("The clock hasn't got the time from the internet yet. It needs Wi-Fi with internet access." +
                  (" The clock chip on the hat is keeping time meanwhile." if system.rtc_present() else ""))
     if app.library.total == 0:
@@ -28,7 +30,7 @@ def problems(app):
     t = system.cpu_temp()
     if t is not None and t >= 75:
         p.append("The Pi is hot (%.0f°C). Give it some air; it slows down at 80°C." % t)
-    _, flags = system.throttled()
+    _, flags = got["power"]
     if any("under-voltage" in f for f in flags):
         p.append("The power supply voltage has dipped (%s). This is a common cause of flicker and restarts: "
                  "check the 5 V supply and its wires to the Pi." % ", ".join(f for f in flags if "under-voltage" in f))
@@ -38,7 +40,7 @@ def problems(app):
     avail, _ = system.memory()
     if avail is not None and avail < 60 * 1024 * 1024:
         p.append("Memory is low (%d MB free)." % (avail // (1024 * 1024)))
-    r = system.service_restarts()
+    r = got["restarts"]
     if r:
         p.append("The app has restarted by itself %d time(s) since the Pi started (see the event log)." % r)
     if s["feat_feed"] and not s["mqtt_host"]:
