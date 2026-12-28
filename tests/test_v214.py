@@ -1,7 +1,7 @@
-"""The first speed changes (28 Dec 2026): answers sent at once, the style and script compressed, the picture of
+"""2.14.0, the first speed changes: answers sent at once, the style and script compressed, the picture of
 the panel sent only when it has changed, settings saved without holding up the display, readings kept ready for
 Settings, and Wi-Fi power saving off only while the web pages are in use.
-Tried on a brand-new board and on a board carrying the settings file that the published 2.12.0 wrote."""
+Tried on a brand-new board and on a board carrying the settings file that the published 2.13.0 wrote."""
 import gzip
 import http.client
 import json
@@ -19,16 +19,16 @@ from rpi2dmd_plus.web.server import STATIC, WebServer
 from test_v26 import free_port
 from test_v28 import Board
 
-SAVED_BY_2_12_0 = os.path.join(os.path.dirname(__file__), "data", "settings-saved-by-2.12.0.json")
+SAVED_BY_2_13_0 = os.path.join(os.path.dirname(__file__), "data", "settings-saved-by-2.13.0.json")
 
 
-@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.12.0"])
+@pytest.fixture(params=[False, True], ids=["new board", "upgraded from 2.13.0"])
 def b(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
     (d / "media" / "gif").mkdir(parents=True)
     if request.param:
-        shutil.copy(SAVED_BY_2_12_0, str(d / "settings.json"))
+        shutil.copy(SAVED_BY_2_13_0, str(d / "settings.json"))
     app = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
     port = free_port()
     WebServer(app, port).start()
@@ -46,6 +46,12 @@ def ask(b, path, **headers):
     c.request("GET", path, headers=headers)
     r = c.getresponse()
     return r.status, r.headers, r.read()
+
+
+def test_an_upgrade_keeps_everything(b):
+    if b.up:
+        old, s = json.load(open(SAVED_BY_2_13_0)), b.app.settings.snapshot()
+        assert {k for k in old if s.get(k) != old[k]} <= {"written_by"} and s["brightness"] == 65
 
 
 # ---------------- answers ----------------
