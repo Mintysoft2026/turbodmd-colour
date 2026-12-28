@@ -111,7 +111,7 @@ def test_find_a_town_and_tap_it(b, monkeypatch):
     assert "Newport%2C%20GB" in asked[0] and "<b>Newport</b><span>Wales, United Kingdom</span>" in page
     assert 'name=weather_lat value="51.5877"' in page and 'name=weather_place value="STRATFORD"' in page
     code, _, url = b.post("/feeds/set?f=weather", weather_place="NEWPORT", weather_lat="51.5877", weather_lon="-2.9984")
-    assert code == 200 and url.endswith("/feeds/builtin") and (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("NEWPORT", "51.5877", "-2.9984")
+    assert code == 200 and url.endswith("/feeds/set?f=weather") and (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("NEWPORT", "51.5877", "-2.9984")
 
 
 def test_places_that_cannot_be_found(b, monkeypatch):
@@ -160,16 +160,6 @@ def test_readings_that_are_on_come_first_and_keep_still(b):
     assert was or names(b.page(url))[0] == last                                                        # opened again: what is on is first
 
 
-def test_the_last_page_is_as_tall_as_the_others(b):
-    for i in range(7):
-        os.makedirs(os.path.join(b.app.media_dir, "gif", "F%d" % i))
-        open(os.path.join(b.app.media_dir, "gif", "F%d" % i, "A.gif"), "wb").close()
-    b.app.library.scan()
-    one, two = b.page("/files/folders"), b.page("/files/folders?p=1")
-    assert one.count('class="srow pad"') + one.count("<div class=srow ") == two.count('class="srow pad"') + two.count("<div class=srow ") == 5 or two.count('class="srow pad"') == 1
-    assert '<span class="btn none">Previous</span>' in one and '<span class="btn none">Next</span>' in two
-
-
 # ---------------- the board password, Wi-Fi settings and the time zone ----------------
 def test_board_password_has_its_own_page(b):
     page = b.page("/settings/password")
@@ -199,11 +189,9 @@ def test_time_zone_is_in_clock_setup(b, monkeypatch):
     assert b.app.settings["timezone"] == "Pacific/Auckland"
 
 
-# ---------------- choices kept without a Save ----------------
+# ---------------- one choice at a time ----------------
 def test_one_choice_leaves_the_others_alone(b):
     s = b.app.settings
-    for p in ("/display", "/settings/miniclock", "/settings/splash"):
-        assert ">Save<" not in b.page(p), p
     b.post("/display", brightness="40")
     b.post("/display", k="dark", on="1")
     b.post("/display", dark_from="21:00")

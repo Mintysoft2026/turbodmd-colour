@@ -406,11 +406,18 @@ mode()})()</script>""") % {
             if req.form.get("size") in CLOCK_SIZES:
                 s.update({"corner_clock_size": req.form["size"]})
             return ("redirect", here)
-        body = ('<div class=stack>%s</div><form method=post action=%s class="f now"><label><span>Mini clock size</span>%s</label>'
-                '</form>') % (
-            switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
+        body = ('<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label="About the mini clock">%s</button></div>'
+                '<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>'
+                '<div class=actbar><button class="send sv">Save</button></div></form>'
+                '<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. '
+                'It keeps the time in view while feeds and animations are showing.</p>'
+                '<button type=button class=wide id=hc>Close</button></div>'
+                '<script>(function(){var d=document,s=d.getElementById("sh"),h=d.getElementById("hs");'
+                'd.getElementById("hi").onclick=function(){s.hidden=h.hidden=false};'
+                'd.getElementById("hc").onclick=s.onclick=function(){s.hidden=h.hidden=true}})()</script>') % (
+            svg("info"), switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
             sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]))
-        return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings")
+        return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings", heading=False)
 
     def splash(req):
         if req.method == "POST":
@@ -420,8 +427,8 @@ mode()})()</script>""") % {
             else:
                 s.update({"splash_secs": _int(req.form.get("splash_secs"), 3, 1, 10)})
             return ("redirect", "/settings/splash")
-        body = ('<div class=stack>%s</div><form method=post action=/settings/splash class="f now"><label><span>Seconds</span>%s</label>'
-                '</form>') % (
+        body = ('<div class=stack>%s</div><form method=post action=/settings/splash class=f><label><span>Seconds</span>%s</label>'
+                '<div class=actbar><button class="send sv">Save</button></div></form>') % (
             switch_row("Splash screen", "/settings/splash", "splash", bool(s["splash_on"]), "/settings/splash"),
             sel("splash_secs", [(v, str(v)) for v in SPLASH_SECONDS], int(s["splash_secs"])))
         return frame("Splash screen", ("/settings", "Settings"), body, "/settings")

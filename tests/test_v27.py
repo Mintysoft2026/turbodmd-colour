@@ -137,7 +137,7 @@ def test_display_tab_has_the_row_and_no_what_plays(board):
 def test_order_page_offers_only_what_is_in_use(board):
     app, base, up = board
     o = page(base, "/display/order")
-    assert "Display order" in o and "Transition effect" in o and "then it starts again" in o and "Add another" in o
+    assert "Display order" in o and "Transition effect" in o and "Repeat" in o and "starts again" not in o and "Add another" in o
     assert len(re.findall(r"name=k[1-8]\b", o)) == o.count("class=ostp") == 8
     for t in ("20 seconds", "45 seconds", "1 minute", "5 minutes"):
         assert t in o

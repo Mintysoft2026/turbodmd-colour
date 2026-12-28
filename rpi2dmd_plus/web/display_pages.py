@@ -43,7 +43,7 @@ def routes(app, page, esc, font_name):
 <div class=cmenu id=cm hidden>%(menu)s</div></div></label>
 <div class=two><label><span>Font</span>%(font)s</label><label><span>Size</span>%(size)s</label></div>
 <label><span>Time zone</span>%(zone)s</label>
-<div class=actbar><button class=send>Save</button></div></form>
+<div class=actbar><button class="send sv">Save</button></div></form>
 <script>(function(){var f=document.getElementById("cf"),img=document.getElementById("cp"),
 sizes=%(sizes)s,fs=f.elements.font,zs=f.elements.size,cb=document.getElementById("cb"),cm=document.getElementById("cm");
 function q(n){return encodeURIComponent(f.elements[n].value)}
@@ -85,7 +85,7 @@ if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(ne
         if f.get("timezone") in system.timezones():
             c["timezone"] = f["timezone"]
         s.update(c)
-        return ("redirect", "/settings")
+        return ("redirect", "/display/clock")
 
     def preview(req):
         font = req.arg("f", "run")
@@ -109,7 +109,7 @@ if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(ne
                 c["gif_on"] = True                       # listing Animations is what switches them on
             s.update(c)
             app.engine.order_changed()
-            return ("redirect", "/")
+            return ("redirect", "/display/order")
         steps = order.clean(s["order"])
         kinds = order.offered(app)
         listed = [k for k, _n, _u in kinds]
@@ -128,14 +128,14 @@ if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(ne
         trans = sel("transition", [(t, "None" if t == "cut" else t.replace("-", " ").capitalize()) for t in gfx.TRANSITIONS] + [("random", "Random")], s["transition"])
         body = ("""<a class=back href=/>&lsaquo; Home</a><div class=title>Display order</div>
 <form method=post action=/display/order class="f cform oform" id=of>%s
-<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; then it starts again</div>
+<button type=button class=oadd id=oa>+ Add another</button><div class=oagain>&#8635; Repeat</div>
 <label class=otr><span>Transition effect</span>%s</label>
-<div class=actbar><button class=send>Save</button></div></form>
+<div class=actbar><button class="send sv">Save</button></div></form>
 <script>(function(){var rows=[].slice.call(document.querySelectorAll(".ostp")),n=%d,add=document.getElementById("oa");
 function K(i){return rows[i].querySelector(".k")}function T(i){return rows[i].querySelector(".t")}
 function usable(o){return o.value&&o.dataset.off!="1"}
 function free(){var a=K(n-1).value,b=K(0).value;return [].filter.call(K(0).options,function(o){return usable(o)&&o.value!=a&&o.value!=b})[0]}
-function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n)K(i).value="";r.querySelector(".bin").style.visibility=n>1?"":"hidden"});
+function paint(){rows.forEach(function(r,i){r.hidden=i>=n;if(i>=n){K(i).options[0].disabled=false;K(i).value=""}r.querySelector(".bin").style.visibility=n>1?"":"hidden"});
 for(var i=0;i<n;i++){var k=K(i),p=n>1?K((i+n-1)%%n).value:"",x=n>1?K((i+1)%%n).value:"";
 [].forEach.call(k.options,function(o){o.hidden=!o.value;o.disabled=o.value!=k.value&&(!usable(o)||o.value==p||o.value==x)})}
 add.hidden=n>=%d||!free();var c=add.form.classList,d=document.documentElement;c.toggle("roomy",n<=5);if(d.scrollHeight>innerHeight)c.remove("roomy")}

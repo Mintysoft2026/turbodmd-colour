@@ -274,7 +274,7 @@ def test_dark_period_is_on_board_setup(board):
                  "Show a test message"):
         assert gone not in body, gone
     assert "class=one" in body and 'href=/settings>&lsaquo; Settings' in body and ('<button class="oo on">' in body) is up
-    assert body.count("<button") == 1 and ">Save<" not in body              # 2.13.0: each choice is kept as it is made
+    assert body.count("<button") == 2 and body.count(">Save<") == 1
     if up:
         assert '<option value="23:00" selected>' in body and '<option value="07:30" selected>' in body
         assert "Dark period 23:00 to 07:30" in page(base, "/settings")

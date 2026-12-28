@@ -62,7 +62,7 @@ def routes(app, page, esc):
 <div class=dnote>Only change these if you have fitted different panels.</div>
 <div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div>
 <a class=srow href=/settings/panel/more><span class=tx><b>More panel settings</b></span><span class=go>&rsaquo;</span></a>
-<div class=actbar><button class=send>Save</button></div></form>""") % (
+<div class=actbar><button class="send sv">Save</button></div></form>""") % (
             lab("Panel width", select("panel_cols", [16, 32, 40, 64, 80, 128], s["panel_cols"])),
             lab("Panel height", select("panel_rows", [8, 16, 32, 64], s["panel_rows"])),
             lab("Panels across", select("panel_chain", list(range(1, 13)), s["panel_chain"])),
@@ -78,7 +78,7 @@ def routes(app, page, esc):
 <form method=post action=/settings/panel/more class="f cform pform">
 <div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div><div class=two>%s%s</div>
 <div class=two>%s%s</div><div class=two>%s<div class=ptick>%s%s</div></div>
-<div class=actbar><button class=send>Save</button></div></form>""") % (
+<div class=actbar><button class="send sv">Save</button></div></form>""") % (
             lab("Signal slowdown", select("gpio_slowdown", list(range(0, 6)), s["gpio_slowdown"])),
             lab("Frames a second", box("fps", "number", "min=5 max=60")),
             lab("Colour depth (bits)", select("pwm_bits", list(range(1, 12)), s["pwm_bits"])),

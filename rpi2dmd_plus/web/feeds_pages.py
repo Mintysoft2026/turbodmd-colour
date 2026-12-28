@@ -134,6 +134,10 @@ BUILTIN = [
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
 NOT_LISTED = "Not in Display order"
+# connecting takes a moment: the line that says how the broker is doing keeps itself up to date
+PILL_LIVE = ("<script>setInterval(function(){fetch(location.href,{cache:'no-store'}).then(function(r){return r.text()})"
+             ".then(function(t){var n=new DOMParser().parseFromString(t,'text/html').querySelector('.pillrow'),o=document.querySelector('.pillrow');"
+             "if(n&&o&&n.innerHTML!=o.innerHTML)o.replaceWith(n)}).catch(function(){})},4000)</script>")
 WEATHER_COLOURS = [("#ffff00", "Yellow"), ("#ffffff", "White"), ("#ff0000", "Red"), ("#00dc28", "Green"), ("#00a0ff", "Blue"), ("#ff8000", "Orange"),
                    ("#aa3cff", "Purple")]
 
@@ -246,7 +250,7 @@ def routes(app, page, esc):
             c[name] = req.form[name].strip()
 
     def final(label="Save"):
-        return "<div class=actbar><button class=send>%s</button></div>" % label
+        return '<div class=actbar><button class="send%s">%s</button></div>' % (" sv" if label == "Save" else "", label)
 
     def paged(rows, req, base, per):
         """Rows that would run off the screen are split over pages. A short last page is filled up
@@ -368,7 +372,7 @@ def routes(app, page, esc):
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
-            return ("redirect", "/feeds/builtin")
+            return ("redirect", "/feeds/set?f=" + k)
         body = find_box("") if k == "weather" else ""
         body += '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
@@ -511,7 +515,7 @@ def routes(app, page, esc):
             label = new or feed.clean_text(p["full"], 15) or "READING"
             app.feed.put(dict(p, label=label, short=label[:4]))
             app.changed()
-            return ("redirect", back[0])
+            return ("redirect", "/feeds/reading?i=" + urllib.parse.quote(i))
         body = '<form method=post action="/feeds/reading?i=%s" class=f>%s%s</form>' % (
             esc(urllib.parse.quote(i)), field("Name on the panel", "name", p["label"], extra="maxlength=15 autocapitalize=characters"), final())
         return frame(p["full"], back, body)
@@ -683,7 +687,7 @@ def routes(app, page, esc):
             if c or ha.clean_url(url) != s["ha_url"]:
                 msg = app.ha.link(url, c.get("ha_token") or s["ha_token"])
             if not msg:
-                return ("redirect", back[0])
+                return ("redirect", here)
         form = '<form method=post action="%s" class=f>%s%s%s</form>' % (
             here, field("Home Assistant address", "ha_url", s["ha_url"], extra="autocapitalize=off autocorrect=off"),
             key_field("Access token", "ha_token"), final())
@@ -708,7 +712,7 @@ def routes(app, page, esc):
             save_key(req, c, "mqtt_password")
             c["feat_mqtt"] = bool(c.get("mqtt_host", s["mqtt_host"]))
             s.update(c)
-            return ("redirect", back[0])
+            return ("redirect", "/feeds/connection?src=m")
         if app.mqtt.connected:
             pill = ("ok", "Connected to %s" % s["mqtt_host"])
         else:                                                  # the reason, so nobody has to look in Diagnostics
@@ -720,7 +724,7 @@ def routes(app, page, esc):
             esc(s["mqtt_host"]), field("Port", "mqtt_port", s["mqtt_port"], "number", "min=1 max=65535"),
             field("Broker user name", "mqtt_user", s["mqtt_user"], extra="autocapitalize=off autocomplete=off"),
             key_field("Broker password", "mqtt_password"), final())
-        return frame("Connection information", back, '<p class=pillrow><span class="pill %s">%s</span></p>%s' % (pill[0], esc(pill[1]), form))
+        return frame("Connection information", back, '<p class=pillrow><span class="pill %s">%s</span></p>%s%s' % (pill[0], esc(pill[1]), form, PILL_LIVE))
 
     # ---------------- /mintyserver: private, linked from nowhere ----------------
     def mintyserver(req):

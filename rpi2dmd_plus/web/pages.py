@@ -40,7 +40,7 @@ SPLASH = {"settings": None}       # set by routes(): the splash screen reads its
 
 
 def splash_html():
-    """Black, the logo across nine tenths of the screen, the version at the bottom.
+    """Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom.
     Shown once each time the web app is opened, not again from page to page."""
     st = SPLASH["settings"]
     if st is None or not st["splash_on"]:
@@ -49,9 +49,9 @@ def splash_html():
         ms = int(max(1.0, min(10.0, float(st["splash_secs"]))) * 1000)
     except (TypeError, ValueError):
         ms = 3000
-    return ('<div id=splash><img src=/static/logo.webp?v=%s width=720 height=240 style="height:auto;aspect-ratio:3/1" alt=""><div>Version %s</div></div>'
+    return ('<div id=splash><img src=/static/logo.webp?v=%s width=720 height=240 style="height:auto;aspect-ratio:3/1" alt=""><img class=by src=/static/by-mintysoft.webp?v=%s width=480 height=91 alt="by MintySoft"><div>Version %s</div></div>'
             '<script>(function(){var s=document.getElementById("splash");try{if(sessionStorage.getItem("splash")){s.remove();return}'
-            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, VERSION, ms)
+            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, VERSION, VERSION, ms)
 
 
 MANIFEST = {
@@ -219,13 +219,15 @@ def routes(app):
         if cur <= 0:
             levels.insert(0, (0, "Off"))
         times = lambda k: select(k, list(TIMES), fmt_hhmm(parse_hhmm(s[k]) % 1440) if parse_hhmm(s[k]) >= 0 else TIMES[0])
+        # the ON/OFF button has a form of its own, so the choices belong to the form at the foot (form=bs)
+        mine = lambda html_text: html_text.replace("<select ", "<select form=bs ", 1)
         body = """<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Board setup</div><div class=dform>
-<form method=post action=/display class="now drow"><b>Display brightness</b>%s</form>
+<div class=drow><b>Display brightness</b>%s</div>
 <div class=drow><b>Dark period</b><form method=post action=/display><input type=hidden name=k value=dark><button class="oo %s</button></form></div>
 <div class=dnote id=dk0>Screen stays on all the time</div>
-<div id=dk1><div class=dnote>Turn off the screen between these times</div><form method=post action=/display class="now dtimes">%s<span>and</span>%s</form></div>
-</div>""" % (
-            select("brightness", levels, cur), 'on">ON' if s["dark_on"] else 'off">OFF', times("dark_from"), times("dark_to"))
+<div id=dk1><div class=dnote>Turn off the screen between these times</div><div class=dtimes>%s<span>and</span>%s</div></div>
+</div><form method=post action=/display id=bs><div class=actbar><button class="send sv">Save</button></div></form>""" % (
+            mine(select("brightness", levels, cur)), 'on">ON' if s["dark_on"] else 'off">OFF', mine(times("dark_from")), mine(times("dark_to")))
         return page("Board setup", body, "/settings", one=True, heading=False)
 
     def clock_font_name(f):
@@ -234,7 +236,7 @@ def routes(app):
         return {"run": "Run", "bold": "Bold"}.get(f) or FONT_NAMES.get(f) or os.path.basename(f.replace("builtin:", "")).rsplit(".", 1)[0]
 
     def save_display(req):
-        """Each control on the page counts at once, so a request holds one of them."""
+        """The Dark period button counts at once and comes by itself; Save sends the rest."""
         from .feeds_pages import already
         c = {}
         if req.form.get("k") == "dark" and not already(req, bool(s["dark_on"])):

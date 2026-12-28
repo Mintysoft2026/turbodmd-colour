@@ -127,7 +127,7 @@ def test_display_page(board):
         assert gone not in body, gone
     st = page(base, "/settings")
     assert 'href="/display/clock"' in st and 'href="/display"' in st and ("Run 18 · Red · 24h" if up else "Run 18 · Red · 12h") in st
-    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "/display/order" not in body and ">Save<" not in body
+    assert "<legend>What plays</legend>" not in body and "<legend>Panel" not in body and "/display/order" not in body and ">Save<" in body
     # saving the page: brightness and the dark period change, and nothing of the clock or the old colours does
     before = {k: s[k] for k in ("clock_style", "clock_colour", "clock_secs", "colour", "colour_mode", "themes", "info_colours", "wake_pct")}
     post(base, "/display", brightness="60", gif_on="1", anim_every_min="0", anim_speed_pct="100", transition="cut", info_secs="20.5")
@@ -177,7 +177,7 @@ def test_clock_page(board):
     sizes = json.loads(body.split(",\nsizes=")[1].split(",fs=")[0])
     assert sizes["run"] == [15, 18] and sizes["bold"] == [15, 18] and sizes["builtin:PressStart2P-Regular.ttf"] == [8, 16, 24]
     assert sizes["builtin:VT323-Regular.ttf"] == [16, 32] and sizes["Polices/Chunky.ttf"] == [12, 14, 16, 18, 20, 24]
-    assert "class=one" in body and body.count("<button class=send>Save</button>") == 1
+    assert "class=one" in body and body.count('<button class="send sv">Save</button>') == 1
     # everything saved in one go
     post(base, "/display/clock", h24="0", colour="ice", font="bold", size="15", secs="50")
     assert (s["clock_format"], s["clock_colour"], s["clock_style"]) == ("%l:%M %p", "ice", "bold15")

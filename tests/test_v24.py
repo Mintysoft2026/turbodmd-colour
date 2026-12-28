@@ -79,17 +79,15 @@ def test_upload_page(board):
                                                        data=open(os.path.join(app.media_dir, "fonts", "Polices", "Chunky.ttf"), "rb").read())
     req.add_header("Authorization", "Basic " + __import__("base64").b64encode(b"admin:turbodmd").decode())
     assert __import__("urllib.request").request.urlopen(req).status == 200
-    assert "<b>New</b>" in page(base, "/files/fonts?p=1")
+    assert "<b>New</b>" in page(base, "/files/fonts")
 
 
-def test_folders_on_off_and_refresh(board):
+def test_folders_on_off(board):
     app, base, up = board
     body = page(base, "/files/folders")
-    assert body.count('class="oo ') == 5 and "Page 1 of 2" in body            # eight folders: five, then three
+    assert body.count('class="oo ') == 8 and "<b>Sport</b>" in body            # 2.15.0: the page shows as many as fit
     assert (re.search(r'name=k value="Halloween">.*?class="oo (on|off)', body).group(1) == "off") is up                       # a folder switched off in 2.3.0 stays off
-    assert ">Save<" not in body and ">Refresh<" in body
-    second = page(base, "/files/folders?p=1")
-    assert second.count('class="oo ') == 3 and "<b>Sport</b>" in second and ">Previous</a>" in second
+    assert ">Save<" not in body and "Refresh" not in body and ">Previous</button>" in body
     # a button changes only its own folder
     post(base, "/files/folders", k="Pinball", on="0", p="1")
     assert "Pinball" in app.settings["gif_off"] and ("Halloween" in app.settings["gif_off"]) is up
@@ -98,7 +96,7 @@ def test_folders_on_off_and_refresh(board):
     os.makedirs(os.path.join(app.media_dir, "gif", "Zebra"))
     Image.new("RGB", (8, 8)).save(os.path.join(app.media_dir, "gif", "Zebra", "Z.gif"))
     assert "Zebra" not in app.library.categories
-    post(base, "/files/folders", a="refresh")
+    app.library.scan()                               # what the board does every five minutes
     assert "Zebra" in app.library.categories
 
 
@@ -123,10 +121,10 @@ def test_delete_a_whole_folder(board):
 
 def test_fonts_page_pictures_and_delete(board):
     app, base, up = board
-    first, second = page(base, "/files/fonts"), page(base, "/files/fonts?p=1")
+    first = page(base, "/files/fonts")
     assert [n in first for n in ("<b>Classic</b>", "<b>Arcade</b>", "<b>Silkscreen</b>", "<b>Terminal</b>")] == [True] * 4
-    assert first.count("<img src=\"/files/font.png") == 5 and "uilt-in" not in first + second
-    assert first.count(">Delete<") == 1 and second.count(">Delete<") == 1          # only the fonts on the card
+    assert first.count("<img src=\"/files/font.png") == len(messages.font_choices(app.media_dir)) and "uilt-in" not in first
+    assert first.count(">Delete<") == 2          # only the fonts on the card
     seen = set()
     for key, shown in messages.font_choices(app.media_dir):
         code, png = get(base + "/files/font.png?f=" + __import__("urllib.parse").parse.quote(key, safe=""))
