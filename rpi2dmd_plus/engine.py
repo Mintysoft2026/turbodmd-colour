@@ -16,6 +16,7 @@ from . import gfx, note, screens
 POPUP_S = 15
 GOAL_S = 30                       # how long a goal or a red card holds the panel
 TRANSITION_MS = 500
+GIF_TRIES = 5                     # damaged animations passed over in one go
 
 
 class Engine:
@@ -225,19 +226,30 @@ class Engine:
                 return self.info
         if self.idle is None or self.idle.done((now - self.idle.t0) * 1000):
             self.idle = self._next_step(now)
+            self._prepare_gif()
         return self.idle
 
     def idle_boundary(self, now):
         """Only interrupt the loop between screens or while the clock is up (never mid-GIF)."""
         return not isinstance(self.idle, screens.GifScreen) or self.idle.done((now - self.idle.t0) * 1000)
 
-    def _gif(self):
+    def _fill_gif_bag(self):
+        """Shuffled, every GIF once before repeats. False when there is nothing to play."""
         pool = self.app.library.pool(self.s["gif_categories"], self.s["gif_off"])
-        if not pool:
-            return None
-        if not self.gif_bag:                     # shuffled, every GIF once before repeats
+        if pool and not self.gif_bag:
             self.gif_bag = random.sample(pool, len(pool))
-        for _ in range(5):
+        return bool(pool)
+
+    def _prepare_gif(self):
+        """Read the animation that comes next while something else is showing."""
+        from . import order as order_mod
+        if self.s["gif_on"] and any(k == "anim" for k, _ in order_mod.clean(self.s["order"])) and self._fill_gif_bag():
+            self.app.library.prepare(self.gif_bag[:-GIF_TRIES - 1:-1], self.size)
+
+    def _gif(self):
+        if not self._fill_gif_bag():
+            return None
+        for _ in range(GIF_TRIES):
             if not self.gif_bag:
                 break
             g = screens.GifScreen(self.app, self.gif_bag.pop())
