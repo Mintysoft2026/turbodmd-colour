@@ -11,10 +11,12 @@ import fnmatch
 import os
 import random
 import threading
+import time
 
 from PIL import Image, ImageSequence
 
 IMG_EXT = (".gif", ".png", ".jpg", ".jpeg", ".bmp", ".webp")
+CACHE_BYTES = 16 * 1024 * 1024    # pictures kept ready to show again
 
 
 class Frames:
@@ -24,6 +26,7 @@ class Frames:
         self.frames = frames or [Image.new("RGB", (1, 1))]
         self.durations = durations or [100]
         self.total = max(1, sum(self.durations))
+        self.bytes = sum(f.width * f.height * 4 for f in self.frames)     # Pillow keeps 4 bytes a dot
 
     @property
     def animated(self):
@@ -41,11 +44,13 @@ class Frames:
         return self.frames[-1]
 
 
-def decode(path, size, fit="fit", max_frames=2000):
-    """Read a still or animated picture. fit: 'fit' (letterbox), 'fill' (crop), 'tile', 'none'."""
+def decode(path, size, fit="fit", max_frames=2000, rest=None):
+    """Read a still or animated picture. fit: 'fit' (letterbox), 'fill' (crop), 'tile', 'none'.
+    rest(seconds) is called after each frame with the time it took."""
     W, H = size
     out, durs = [], []
     with Image.open(path) as im:
+        t0 = time.monotonic()
         for i, fr in enumerate(ImageSequence.Iterator(im)):
             if i >= max_frames:
                 break
@@ -53,6 +58,9 @@ def decode(path, size, fit="fit", max_frames=2000):
             rgb = fr.convert("RGBA")
             out.append(_fit(rgb, W, H, fit))
             durs.append(max(20, int(d)))
+            if rest:
+                rest(time.monotonic() - t0)
+                t0 = time.monotonic()
     return Frames(out, durs)
 
 
@@ -76,6 +84,15 @@ def _fit(img, W, H, fit):
     return canvas
 
 
+class _Job:
+    """One picture being read. Whoever needs it meanwhile waits for it instead of reading it again."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.hurry = threading.Event()      # somebody is waiting: no more rests
+        self.result = None
+
+
 class Library:
     """Finds and caches the card's pictures."""
 
@@ -84,6 +101,11 @@ class Library:
         self.log = log
         self._lock = threading.Lock()
         self._cache = collections.OrderedDict()
+        self._jobs = {}            # key -> _Job
+        self._bad = set()          # couldn't be read in advance; already in the log
+        self._next = None          # the key prepared for the display: never dropped to make room
+        self._wanted = None        # what prepare() was last asked for
+        self._preparing = False
         self.categories = {}       # name -> [paths]
         self.scan()
 
@@ -186,19 +208,89 @@ class Library:
 
     # ---- decoding with a small cache ----
     def load(self, path, size, fit="fit"):
-        key = (path, size, fit)
+        return self._load(path, size, fit)[1]
+
+    def _load(self, path, size, fit, ahead=False):
+        """(key, Frames or None). ahead: read gently, so the picture on the panel keeps moving."""
+        try:
+            st = os.stat(path)
+            key = (path, tuple(size), fit, st.st_mtime_ns, st.st_size)     # a replaced file is read again
+        except OSError as e:
+            if not ahead:
+                self._cannot(path, e)
+            return None, None
         with self._lock:
             if key in self._cache:
                 self._cache.move_to_end(key)
-                return self._cache[key]
+                return key, self._cache[key]
+            if key in self._bad:
+                if not ahead:
+                    self._bad.discard(key)
+                return key, None
+            job = self._jobs.get(key)
+            mine = job is None
+            if mine:
+                job = self._jobs[key] = _Job()
+        if not mine:
+            if not ahead:
+                job.hurry.set()
+            job.done.wait()
+            if job.result is None and not ahead:
+                with self._lock:
+                    self._bad.discard(key)
+            return key, job.result
         try:
-            fr = decode(path, size, fit)
+            # in advance, rest as long as each frame took; a rest ends at once when the picture is needed
+            job.result = decode(path, size, fit, rest=job.hurry.wait if ahead else None)
         except Exception as e:      # a damaged GIF must not stop the display
-            if self.log:
-                self.log.add("Can't read %s: %s" % (os.path.basename(path), e))
-            return None
+            self._cannot(path, e)
+        finally:
+            with self._lock:
+                if job.result is not None:
+                    self._cache[key] = job.result
+                    if ahead:
+                        self._next = key
+                    self._make_room(key)
+                elif ahead:
+                    self._bad.add(key)
+                del self._jobs[key]
+            job.done.set()
+        return key, job.result
+
+    def _cannot(self, path, e):
+        if self.log:
+            self.log.add("Can't read %s: %s" % (os.path.basename(path), e))
+
+    def _make_room(self, newest):
+        """Keep to CACHE_BYTES: the oldest animations go first, then clock fills and backgrounds, which
+        come back with every clock. The newest picture and the prepared one always stay."""
+        used = sum(f.bytes for f in self._cache.values())
+        for key in sorted(self._cache, key=lambda k: k[2] != "fit"):       # sorted() keeps the age order
+            if used <= CACHE_BYTES:
+                break
+            if key not in (newest, self._next):
+                used -= self._cache.pop(key).bytes
+
+    def prepare(self, paths, size, fit="fit"):
+        """Read the first of these that can be read, in the background, for a load() soon after."""
         with self._lock:
-            self._cache[key] = fr
-            while len(self._cache) > 12:
-                self._cache.popitem(last=False)
-        return fr
+            self._wanted = (list(paths), size, fit)
+            if self._preparing:
+                return
+            self._preparing = True
+        threading.Thread(target=self._prepare, name="next animation", daemon=True).start()
+
+    def _prepare(self):
+        while True:
+            with self._lock:
+                want, self._wanted = self._wanted, None
+                if want is None:
+                    self._preparing = False
+                    return
+            paths, size, fit = want
+            for p in paths:
+                key, frames = self._load(p, size, fit, ahead=True)
+                if frames:
+                    with self._lock:
+                        self._next = key
+                    break
