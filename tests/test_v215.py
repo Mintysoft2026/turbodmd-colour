@@ -14,7 +14,7 @@ from PIL import Image
 
 from rpi2dmd_plus import system
 from rpi2dmd_plus.app import App
-from rpi2dmd_plus.web.server import STATIC, WebServer
+from rpi2dmd_plus.web.server import BRANDING, STATIC, WebServer
 from test_v26 import free_port
 from test_v28 import Board
 
@@ -76,7 +76,7 @@ def test_no_page_saves_by_itself_any_more(b):
 def test_by_mintysoft_on_the_splash_screen(b):
     page = b.page("/")
     src = re.search(r"<img class=by src=(/static/by-mintysoft\.webp)\?v=\S+ width=480 height=(\d+)", page)
-    im = Image.open(os.path.join(STATIC, "by-mintysoft.webp"))
+    im = Image.open(os.path.join(BRANDING, "by-mintysoft.webp"))
     assert im.size == (480, int(src.group(2))) and urllib.request.urlopen(b.base + src.group(1)).status == 200
     b.app.settings.update({"splash_on": False})
     assert "by-mintysoft" not in b.page("/")

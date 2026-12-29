@@ -79,7 +79,7 @@ jobs:
           v=${{ needs.test.outputs.version }}
           name=rpi2dmd-plus-v$v
           mkdir -p out "stage/$name"
-          cp -r rpi2dmd_plus deploy LICENSE README.md release-notes "stage/$name/"
+          cp -r rpi2dmd_plus deploy LICENSE BRANDING.md THIRD-PARTY.md README.md release-notes "stage/$name/"
           find "stage/$name" -name '__pycache__' -prune -exec rm -rf {} +
           tar -C stage --owner=0 --group=0 --sort=name -czf "out/$name.tar.gz" "$name"
           if [ -n "$SIGNING_KEY" ]; then

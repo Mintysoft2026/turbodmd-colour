@@ -234,7 +234,7 @@ def local_ip():
         return ""
 
 
-SPLASH = os.path.join(os.path.dirname(__file__), "assets", "splash.png")
+SPLASH = os.path.join(os.path.dirname(__file__), "branding", "splash.png")   # not under the GPL, see BRANDING.md
 
 
 def splash_image(size, media_dir=None):

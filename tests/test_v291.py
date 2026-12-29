@@ -13,7 +13,7 @@ from PIL import Image
 
 from rpi2dmd_plus import VERSION, system
 from rpi2dmd_plus.app import App
-from rpi2dmd_plus.web.server import STATIC, WebServer
+from rpi2dmd_plus.web.server import BRANDING, STATIC, WebServer
 from test_family import TABS_JS_SHA256
 from test_v26 import free_port
 from test_v28 import Board
@@ -66,8 +66,8 @@ def test_the_phone_keeps_what_every_page_uses(b):
 
 
 def test_the_logo_has_its_place_before_it_arrives(b):
-    w, h = Image.open(os.path.join(STATIC, "logo.webp")).size
-    assert (w, h) == (720, 240) and os.path.getsize(os.path.join(STATIC, "logo.webp")) < 25000
+    w, h = Image.open(os.path.join(BRANDING, "logo.webp")).size
+    assert (w, h) == (720, 240) and os.path.getsize(os.path.join(BRANDING, "logo.webp")) < 25000
     for path in ("/", "/settings", "/updates", "/info", "/display/order", "/revert"):
         assert "?v=%s width=720 height=240 style='aspect-ratio:3/1'" % VERSION in b.page(path).split("<header>")[1].split("</header>")[0]
 
