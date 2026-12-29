@@ -86,7 +86,8 @@ def test_the_about_page(b):
                   "<b>Henner Zeller</b> rpi-rgb-led-matrix library", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
                   "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)",
                   "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>",
-                  "<a class=mint href=https://www.mintysoft.co.uk>", "<div class=ver>Version %s</div>" % VERSION):
+                  "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version %s</p><p class=m>by " % VERSION,
+                  "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "):
         assert words in p, words
     assert "@MAIL@" not in p and "@VER@" not in p
     assert system.board_id() not in p.split("<main>")[1].split("<footer>")[0]          # the board ID is not on it (the footer is hidden)
