@@ -91,3 +91,23 @@ def test_the_about_page(b):
         assert words in p, words
     assert "@MAIL@" not in p and "@VER@" not in p
     assert system.board_id() not in p.split("<main>")[1].split("<footer>")[0]          # the board ID is not on it (the footer is hidden)
+
+
+def test_the_weather_credit(b):
+    credit = "Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)"
+    b.app.settings.update({"openweather_key": ""})
+    assert credit in b.page("/feeds/set?f=weather") and credit not in b.page("/feeds/set?f=news")
+    b.app.settings.update({"openweather_key": "OWN-KEY"})                      # the weather is not Open-Meteo's then
+    assert "Weather data from" not in b.page("/feeds/set?f=weather")
+
+
+def test_save_keeps_the_position_that_is_no_longer_shown(b):
+    s, W = b.app.settings, "/feeds/set?f=weather"
+    s.update({"weather_place": "LEEDS", "weather_lat": "53.8", "weather_lon": "-1.5"})
+    p = b.page(W)
+    assert "atitude" not in p and "ongitude" not in p and "weather_lat" not in p and "53.8" not in p
+    code, _, url = b.post(W, weather_place="My house", weather_text_colour="#ffffff", openweather_key="")
+    assert code == 200 and url.endswith(W)
+    assert (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("MY HOUSE", "53.8", "-1.5")
+    b.post(W, weather_place="NEWPORT", weather_lat="51.5877", weather_lon="-2.9984")        # a tap on a place that Find found
+    assert (s["weather_place"], s["weather_lat"], s["weather_lon"]) == ("NEWPORT", "51.5877", "-2.9984")
