@@ -73,3 +73,7 @@ def test_the_package_carries_the_licence_files():
     for f in ("LICENSE", "BRANDING.md", "THIRD-PARTY.md"):
         assert os.path.getsize(os.path.join(ROOT, f)) > 1000
         assert f in release and f in install, f
+
+
+def test_reports_go_to_the_right_address(b):
+    assert "mailto:support@mintysoft.co.uk?subject=" in b.page("/diag/report")

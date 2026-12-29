@@ -5,7 +5,7 @@ import time
 from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
 from .settings import SECRET_KEYS
 
-SUPPORT_EMAIL = "support@mintysoft.com"
+SUPPORT_EMAIL = "support@mintysoft.co.uk"
 
 
 def problems(app, now=True):
