@@ -56,7 +56,19 @@ or later look for updates hourly and install an urgent one as soon as they see i
 The daily check-in (board ID, product, version, Home Assistant on or off) goes to the address in
 `release-notes/checkin-url.txt`; the service is in `service/checkin/`.
 
-## Licence
+## Licence, names and logos
 
-GPL-3.0 (see `LICENSE`). Uses [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix)
-by Henner Zeller (GPL-2.0-or-later), installed at set-up time.
+Copyright © 2026 Paul Rubens (Mfresh).
+
+- **The software** is under the GPL-3.0 or later: see `LICENSE`.
+- **The names and logos** are not. You may give away exact, unchanged copies with them. They must come out of any
+  changed version you share, and may not be on anything sold without permission. See [BRANDING.md](BRANDING.md); the logo
+  files are all in `rpi2dmd_plus/branding/`.
+- **Other people's work** in it is listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+
+**Source code:** the whole source of every version is in this repository, under its tag (such as `v2.16.0`), and each
+package is itself the source.
+
+**Installing your own changed version:** copy the source to the Raspberry Pi and run
+`sudo bash deploy/install.sh --local <folder>`. No signing key is needed for that. The key only protects updates that boards
+fetch by themselves, so turn automatic updates off on a board that runs your own version.

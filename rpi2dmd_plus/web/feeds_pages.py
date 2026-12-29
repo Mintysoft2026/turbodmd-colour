@@ -323,19 +323,23 @@ def routes(app, page, esc):
         menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in items)
         return ('<label><span>Text colour</span><div class=csel><input type=hidden name=weather_text_colour id=wc value="%s">'
                 '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
+                '<style>.cmenu.up:not([hidden]){display:grid;grid-template-columns:1fr 1fr;left:auto;width:calc(200%% + 10px)}</style>'   # one column would run off the top
                 '<div class="cmenu up" id=cm hidden>%s</div></div></label>'
                 '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm");cb.onclick=function(){cm.hidden=!cm.hidden};'
                 '[].forEach.call(cm.children,function(o){o.onclick=function(){document.getElementById("wc").value=o.dataset.c;'
                 'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true}})})()</script>') % (
             cur, cur, dict(items)[cur], menu)
 
+    # Open-Meteo asks for this wherever its data is used; with an OpenWeather key the weather is not theirs
+    WEATHER_CREDIT = ("<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style>"
+                      "<p class=wxc>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)</p>")
+
     def feed_form(k):
-        if k == "weather":
-            return ('%s<div class=two>%s%s</div><div class=two>%s%s</div>') % (
+        if k == "weather":                                 # the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
+            return ('%s<div class=two>%s%s</div>%s') % (
                 field("Place name on the panel", "weather_place", s["weather_place"], extra="maxlength=12"),
-                field("Latitude", "weather_lat", s["weather_lat"]), field("Longitude", "weather_lon", s["weather_lon"]),
                 key_field("OpenWeather key", "openweather_key", "Leave this blank and the board uses Open-Meteo, which is free and needs no key."),
-                weather_colour())
+                weather_colour(), "" if s["openweather_key"] else WEATHER_CREDIT)
         if k == "news":
             return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
         if k == "football":

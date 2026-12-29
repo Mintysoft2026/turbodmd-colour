@@ -1,0 +1,18 @@
+The pictures in this folder are the TurboDMD Colour and MintySoft logos.
+Copyright (C) 2026 Paul Rubens (Mfresh). All rights reserved, except as BRANDING.md allows.
+
+They are NOT under the GNU General Public License that covers the rest of the software.
+In short: exact, unchanged copies may be given away with them. Take them out of any changed
+version you share, and out of anything you sell. BRANDING.md, at the top of the source code
+and of every package, has the full rules.
+
+Making a changed version to share:
+ 1. Delete or replace every picture in this folder. The software still runs without them.
+      logo.webp            top of every web page, and the splash screen (720 x 240)
+      by-mintysoft.webp    the splash screen (480 x 91)
+      icon*.png            home-screen icons for phones
+      splash.png           start-up picture on the LED panel (128 x 32)
+ 2. Change APP_NAME, PRODUCT and DEFAULT_HOSTNAME in rpi2dmd_plus/__init__.py, then search the
+    source for "TurboDMD" and "MintySoft" and change what people can see.
+ 3. Use your own update address and signing key, and your own check-in address or none.
+ 4. Keep the copyright and licence notices in the source code.

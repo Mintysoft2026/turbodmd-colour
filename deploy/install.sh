@@ -71,7 +71,7 @@ trap 'rm -rf "$TMP"' EXIT
 if [ -n "$LOCAL" ]; then
   VERSION=$(sed -nE 's/^VERSION = "([0-9.]+)".*/\1/p' "$LOCAL/rpi2dmd_plus/__init__.py")
   mkdir -p "$TMP/pkg"
-  cp -r "$LOCAL/rpi2dmd_plus" "$LOCAL/deploy" "$LOCAL/LICENSE" "$TMP/pkg/"
+  cp -r "$LOCAL/rpi2dmd_plus" "$LOCAL/deploy" "$LOCAL/LICENSE" "$LOCAL/BRANDING.md" "$LOCAL/THIRD-PARTY.md" "$TMP/pkg/"
   SRC="$TMP/pkg"
 else
   curl -fsSL "$SITE/latest.json" -o "$TMP/latest.json"

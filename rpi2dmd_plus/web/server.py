@@ -20,6 +20,7 @@ from .. import wifi as wifimod
 from . import pages
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+BRANDING = os.path.join(os.path.dirname(os.path.dirname(__file__)), "branding")   # the logos: not under the GPL, see BRANDING.md
 MAX_FORM = 2 * 1024 * 1024
 MAX_UPLOAD = 1024 * 1024 * 1024
 
@@ -258,8 +259,11 @@ def make_handler(app):
 
         def static(self, name, keep=False):
             """keep: the address carries the version (?v=), so the phone need never ask for the file again."""
-            p = os.path.realpath(os.path.join(STATIC, name))
-            if not p.startswith(os.path.realpath(STATIC) + os.sep) or not os.path.isfile(p):
+            for folder in (STATIC, BRANDING):
+                p = os.path.realpath(os.path.join(folder, name))
+                if p.startswith(os.path.realpath(folder) + os.sep) and os.path.isfile(p):
+                    break
+            else:
                 return self.send(404, "not found", "text/plain")
             ctype = {"css": "text/css", "js": "application/javascript", "png": "image/png", "webp": "image/webp",
                      "svg": "image/svg+xml"}.get(p.rsplit(".", 1)[-1], "application/octet-stream")
@@ -273,7 +277,7 @@ def make_handler(app):
 
         def icon(self):
             # your own home-screen icon, if you put one in the media folder; else the built-in one
-            for p in (os.path.join(app.media_dir, "apple-touch-icon.png"), os.path.join(STATIC, "icon.png")):
+            for p in (os.path.join(app.media_dir, "apple-touch-icon.png"), os.path.join(BRANDING, "icon.png")):
                 if os.path.isfile(p):
                     with open(p, "rb") as f:
                         return self.send(200, f.read(), "image/png", {"Cache-Control": "max-age=86400"})

@@ -6,6 +6,7 @@ import os
 import threading
 
 from .. import APP_NAME, VERSION, system
+from ..diagnostics import SUPPORT_EMAIL
 from ..brightness import LEVELS, TIMES, fmt_hhmm, parse_hhmm
 
 # 2.9.0: four tabs at the bottom of the screen; every other page is reached from a row on Home or Settings
@@ -325,16 +326,16 @@ ask();setInterval(ask,30000)})()</script>""" % VERSION
 
     # ---------------- About (called Info before 2.8.0) ----------------
     def info(req):
-        body = """<style>.one main{padding-bottom:82px}</style><div class=title>About</div><div class="card about"><p><b>%s v%s</b> · board %s · %s</p>
-<p>Full-colour LED display app for the Raspberry Pi. Free software under the GNU General Public License v3 or later:
-<a href="https://github.com/Mintysoft2026/turbodmd-colour">source code on GitHub</a>.</p>
-<p>Thanks to:</p><ul>
-<li>Henner Zeller's <b>rpi-rgb-led-matrix</b> library (GPL-2.0-or-later), which drives the panels.</li>
-<li>The original DMD clock by aje_fr and the RpiTe@m (neo-arcadia.com), whose features and look this app follows with its own code.
-Its GIF packs are by eLLuiGi and RattenJager and stay on your own card.</li>
-<li>Fonts: Press Start 2P (CodeMan38), Silkscreen (Jason Kottke), VT323 (Peter Hull), all SIL Open Font Licence.</li>
-<li>Weather data by Open-Meteo.com (CC BY 4.0). Football data provided by the Football-Data.org API.</li>
-</ul></div>""" % (APP_NAME, VERSION, esc(system.board_id()), esc(system.model()))
+        # The wording and the design are Paul's (2.16.0). Open-Meteo and Football-Data.org require their lines. The picture is the
+        # one from the splash screen; the page hides its "by" (the first 74 of its 480 dots).
+        body = ("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}</style>"
+                "<div class=abt><p class=n>TurboDMD Colour</p><p class=v>Version @VER@</p><p class=m>by <a href=https://www.mintysoft.co.uk/turbodmd-colour>MintySoft</a></p>"
+                "<p>Developed by Paul Rubens (Mfresh)<br>with a little help from Claude</p>"
+                "<p>Open source software under the <a href=https://github.com/Mintysoft2026/turbodmd-colour/blob/main/LICENSE>GPL-3.0 licence</a></p>"
+                "<p class=h>ACKNOWLEDGEMENTS</p><p class=c><b>Henner Zeller</b> rpi-rgb-led-matrix library<br><b>CodeMan38</b> Press Start 2P font<br><b>Jason Kottke</b> Silkscreen font<br><b>Peter Hull</b> VT323 font</p>"
+                "<p class=c>Weather data from <a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)<br>Football data provided by the Football-Data.org API</p>"
+                "<p class=q>For all enquiries and support contact<br><a href=mailto:@MAIL@>@MAIL@</a></p></div>"
+                "<a class=mint href=https://www.mintysoft.co.uk><span><img src='/static/by-mintysoft.webp?v=@VER@' width=480 height=91 alt=MintySoft></span></a><div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are <a href=https://github.com/Mintysoft2026/turbodmd-colour/blob/main/BRANDING.md>protected</a>.</div>").replace("@MAIL@", SUPPORT_EMAIL).replace("@VER@", VERSION)
         return page("About", body, "/info", one=True)
 
     # ---------------- small JSON and picture endpoints ----------------
