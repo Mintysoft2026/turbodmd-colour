@@ -81,12 +81,12 @@ def test_reports_go_to_the_right_address(b):
 
 def test_the_about_page(b):
     p = b.page("/info")
-    for words in ("<p class=n>TurboDMD Colour</p>", "<a href=https://www.mintysoft.co.uk/turbodmd-colour>MintySoft</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude",
+    for words in ("<p class=n>TurboDMD Colour</p>", "<a href=https://www.mintysoft.co.uk/turbodmd-colour>www.mintysoft.co.uk/turbodmd-colour</a>", "Paul Rubens (Mfresh)<br>with a little help from Claude",
                   "/turbodmd-colour/blob/main/LICENSE>GPL-3.0 licence</a>", "/turbodmd-colour/blob/main/BRANDING.md>protected</a>", ">ACKNOWLEDGEMENTS<",
                   "<b>Henner Zeller</b> rpi-rgb-led-matrix library", "<b>CodeMan38</b> Press Start 2P", "<b>Jason Kottke</b> Silkscreen", "<b>Peter Hull</b> VT323",
                   "<a href=https://open-meteo.com/>Open-Meteo.com</a> (<a href=https://creativecommons.org/licenses/by/4.0/>licence</a>)",
                   "Football data provided by the Football-Data.org API", "<a href=mailto:support@mintysoft.co.uk>support@mintysoft.co.uk</a>",
-                  "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version %s</p><p class=m>by " % VERSION,
+                  "<a class=mint href=https://www.mintysoft.co.uk>", "<p class=v>Version %s</p><p class=m><a href=https://www.mintysoft.co.uk/turbodmd-colour>" % VERSION,
                   "<p class=q>For all enquiries and support contact<br><a href=mailto:", "<div class=ver>&copy; 2026 Paul Rubens (Mfresh). Names and logos are "):
         assert words in p, words
     assert "@MAIL@" not in p and "@VER@" not in p

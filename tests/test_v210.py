@@ -157,7 +157,7 @@ def test_linking_home_assistant(b, fake):
         assert name in body, name
     assert "Not a reading" not in body and TOKEN not in body and "0 of 2 shown" in body
     assert not [p for p in b.app.feed.shown() if p["src"] == "h"]                          # everything starts off
-    for p in ("/diag.txt", "/config.txt", "/feeds/connection?src=h", "/diag/readout"):
+    for p in ("/diag.txt", "/config.txt", "/feeds/connection?src=h", "/diag/readout", "/diag/export"):
         assert TOKEN not in b.page(p), p
 
 

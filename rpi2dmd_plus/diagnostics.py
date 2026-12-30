@@ -1,12 +1,13 @@
 """Diagnostics: problems in plain words, a report with no passwords or keys, and the
 email link to support."""
+import json
 import platform
 import re
 import struct
 import time
 
 from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
-from .settings import SECRET_KEYS
+from .settings import DEFAULTS, SECRET_KEYS
 
 SUPPORT_EMAIL = "support@mintysoft.co.uk"
 
@@ -89,6 +90,51 @@ def system_information(app):
         ("Panels", "%d, each %s x %s" % (n, s["panel_cols"], s["panel_rows"])), ("Panel wiring", "%s, %s" % (s["hardware_mapping"], s["rgb_order"])),
         ("Operating system", system.os_name()), ("System type", "%d-bit" % (struct.calcsize("P") * 8)),
         ("Kernel", platform.release()), ("Python", platform.python_version())]
+
+
+# Kept by the board for itself: in the whole list, but of no use in an email
+BOOKKEEPING = {"schema", "written_by", "feed_items_seen", "feed_learn_until", "urgent_done", "hostname_apply"}
+EMAIL_VALUE, EMAIL_LIST = 150, 1500      # characters: some email apps cut a long message short
+
+
+def _shown(key, value):
+    """A setting as Export all settings shows it: no password, no key, and no part of an address that could hold one."""
+    if key in SECRET_KEYS or (key not in DEFAULTS and re.search(r"pass|key|token|secret", key, re.I)):
+        return "(set, hidden)" if value else "(not set)"
+    if not isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    value = re.sub(r"\s+", " ", value)
+    if "://" in value:
+        value = re.sub(r"://[^/?#]*@", "://(hidden)@", value)
+        value = re.sub(r"[?#].*", "?(hidden)", value)
+    return value or "(empty)"
+
+
+def export_settings(app, email=False):
+    """Export all settings: one line for each. The email has only those that are not as they came, and stays short."""
+    d = app.settings.snapshot()
+    ssid = app.webuse.readings.recent()["wifi"][0]
+    L = ["%s settings" % APP_NAME, "Board ID: %s" % system.board_id(), "Version: v%s" % VERSION, "Wi-Fi name: %s" % (ssid or "(not on Wi-Fi)"), ""]
+    if email:
+        L.append("Settings that have been changed:")
+    size, left_out = 0, 0
+    for k in sorted(d):
+        if email and (k in BOOKKEEPING or d[k] == DEFAULTS.get(k)):
+            continue
+        v = _shown(k, d[k])
+        if email and len(v) > EMAIL_VALUE:
+            v = v[:EMAIL_VALUE] + "... (shortened)"
+        line = "%s: %s" % (k, v)
+        if email and size + len(line) > EMAIL_LIST:
+            left_out += 1
+            continue
+        size += len(line) + 1
+        L.append(line)
+    if email and not size:
+        L.append("(none)")
+    if left_out:
+        L.append("(%d more left out: Copy on the page has the full list)" % left_out)
+    return "\n".join(L) + "\n"
 
 
 def report(app):

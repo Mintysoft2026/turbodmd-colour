@@ -1,5 +1,5 @@
 """2.4.0: the Files tab as three rows, deleting whole animation folders, the Fonts page with
-pictures and Delete, Settings readout and Sign out on Diagnostics. Every part is tried on a
+pictures and Delete, the settings list and Sign out on Diagnostics. Every part is tried on a
 brand-new board and on a board carrying settings saved by 2.3.0."""
 import io
 import json
@@ -151,7 +151,7 @@ def test_fonts_page_pictures_and_delete(board):
 def test_readout_is_on_diagnostics_and_sign_out_with_the_board_password(board):
     app, base, _up = board
     diag = page(base, "/diag")
-    assert "<b>Settings readout</b>" in diag and "/diag/readout" in diag and "action=/logout" in page(base, "/settings/password")      # 2.13.0: Sign out moved
+    assert "<b>Export all settings</b>" in diag and "/diag/export" in diag and "action=/logout" in page(base, "/settings/password")      # 2.13.0: Sign out moved
     for p in ("/", "/display", "/feeds", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/info", "/settings"):
         body = page(base, p)
         assert "Sign out" not in body and "config.txt" not in body, p
