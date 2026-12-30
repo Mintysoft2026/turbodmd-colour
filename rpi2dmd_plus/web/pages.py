@@ -301,7 +301,7 @@ def routes(app):
             return ("redirect", "/updates")
         body = """<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>
 <style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}
-@media(max-height:620px){.wnew+.ulist{margin-bottom:8px;font-size:14px;line-height:1.35}#fw .ulist{font-size:14px;line-height:1.35;margin-top:6px}#fw .uup{padding:8px 12px}#fw .umore{font-size:13px}}</style>
+@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;margin-top:0}}</style>
 <div class=wnew>What's new</div><ul class=ulist>%s</ul>
 <div id=fw><div class=ucheck>Checking for updates... please wait</div></div>
 <form method=post action=/updates class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button></form>
