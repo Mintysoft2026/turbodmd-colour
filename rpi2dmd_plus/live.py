@@ -155,7 +155,7 @@ class Live:
         self._kick = threading.Event()
 
     def feature(self, page):
-        return bool(self.s["builtin_on"] and self.s["feat_" + page])
+        return bool(self.s["feat_" + page])
 
     def available(self, page):
         if not self.feature(page):

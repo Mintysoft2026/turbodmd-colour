@@ -5,7 +5,7 @@ import json
 import os
 import threading
 
-from .. import APP_NAME, VERSION, system
+from .. import APP_NAME, VERSION, WHATS_NEW, system
 from ..diagnostics import SUPPORT_EMAIL
 from ..brightness import LEVELS, TIMES, fmt_hhmm, parse_hhmm
 
@@ -300,6 +300,9 @@ def routes(app):
                 return install_page(u.latest["version"])
             return ("redirect", "/updates")
         body = """<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>
+<style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}
+@media(max-height:620px){.wnew+.ulist{margin-bottom:8px;font-size:14px;line-height:1.35}#fw .ulist{font-size:14px;line-height:1.35;margin-top:6px}#fw .uup{padding:8px 12px}#fw .umore{font-size:13px}}</style>
+<div class=wnew>What's new</div><ul class=ulist>%s</ul>
 <div id=fw><div class=ucheck>Checking for updates... please wait</div></div>
 <form method=post action=/updates class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button></form>
 <script>(function(){var box=document.getElementById("fw"),btn=document.getElementById("fwb"),last="",wait=false;
@@ -312,7 +315,7 @@ else if(d.error)box.appendChild(el("div","uok st-bad",d.error));
 else box.appendChild(el("div","uok","Your board is running the latest firmware version"))}
 function ask(){if(wait||document.hidden)return;wait=true;fetch("/api/firmware",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
 .then(function(d){wait=false;show(d)}).catch(function(){wait=false;if(!last)show({available:"",error:"Could not check for updates"});last=""})}
-ask();setInterval(ask,30000)})()</script>""" % VERSION
+ask();setInterval(ask,30000)})()</script>""" % (VERSION, "".join("<li>%s</li>" % esc(t) for t in WHATS_NEW))
         return page("Firmware update", body, "/updates", one=True, heading=False)
 
     def api_firmware(req):
@@ -328,7 +331,13 @@ ask();setInterval(ask,30000)})()</script>""" % VERSION
     def info(req):
         # The wording and the design are Paul's (2.16.0). Open-Meteo and Football-Data.org require their lines. The picture is the
         # one from the splash screen; the page hides its "by" (the first 74 of its 480 dots).
-        body = ("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}</style>"
+        body = ("<style>body{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh}main{flex:1;width:100%;display:flex;flex-direction:column}.abt{text-align:center;font-size:14px;line-height:1.38}.abt p{margin:0 0 9px}.abt .n{font-size:20px;font-weight:800;margin:0}.abt .m{font-size:16px}.abt .h{color:var(--dim);font-size:12px;font-weight:700;letter-spacing:.08em;margin:12px 0 3px}.abt .c{font-size:13.5px}.abt b{margin-right:4px}.abt .v{font-size:12px;color:var(--dim);margin:1px 0}.abt .q{margin:52px 0 0}.mint{display:block;width:30vw;max-width:150px;margin:auto auto 0;padding-top:8px}.mint span{display:block;overflow:hidden}.mint img{display:block;width:118%;height:auto;margin-left:-18%;mix-blend-mode:lighten}.ver{text-align:center;font-size:12px;line-height:1.2;color:var(--dim);margin:5px 0 2px}@media(max-height:600px){.abt{line-height:1.3}.abt p{margin-bottom:6px}.abt .h{margin-top:7px}.abt .q{margin-top:22px}}@media(max-width:340px){.abt,.abt .c{font-size:12.5px}.abt .v,.ver{font-size:11px}}"
+                # 2.17.0: the logo is four fifths of the page wide, or as wide as the text below leaves room for (528px is what
+                # the page needs without it, and it is 3 times as wide as high); the text is spread down the page
+                ":root{--lw:calc((100dvh - 528px)*3)}@media(max-height:600px){:root{--lw:46vw}}"
+                ".one header .brand img{width:min(80vw,var(--lw));max-width:560px}.abt{flex:1;display:flex;flex-direction:column}.abt p{margin:0}"
+                ".abt .n,.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c,.abt .q{margin-top:auto}.abt .m+p,.abt .m+p+p,.abt .h,.abt .h+.c+.c{padding-top:7px}.abt .h{padding-bottom:3px}"
+                ".abt .q{padding-top:16px;margin-bottom:auto}.mint{margin-top:0;padding-top:6px}</style>"
                 "<div class=abt><p class=n>TurboDMD Colour</p><p class=v>Version @VER@</p><p class=m>by <a href=https://www.mintysoft.co.uk/turbodmd-colour>MintySoft</a></p>"
                 "<p>Developed by Paul Rubens (Mfresh)<br>with a little help from Claude</p>"
                 "<p>Open source software under the <a href=https://github.com/Mintysoft2026/turbodmd-colour/blob/main/LICENSE>GPL-3.0 licence</a></p>"

@@ -9,6 +9,30 @@ import zlib
 from PIL import Image
 
 
+PICTURES = ("normal", "upside", "left", "right")        # the "panel_picture" setting
+
+
+def as_fitted(img, cols, rows, swap, picture):
+    """The picture as the panels must be sent it, when they are wired the other way round (swap: the
+    row of panels runs from right to left) or fitted upside down (picture: all of it, or only the left
+    or the right panel as you look at it). cols, rows: the size of one panel. The web pages show the
+    picture itself, so nothing of this is seen there."""
+    W, H = img.size
+    if picture == "upside":
+        img = img.transpose(Image.ROTATE_180)
+    elif picture in ("left", "right"):
+        img, x = img.copy(), 0 if picture == "left" else W - cols
+        for y in range(0, H, rows):
+            box = (x, y, x + cols, y + rows)
+            img.paste(img.crop(box).transpose(Image.ROTATE_180), box)
+    if swap and W > cols:
+        out = Image.new(img.mode, (W, H))
+        for x in range(0, W, cols):
+            out.paste(img.crop((x, 0, x + cols, H)), (W - cols - x, 0))
+        img = out
+    return img
+
+
 class Backend:
     name = "preview"
 
@@ -92,11 +116,17 @@ class MatrixBackend(Backend):
         self.size = (self.matrix.width, self.matrix.height)
         self._last = Image.new("RGB", self.size)
         self._applied = -1
+        # one panel's size; a pixel mapper that changes the shape leaves only halves to go by
+        W, H = self.size
+        plain = W == o.cols * o.chain_length and H == o.rows * o.parallel
+        self._panel = (o.cols, o.rows) if plain else (max(1, W // 2), H)
         self._sent = (None, None, 0.0)          # what is on the panel: the dots, the brightness and when
 
     def show(self, img, brightness):
         super().show(img, brightness)
         b = max(0, min(100, int(brightness)))
+        if self.s["panel_swap"] or self.s["panel_picture"] != "normal":
+            img = as_fitted(img.convert("RGB"), *self._panel, self.s["panel_swap"], self.s["panel_picture"])
         # the library keeps the LEDs lit by itself, so the same picture is only sent again once a second
         dots = img.convert("RGB").tobytes() if b else b""
         now = time.monotonic()

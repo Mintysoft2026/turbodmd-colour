@@ -531,16 +531,23 @@ class Engine:
         self.app.changed()
 
     def run_test(self, key):
-        cls = {"colour": screens.ColourTestScreen, "logo": screens.LogoScreen}.get(key)
-        sc = cls(self.app) if cls else screens.TestScreen(self.app, key)
+        if key not in [t[0] for t in screens.DISPLAY_TESTS]:
+            return
+        sc = screens.TestScreen(self.app, key)
         with self.lock:
             sc.t0 = time.time()
             self.test = sc
-        self.app.log.add("Panel test: " + key)
+        self.app.log.add("Display test: " + key)
 
     def stop_test(self):
         with self.lock:
             self.test = None
+
+    def test_running(self):
+        """(which display test is on the panel, for how many more ms), or ("", 0)."""
+        with self.lock:
+            left = int(self.test.length_ms - (time.time() - self.test.t0) * 1000) if self.test else 0
+            return (self.test.key, left) if left > 0 else ("", 0)
 
     def show_startup(self, ip_only=False):
         sc = (screens.IpScreen if ip_only else screens.StartupScreen)(self.app)

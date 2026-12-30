@@ -51,7 +51,7 @@ def ask(b, path, **headers):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_13_0)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by"} and s["brightness"] == 65
+        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"} and s["brightness"] == 65
 
 
 # ---------------- answers ----------------
@@ -80,11 +80,11 @@ def test_the_picture_is_sent_only_when_it_has_changed(b):
     code, h3, _ = ask(b, "/preview.png?scale=1&seen=" + h["X-Picture"])
     assert code == 200 and h3["X-Picture"] != h["X-Picture"]
     assert ask(b, "/preview.png")[2] != ask(b, "/preview.png?scale=1")[2]      # as before for a program: six times the size
-    assert "/preview.png?scale=1&seen=" in b.page("/") and "/preview.png?scale=1&seen=" in b.page("/settings/tests")
+    assert "/preview.png?scale=1&seen=" in b.page("/")
 
 
 def test_forms_that_restart_the_board_are_left_to_the_browser(b):
-    assert "data-whole" in b.page("/settings/system")
+    assert "data-whole" in b.page("/settings/system") and "data-whole" in b.page("/settings/tests")
     assert "data-whole" not in b.page("/message") + b.page("/display/clock")
 
 

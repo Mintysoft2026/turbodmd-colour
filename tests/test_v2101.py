@@ -44,14 +44,14 @@ def buttons(b, path):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_0)), b.app.settings
-        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "feat_stocks", "stocks_indices", "stocks_shares",
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "schema", "builtin_on", "feat_stocks", "stocks_indices", "stocks_shares",
                                                                          "football_teams", "football_comps", "football_only", "football_goals"}
         assert s["ha_token"] == "old.token-123" and s["ha_on"] == ["sensor.hall"] and s["football_key"] == "old-football-key" and s["feat_football"] is True and s["football_on"] is False
 
 
 def test_every_button_ends_up_as_the_page_asked(b):
     s = b.app.settings
-    s.update({"feat_feed": True, "mqtt_host": "127.0.0.1", "builtin_on": True, "football_key": "x"})
+    s.update({"feat_feed": True, "mqtt_host": "127.0.0.1", "football_key": "x"})
     for i in range(3):
         b.app.feed.update("lexus.r%d" % i, json.dumps({"label": "R%d" % i, "text": "1"}).encode())
     seen = set()
@@ -67,7 +67,7 @@ def test_every_button_ends_up_as_the_page_asked(b):
             b.post(action, k=key, back=back)                                    # a page from before 2.10.1 only says "change"
             assert buttons(b, path)[key][2] == ("off" if st == "on" else "on"), key
             b.post(action, k=key, back=back)
-    assert {"builtin", "b:weather", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock", "splash"} <= seen, seen
+    assert {"b:weather", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock", "splash"} <= seen, seen
 
 
 def test_home_assistant_buttons(b):
@@ -203,7 +203,7 @@ def fb(b, monkeypatch):
             raise OSError("down")
         return json.dumps({"matches": f.matches}).encode()
     monkeypatch.setattr(live, "http_get", get)
-    b.app.settings.update({"builtin_on": True, "football_key": "KEY1", "feat_football": True, "football_on": True})
+    b.app.settings.update({"football_key": "KEY1", "feat_football": True, "football_on": True})
     b.app.live.data.pop("football", None)
     return f
 
@@ -223,9 +223,9 @@ def test_the_football_button(b):
     for _ in range(2):
         b.post("/football", on="1")
     assert s["football_on"] is True and "Stop football scores" in b.page("/") and json.loads(b.page("/api/playing"))["fb"] == "on"
-    s.update({"builtin_on": False})
+    s.update({"feat_football": False})
     assert "football scores" not in b.page("/") and not b.app.live.football_on()
-    s.update({"builtin_on": True})
+    s.update({"feat_football": True})
     b.post("/football", on="0")
     assert s["football_on"] is False and "Show football scores" in b.page("/")
 

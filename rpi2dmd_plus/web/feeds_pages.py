@@ -5,7 +5,7 @@ short stacks of rows and anything longer is split into sub-pages. A row is eithe
 button that never changes size and, for Home Assistant, a bin).
 
   /feeds                      the menu
-  /feeds/builtin              the board's own feeds, with one switch for them all
+  /feeds/builtin              the board's own feeds
   /feeds/set?f=weather        one feed's settings
   /feeds/source?src=m|h       readings from Mintyserver / Home Assistant, by group. For Home
                               Assistant it is also the switch and the set-up, until it is linked
@@ -214,20 +214,20 @@ def routes(app, page, esc):
         return ('<a class="srow%s" href="%s"><span class=ic>%s</span><span class=tx><b>%s</b><span class="%s">%s</span></span>'
                 '<span class=go>&rsaquo;</span></a>') % (" grey" if grey else "", esc(href), svg(icon), esc(name), cls, esc(st))
 
-    def button(st, key, back, locked=False):
-        if st == "na" or locked:
+    def button(st, key, back):
+        if st == "na":
             return '<button class="oo na" disabled>%s</button>' % ("ON" if st == "on" else "OFF")
         return ('<form method=post action=/feeds/toggle><input type=hidden name=k value="%s"><input type=hidden name=back value="%s">'
                 '<button class="oo %s">%s</button></form>') % (esc(key), esc(back), st, "ON" if st == "on" else "OFF")
 
-    def feed_row(icon, name, st, cog, state_, key, back, cls="", bin_=False, locked=False):
+    def feed_row(icon, name, st, cog, state_, key, back, cls="", bin_=False):
         ic = "<span class=ic>%s</span>" % svg(icon) if icon else ""
         c = '<a class=cogb href="%s" title="Settings" aria-label="%s settings">%s</a>' % (esc(cog), esc(name), svg("cog")) if cog else ""
         b = ('<form method=post action=/feeds/remove><input type=hidden name=k value="%s"><input type=hidden name=back value="%s">'
              '<button class="cogb binb" title="Remove" aria-label="Remove %s">%s</button></form>') % (
             esc(key), esc(back), esc(name), svg("bin")) if bin_ else ""
-        return '<div class="srow%s">%s<span class=tx><b>%s</b><span class="%s">%s</span></span>%s%s%s</div>' % (
-            " sup" if locked else "", ic, esc(name), cls, esc(st), c, button(state_, key, back, locked), b)
+        return '<div class=srow>%s<span class=tx><b>%s</b><span class="%s">%s</span></span>%s%s%s</div>' % (
+            ic, esc(name), cls, esc(st), c, button(state_, key, back), b)
 
     def info(html_text):
         """The round "i": everything that explains is hidden until it is pressed."""
@@ -300,8 +300,7 @@ def routes(app, page, esc):
 
     def menu(req):
         on = sum(1 for f in BUILTIN if state(f["k"]) == "on")
-        st = ("%d of %d switched on" % (on, len(BUILTIN)), "") if s["builtin_on"] else ("Switched off", "st-bad")
-        rows = nav_row("grid", "Built-in feeds", st[0], "/feeds/builtin", st[1])
+        rows = nav_row("grid", "Built-in feeds", "%d of %d switched on" % (on, len(BUILTIN)), "/feeds/builtin")
         if s["feat_feed"]:
             rows += nav_row("server", "Mintyserver feeds", source_status("m")[0], "/feeds/source?src=m", source_status("m")[1])
         rows += nav_row("hahome", "Home Assistant feeds", source_status("h")[0], "/feeds/source?src=h", source_status("h")[1], grey=not s["use_ha"])
@@ -309,11 +308,10 @@ def routes(app, page, esc):
 
     # ---------------- built-in feeds ----------------
     def builtin(req):
-        all_on, here = bool(s["builtin_on"]), "/feeds/builtin"
-        rows = feed_row("grid", "Built-in feeds", "All of the feeds below", "", "on" if all_on else "off", "builtin", here)
+        rows, here = "", "/feeds/builtin"
         for f in BUILTIN:
             st = status(f["k"])
-            rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1], locked=not all_on)
+            rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1])
         return frame("Built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
 
     def weather_colour():
@@ -337,7 +335,7 @@ def routes(app, page, esc):
     def feed_form(k):
         if k == "weather":                                 # the position is not shown (2.16.0): Find fills it in, and Save leaves it alone
             return ('%s<div class=two>%s%s</div>%s') % (
-                field("Place name on the panel", "weather_place", s["weather_place"], extra="maxlength=12"),
+                field("Location displayed on panel", "weather_place", s["weather_place"], extra="maxlength=12"),
                 key_field("OpenWeather key", "openweather_key", "Leave this blank and the board uses Open-Meteo, which is free and needs no key."),
                 weather_colour(), "" if s["openweather_key"] else WEATHER_CREDIT)
         if k == "news":
@@ -570,8 +568,8 @@ def routes(app, page, esc):
 
     def stands(k):
         """How a button shows now: True, False, or None for one that isn't known."""
-        if k in ("builtin", "ha", "mintyserver"):
-            return bool(s[{"builtin": "builtin_on", "ha": "use_ha", "mintyserver": "feat_feed"}[k]])
+        if k in ("ha", "mintyserver"):
+            return bool(s[{"ha": "use_ha", "mintyserver": "feat_feed"}[k]])
         if k in ("s:m", "s:h"):
             return bool(s["spotify_" + k[2]])
         if k[:2] == "b:" and k[2:] in BY_KEY:
@@ -602,14 +600,12 @@ def routes(app, page, esc):
             return ("redirect", back)
         full = ("redirect", back + ("&" if "?" in back else "?") + "full=1")
         used = order.builtin_used(app)
-        if k == "builtin":
-            s.update({"builtin_on": not s["builtin_on"]})
-        elif k in ("s:m", "s:h"):
+        if k in ("s:m", "s:h"):
             s.update({"spotify_" + k[2]: not s["spotify_" + k[2]]})
             app.changed()
         elif k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]
-            if state(f) in ("on", "off") and s["builtin_on"]:
+            if state(f) in ("on", "off"):
                 s.update({"feat_" + f: not s["feat_" + f]})
         elif k[:4] in ("g:h:", "i:h:"):
             r = ha_flip(k[0], k[2:][:140])

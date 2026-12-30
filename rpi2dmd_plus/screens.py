@@ -816,123 +816,52 @@ class AlarmScreen(Screen):
 
 
 # ---------------- tests ----------------
-PANEL_TESTS = [
-    ("red", "All red", "Every dot lit red on all panels.",
-     "Top half dark or patchy: the R1 line. Bottom half: R2. One whole panel dark: the ribbon between the panels."),
-    ("green", "All green", "Every dot lit green.",
-     "Top half dark: G1. Bottom half dark: G2. Another colour showing: the colour order (Colour order under Display panel hardware)."),
-    ("blue", "All blue", "Every dot lit blue.",
-     "Top half dark: B1. Bottom half dark: B2."),
-    ("white", "All white", "Every dot white, the same all over.",
-     "Pink, yellow or cyan areas: one colour line is missing there. Flicker or dimming: the power supply or its wires."),
-    ("halves", "Top red, bottom blue", "The top half red, the bottom half blue.",
-     "Swapped: the R1/B1 and R2/B2 lines are swapped. Both the same: the lower lines are joined to the upper ones."),
-    ("rowA", "Address line A", "Thin stripes: one row on, one row off, all the way down.",
-     "Solid block, or stripes twice as thick: the A line."),
-    ("rowB", "Address line B", "Stripes two rows on, two rows off.", "Wrong stripe width: the B line."),
-    ("rowC", "Address line C", "Stripes four rows on, four rows off.", "Wrong stripe width: the C line."),
-    ("rowD", "Address line D", "Eight rows on, eight rows off.", "Wrong pattern: the D line."),
-    ("rowE", "Address line E (64-row panels)", "On 64-row panels: the top 16 rows of each half on, the next 16 off.",
-     "Only matters for 64-row panels: the E line (and the E jumper on the hat)."),
-    ("cols", "Columns", "Thin vertical lines every 8 dots, straight and evenly spaced.",
-     "Wobbly or smeared lines: CLK or LAT, try a higher signal slowdown. Random dots: a ground wire."),
-    ("walk", "Moving dot", "One bright dot travelling along the top row, then down.",
-     "Dot jumps or appears twice: CLK or LAT wiring, or signal slowdown too low."),
-    ("bright", "Brightness steps", "8 blocks from very dim to full brightness.",
-     "All blocks the same: the OE line. Flicker: the power supply."),
-    ("gradient", "Colour gradient", "A smooth rainbow left to right, getting darker downwards.",
-     "Banding or missing colours: try more colour depth (Display panel hardware, More panel settings)."),
-    ("sides", "Panel order", "Each panel shows its number, 1 on the left.",
-     "Numbers in the wrong order or upside down: the order the panels are wired in, or the settings under Display panel hardware."),
-]
+# Diagnostics, Display tests (2.17.0): four tests an owner can judge without knowing the wiring. Paul's wording.
+DISPLAY_TESTS = (
+    ("colours", "Colours", "Detects dead pixels, a missing colour, or a weak power supply"),
+    ("slanted", "Slanted lines", "Detects missing, doubled, or muddled rows"),
+    ("vertical", "Vertical lines", "Detects a smeared or wobbly display"),
+    ("shades", "Shades", "Detects missing dim areas or flickering"),
+)
+TEST_COLOURS = ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255))
+TEST_SHADES = (8, 16, 32, 56, 90, 140, 200, 255)
 
 
-class LogoScreen(Screen):
-    """Tests > Show logo: the TurboDMD Colour logo for 30 seconds."""
-    name = "logo"
-    length_ms = 30000
-
-    def __init__(self, app):
-        super().__init__(app)
-        self.logo = splash_image(self.size, getattr(app, "media_dir", None))
-
-    def frame(self, ms):
-        return self.logo.copy() if self.logo is not None else self.blank()
+def draw_test(key, size, rows=32, ms=0):
+    """One display test. rows: the height of one panel. Its top and bottom half are lit through the same
+    row wires, so each half has a slanted line of its own that uses every one of them."""
+    W, H = size
+    img = Image.new("RGB", size)
+    if key == "colours":                              # one after another, sharing the 30 seconds
+        n = len(TEST_COLOURS)
+        img.paste(TEST_COLOURS[min(n - 1, int(ms) * n // TestScreen.length_ms)], (0, 0, W, H))
+    elif key == "slanted":
+        half = max(1, rows // 2)
+        for y in range(H):
+            r = y % half
+            img.paste((255, 255, 255), (r * W // half, y, (r + 1) * W // half, y + 1))
+    elif key == "vertical":
+        for x in range(0, W, 8):
+            img.paste((255, 255, 255), (x, 0, x + 1, H))
+    elif key == "shades":
+        bw, bh = W // len(TEST_SHADES), H // len(TEST_COLOURS)
+        for j, c in enumerate(TEST_COLOURS):
+            for i, v in enumerate(TEST_SHADES):
+                img.paste(tuple(v if part else 0 for part in c), (i * bw, j * bh, i * bw + bw - 1, j * bh + bh - 1))
+    return img
 
 
 class TestScreen(Screen):
-    name = "test pattern"
+    name = "display test"
     length_ms = 30000
 
     def __init__(self, app, key):
         super().__init__(app)
         self.key = key
-        self.name = "test: " + key
+        self.name = "display test: " + key
 
     def frame(self, ms):
-        W, H, k = self.W, self.H, self.key
-        img = self.blank()
-        if k in ("red", "green", "blue", "white"):
-            img.paste({"red": gfx.RED, "green": (0, 255, 0), "blue": (0, 0, 255), "white": gfx.WHITE}[k], (0, 0, W, H))
-            return img
-        if k == "halves":
-            img.paste(gfx.RED, (0, 0, W, H // 2)); img.paste((0, 0, 255), (0, H // 2, W, H))
-            return img
-        px = img.load()
-        if k.startswith("row"):
-            bit = {"rowA": 1, "rowB": 2, "rowC": 4, "rowD": 8, "rowE": 16}[k]
-            for y in range(H):
-                if not ((y % 32) & bit):
-                    for x in range(W):
-                        px[x, y] = gfx.RED
-            return img
-        if k == "cols":
-            for x in range(0, W, 8):
-                for y in range(H):
-                    px[x, y] = gfx.WHITE
-            return img
-        if k == "walk":
-            p = (ms // 30) % (W * H)
-            px[p % W, p // W] = gfx.WHITE
-            return img
-        if k == "bright":
-            levels = [4, 12, 28, 52, 90, 140, 200, 255]
-            bw = W // 8
-            for i, v in enumerate(levels):
-                img.paste((v, v, v), (i * bw, 4, i * bw + bw - 2, H - 4))
-            return img
-        if k == "gradient":
-            g = gfx.rainbow((W, H), 0)
-            mask = gfx.gradient((W, H), [(255, 255, 255), (0, 0, 0)], vertical=True).convert("L")
-            return Image.composite(g, img, mask)
-        if k == "sides":
-            pw = self.app.settings["panel_cols"]
-            ph = self.app.settings["panel_rows"]
-            n = 0
-            for py in range(0, H, ph):
-                for pxl in range(0, W, pw):
-                    n += 1
-                    ImageDraw.Draw(img).rectangle([pxl, py, pxl + pw - 1, py + ph - 1], outline=gfx.GREEN)
-                    draw_text(img, str(n), pxl, py + (ph - 14) // 2, gfx.WHITE, 2, align=1, width=pw)
-            return img
-        return img
-
-
-class ColourTestScreen(Screen):
-    """Runboard 'Colour test': bands in the current colours for 30 seconds."""
-    name = "colour test"
-    length_ms = 30000
-
-    def frame(self, ms):
-        img = self.blank()
-        s = self.app.settings
-        fill = gfx.colour_fill(s, (self.W, self.H // 2), ms)
-        img.paste(fill, (0, 0))
-        c = gfx.InfoColours(s)
-        bw = self.W // 4
-        for i, col in enumerate((c.text, c.head, c.up, c.warn)):
-            img.paste(col, (i * bw, self.H // 2 + 2, i * bw + bw - 2, self.H))
-        return img
+        return draw_test(self.key, self.size, int(self.app.settings["panel_rows"]), ms)
 
 
 class PlayingScreen(Screen):

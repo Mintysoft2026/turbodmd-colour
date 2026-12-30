@@ -14,7 +14,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 # The layout number of the settings file. It goes up whenever a new version changes what a
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
-SCHEMA = 10
+SCHEMA = 11
 
 SECRET_KEYS = {
     "admin_password", "openweather_key", "football_key",
@@ -27,6 +27,8 @@ DEFAULTS = {
     "gpio_slowdown": 2, "rgb_order": "RGB", "pwm_bits": 11, "pwm_lsb_ns": 130,
     "multiplexing": 0, "row_addr_type": 0, "hardware_mapping": "regular",
     "panel_type": "", "pixel_mapper": "", "scan_mode": 0, "limit_refresh_hz": 0,
+    "panel_swap": False,              # 2.17.0: the left and right panels are wired the other way round
+    "panel_picture": "normal",        # and panels fitted upside down: normal, upside, left or right (backend.PICTURES)
     "disable_hw_pulsing": False, "inverse_colors": False, "led_extra_options": "",
     "fps": 30,
 
@@ -83,7 +85,6 @@ DEFAULTS = {
 
     # --- features (each also a Home Assistant switch) ---
     "feat_weather": False, "feat_news": False, "feat_football": False,
-    "builtin_on": True,               # 2.10.0: one switch for all the built-in feeds together
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
@@ -314,6 +315,12 @@ class Settings:
             d.pop("clock_on", None)
         if old < 10:
             self._to_2_10_0(d, stored)
+        if old < 11:
+            # 2.17.0: no switch for all the built-in feeds together. A board that had it OFF showed none of
+            # them, so each of them is OFF now.
+            if not d.pop("builtin_on", True):
+                for k in ("feat_weather", "feat_news", "feat_football", "feat_countdown", "football_on"):
+                    d[k] = False
         d["schema"] = SCHEMA
         self.save()
 

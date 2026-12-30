@@ -14,7 +14,7 @@ restart, shut down, Wi-Fi from a file on the card, the DS1307 clock chip) plus:
 - **Display order**: up to eight steps of clock, animations and feeds, each for a set time, round and round
 - **Show what's playing on Spotify now**: the track from the data feed's five `spotify` pieces or Home Assistant's Spotify player, with a progress bar and album picture
 - **Safe updates** from GitHub releases: 30-day automatic install, hold list, automatic roll-back, and Revert on a page of its own (`/revert`, linked from nowhere)
-- **Diagnostics**: panel tests, event log, a report you can email
+- **Diagnostics**: display tests with how to fix faults, system information, event log, a report you can email
 
 ## Install
 

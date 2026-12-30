@@ -97,7 +97,7 @@ def test_every_page_opens_and_fits_the_rules(board):
 def test_upgrade_keeps_settings_and_drops_the_key(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 10 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
+    assert s["schema"] == 11 and s["written_by"] == VERSION and "api_key" not in s.snapshot()
     assert s["note_text_colour"] == "#fff0c8" and screens.NoteScreen(app, [], 100, note.blank()).text_rgb == (255, 240, 200)
     state = os.path.dirname(s.path)
     if not up:
@@ -113,7 +113,7 @@ def test_upgrade_keeps_settings_and_drops_the_key(board):
     # the file 2.5.0 wrote is kept twice: for Revert, and as the layout changed
     before = json.load(open(SAVED_BY_2_5_0))
     assert json.load(open(os.path.join(state, "settings.before-%s.json" % VERSION))) == before
-    assert json.load(open(os.path.join(state, "settings.before-schema-10.json"))) == before
+    assert json.load(open(os.path.join(state, "settings.before-schema-11.json"))) == before
     assert len(app.scheduled.list()) == 1 and app.scheduled.list()[0]["text"] == "HAPPY BIRTHDAY"
     # starting again does not take a second copy over the first
     s.update({"brightness": 40})
@@ -255,7 +255,7 @@ def test_a_version_that_fails_its_trial_gets_the_earlier_settings_too(board, tmp
     assert os.path.realpath(str(tmp_path / "opt" / "current")).endswith(os.path.join("versions", "2.5.0"))
     now = json.load(open(s.path))
     assert now["skip_version"] == VERSION and not os.path.exists(os.path.join(state, "trial"))
-    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 10)
+    assert now["brightness"] == (70 if up else 30) and now["schema"] == (5 if up else 11)
 
 
 def test_older_settings_are_not_copied_when_a_newer_version_left_them(tmp_path):
