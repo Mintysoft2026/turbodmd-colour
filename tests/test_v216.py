@@ -38,7 +38,7 @@ def b(request, tmp_path, monkeypatch):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_15_2)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by"}
+        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
 
 
 def test_logos_keep_their_addresses(b):

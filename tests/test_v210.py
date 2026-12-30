@@ -49,7 +49,7 @@ def b(request, tmp_path, monkeypatch):
 def test_the_upgrade(b):
     s = b.app.settings
     snap = s.snapshot()
-    assert s["schema"] == 10 and s["builtin_on"] is True and s["ha_linked"] is False and s["ha_on"] == []
+    assert s["schema"] == 11 and s["ha_linked"] is False and s["ha_on"] == []
     assert not [k for k in snap if k.startswith("trains_") or k in ("feat_trains", "info_colours", "football_team")]
     if not b.up:
         assert s["use_ha"] is False and s["feat_mqtt"] is False and s["mqtt_host"] == ""
@@ -57,29 +57,23 @@ def test_the_upgrade(b):
     old = json.load(open(SAVED_BY_2_9_1))
     assert old["feat_trains"] and old["info_colours"] == "red"
     changed = {k for k in old if k in snap and snap[k] != old[k]}
-    assert changed <= {"schema", "written_by"}, changed
+    assert changed <= {"schema", "written_by", "builtin_on"}, changed
     assert "football_teams" not in snap and s["football_key"] == "old-football-key"
     assert s["feat_feed"] and s["feat_mqtt"] and s["mqtt_host"] == "192.168.1.103" and s["mqtt_password"] == "old-mqtt-pass"
     assert "Not linked yet" in b.page("/feeds")
     again = Settings(s.path)
     assert {k: v for k, v in again.snapshot().items()} == s.snapshot()                  # and nothing more after a restart
-    assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-10.json"))
+    assert os.path.exists(os.path.join(os.path.dirname(s.path), "settings.before-schema-11.json"))
 
 
 # ---------------- built-in feeds ----------------
-def test_one_switch_for_the_built_in_feeds(b):
+def test_each_built_in_feed_has_its_own_switch(b):
     s = b.app.settings
     s.update({"feat_news": True, "feat_weather": False, "feat_football": False, "feat_countdown": False})
     b.app.live.data["news"] = ["HEADLINE"]
     assert b.app.info_available("news")
-    b.post("/feeds/toggle", k="builtin", back="/feeds/builtin")
-    assert s["builtin_on"] is False and s["feat_news"] is True and not b.app.info_available("news")
-    body = b.page("/feeds/builtin")
-    assert body.count("srow sup") == 4 and "Switched off" in b.page("/feeds")
-    b.post("/feeds/toggle", k="b:news", back="/feeds/builtin")                            # greyed: nothing happens
-    assert s["feat_news"] is True
-    b.post("/feeds/toggle", k="builtin", back="/feeds/builtin")
-    assert b.app.info_available("news")
+    b.post("/feeds/toggle", k="b:news", back="/feeds/builtin")
+    assert s["feat_news"] is False and not b.app.info_available("news")
     names = [n for n in ("Weather", "News", "Football", "Countdown") if "<b>%s</b>" % n in b.page("/feeds/builtin")]
     assert len(names) == 4 and "train" not in b.page("/feeds/builtin").lower()
 

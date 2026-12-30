@@ -6,7 +6,13 @@ Copyright (C) 2026 Paul Rubens (Mfresh). Released under the GNU General Public L
 
 # Every release gets a new, higher version (major.minor.patch) and a
 # release-notes/vX.Y.Z.md file. Shown on the start-up screen and every web page.
-VERSION = "2.16.0"
+VERSION = "2.17.0"
+# What the Firmware update page lists under the version that is running: the "## Summary" of its
+# release notes, word for word (a test compares them), so the page needs no internet for it.
+WHATS_NEW = ("Simpler display tests that say how to fix faults",
+             "Settings for swapped and upside-down panels",
+             "What's new is always on this page",
+             "A bigger logo on the About page")
 APP_NAME = "TurboDMD Colour"
 # The name the update feed must carry, so a package for the other TurboDMD is refused.
 PRODUCT = "turbodmd-colour"

@@ -203,3 +203,35 @@ def switch_to_old():
 
 def rtc_present():
     return os.path.exists("/dev/rtc0")
+
+
+def rtc_name():
+    """The clock chip's name in capitals (DS3231), "Found" when it has none we can read, or "" with no chip."""
+    if not rtc_present():
+        return ""
+    n = read("/sys/class/rtc/rtc0/name").split(" ")[0]
+    n = re.sub(r"^rtc-", "", n)
+    return n.upper() if re.fullmatch(r"[A-Za-z]{1,4}\d[\w-]*", n) else "Found"
+
+
+def card_size():
+    """The whole card in bytes (not only the part the system uses), or None."""
+    try:
+        return int(read("/sys/block/mmcblk0/size")) * 512 or None
+    except ValueError:
+        return disk("/")[1]
+
+
+def wired():
+    """True on a network cable, False on Wi-Fi, None when nothing is connected: the way out to the internet."""
+    best = None
+    for line in read("/proc/net/route").splitlines()[1:]:
+        f = line.split()
+        if len(f) > 6 and f[1] == "00000000" and f[6].isdigit() and (best is None or int(f[6]) < best[0]):
+            best = (int(f[6]), f[0])
+    return None if best is None else not best[1].startswith("wl")
+
+
+def os_name():
+    m = re.search(r'^PRETTY_NAME="?([^"\n]+)', read("/etc/os-release"), re.M)
+    return m.group(1) if m else "unknown"

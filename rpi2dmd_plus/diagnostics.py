@@ -1,5 +1,8 @@
 """Diagnostics: problems in plain words, a report with no passwords or keys, and the
 email link to support."""
+import platform
+import re
+import struct
 import time
 
 from . import APP_NAME, STARTING_PASSWORDS, VERSION, system
@@ -62,6 +65,32 @@ def problems(app, now=True):
     return p
 
 
+def system_information(app):
+    """The System information page: (name, value) for each line. The panels can't be asked what they
+    are, so theirs come from the settings under Display panel hardware."""
+    s, got = app.settings, app.webuse.readings.recent()
+    gb = lambda n: "%d GB" % round(n / 1e9) if n and n >= 1e9 else "%d MB" % round(n / 1e6) if n else "Unknown"
+    total = system.memory()[1]
+    # Linux keeps some of the memory for itself: the size on the box is the next one up
+    ram = next(("%s GB" % g if g >= 1 else "512 MB" for g in (0.5, 1, 2, 4, 8, 16) if total and total <= g * 2 ** 30), "Unknown")
+    t = system.cpu_temp()
+    raw, flags = got["power"]
+    volts = "Unknown" if raw is None else "Low voltage now" if raw & 1 else "Low voltage since start-up" if raw >> 16 & 1 else "No low-voltage warnings"
+    ssid, dbm = got["wifi"]
+    wired = system.wired()
+    net = "Cable" if wired else "Not connected" if wired is None else "Wi-Fi" + (" (%s dBm)" % dbm if dbm is not None else "")
+    n = int(s["panel_chain"]) * int(s["panel_parallel"])
+    rows = [("Raspberry Pi", re.sub(r"^Raspberry Pi ", "", system.model() or "Unknown")), ("Memory", ram),
+            ("Serial number", system.serial() or "Unknown"), ("Card size", gb(system.card_size())),
+            ("Temperature", "Unknown" if t is None else "%.0f\u00b0C" % t), ("Power supply", volts), ("Network", net)]
+    if system.rtc_name():
+        rows.append(("Clock chip", system.rtc_name()))
+    return rows + [
+        ("Panels", "%d, each %s x %s" % (n, s["panel_cols"], s["panel_rows"])), ("Panel wiring", "%s, %s" % (s["hardware_mapping"], s["rgb_order"])),
+        ("Operating system", system.os_name()), ("System type", "%d-bit" % (struct.calcsize("P") * 8)),
+        ("Kernel", platform.release()), ("Python", platform.python_version())]
+
+
 def report(app):
     s = app.settings
     L = []
@@ -95,6 +124,8 @@ def report(app):
     add("Panel: %s, %dx%d (%d x %d panels of %dx%d), slowdown %s, PWM %s bits, %s, multiplexing %s, row type %s, %.0f fps" % (
         "preview only" if app.backend.name == "preview" else "LED panels", app.size[0], app.size[1], s["panel_chain"], s["panel_parallel"], s["panel_cols"], s["panel_rows"],
         s["gpio_slowdown"], s["pwm_bits"], s["rgb_order"], s["multiplexing"], s["row_addr_type"], app.engine.fps_measured))
+    if s["panel_swap"] or s["panel_picture"] != "normal":
+        add("Panels: %s, picture %s" % ("swapped over" if s["panel_swap"] else "in order", s["panel_picture"]))
     add("Brightness: %s" % app.bright.status())
     add("Colour: %s %s" % (s["colour_mode"], s["colour"]))
     add("Animations: %d in %d folders (%d in rotation)" % (
@@ -103,7 +134,6 @@ def report(app):
     add("Home Assistant: %s" % app.ha.status())
     add("Mintyserver connection: %s" % app.mqtt.status())
     add("Data feed: %s" % app.feed.status())
-    add("Built-in feeds: %s" % ("on" if s["builtin_on"] else "off"))
     for page in app.live.FETCHED:
         add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if app.live.feature(page) else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))

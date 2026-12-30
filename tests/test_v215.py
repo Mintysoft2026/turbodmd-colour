@@ -39,7 +39,7 @@ def b(request, tmp_path, monkeypatch):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_14_0)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by"} and s["brightness"] == 65
+        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"} and s["brightness"] == 65
 
 
 # ---------------- Save ----------------

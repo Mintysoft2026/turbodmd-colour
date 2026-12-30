@@ -44,7 +44,7 @@ def names(page):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_12_0)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by"}
+        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
         assert s["weather_place"] == "LEEDS" and s["dark_on"] is True and s["timezone"] == "Europe/Paris" and s["gif_off"] == ["Space"]
 
 

@@ -26,7 +26,7 @@ SAVED_BY_2_7_0 = os.path.join(HERE, "data", "settings-saved-by-2.7.0.json")
 HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/builtin",
         "/feeds/source?src=h"]
 SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/settings/password",
-            "/wifi/name", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/settings/system",
+            "/wifi/name", "/diag", "/diag/report", "/diag/readout", "/settings/tests", "/diag/system", "/settings/system",
             "/settings/panel", "/settings/panel/more", "/settings/splash", "/settings/miniclock"]
 
 
@@ -109,7 +109,7 @@ def test_the_rows_of_each_menu(b):
     assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
                                            "Diagnostics", "Splash screen", "Board password"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
-    assert rows(b.page("/diag")) == ["Panel tests", "Status report", "Display panel hardware", "Settings readout", "Pause, restart or shut down"]
+    assert rows(b.page("/diag")) == ["Display tests", "Status report", "Display panel hardware", "System information", "Settings readout", "Pause, restart or shut down"]
     assert rows(b.page("/wifi")) == ["Network", "Name on the network"]
 
 
@@ -122,7 +122,7 @@ def test_what_to_display_is_gone(b):
 # ---------------- animations: the Display order is their only switch ----------------
 def test_animations_that_were_off_stay_off_and_can_be_switched_on(b):
     s = b.app.settings
-    assert s["schema"] == 10 and "spotify_art" not in s.snapshot()
+    assert s["schema"] == 11 and "spotify_art" not in s.snapshot()
     if not b.up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["gif_on"] is True
         return
@@ -148,20 +148,6 @@ def test_an_owner_with_animations_on_keeps_the_step(tmp_path):
 
 
 # ---------------- Diagnostics ----------------
-def test_panel_tests(b):
-    body = b.page("/settings/tests")
-    assert body.count("<option") == len(screens.PANEL_TESTS) + 2 and "data-ok=\"Every dot lit red on all panels.\"" in body
-    _, body, url = b.post("/settings/tests", t="rowA")
-    assert url.endswith("?t=rowA") and '<option value="rowA" selected' in body and b.app.engine.test
-    b.post("/settings/tests", t="stop")
-    assert b.app.engine.test is None
-    b.post("/settings/tests", t="<script>")
-    assert b.app.engine.test is None
-    for t in ("colour", "logo"):
-        b.post("/settings/tests", t=t)
-        assert b.app.engine.test.frame(0).size == b.app.size
-
-
 def test_report_and_readout(b):
     b.app.settings.update({"football_key": "SECRET-FOOT", "ha_token": "SECRET-HA"})
     rep, out = b.page("/diag/report"), b.page("/diag/readout")

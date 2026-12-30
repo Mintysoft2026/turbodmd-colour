@@ -45,14 +45,14 @@ def test_an_upgrade_keeps_everything(b):
     assert VERSION >= "2.11"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_1)), b.app.settings
-        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by"}
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
         assert s["feat_weather"] and s["order"] == [["clock", 45], ["anim", 60]]      # an order somebody set is not changed for them ...
         assert LOST in b.page("/feeds/builtin")                                       # ... but the page says why there is no weather
 
 
 def test_a_feed_that_is_switched_on_joins_the_order(b):
     s = b.app.settings
-    s.update({"builtin_on": True, "feat_weather": False, "feat_news": False, "feat_football": False, "feat_countdown": False, "football_key": "x",
+    s.update({"feat_weather": False, "feat_news": False, "feat_football": False, "feat_countdown": False, "football_key": "x",
               "feat_feed": False, "weather_lat": "53.8", "weather_lon": "-1.5", "order": PLAIN})
     press(b, "b:football", 1)                          # it has its own button on Home
     assert s["feat_football"] and s["order"] == PLAIN
@@ -62,9 +62,10 @@ def test_a_feed_that_is_switched_on_joins_the_order(b):
     s.update({"order": PLAIN})                         # taken out on purpose: a second feed doesn't bring it back
     press(b, "b:news", 1)
     assert s["order"] == PLAIN and b.page("/feeds/builtin").count(LOST) == 2
-    press(b, "builtin", 0)
+    press(b, "b:news", 0)
+    press(b, "b:weather", 0)
     assert s["order"] == PLAIN and LOST not in b.page("/feeds/builtin")
-    press(b, "builtin", 1)
+    press(b, "b:weather", 1)                           # but the first one of all does
     assert s["order"] == PLAIN + [["builtin", 45]]
     full = [["clock", 45], ["anim", 45]] * 4
     s.update({"order": full, "feat_weather": False, "feat_news": False})

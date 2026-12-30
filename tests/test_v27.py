@@ -94,7 +94,7 @@ def test_every_page_opens(board):
 def test_upgrade_keeps_what_the_owner_set(board):
     app, _base, up = board
     s = app.settings
-    assert s["schema"] == 10 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
+    assert s["schema"] == 11 and s["written_by"] == VERSION and s["anim_speed_pct"] == 100
     assert s["playing_for"] == "stop" and "spotify_art" not in s.snapshot() and s["urgent_done"] == ""
     if not up:
         assert s["order"] == [["clock", 45], ["anim", 45]] and s["admin_password"] == DEFAULT_PASSWORD == "turbodmd"

@@ -56,7 +56,7 @@ def test_scoreboard_removed(web):
     app, base = web
     assert get(base + "/score")[0] == 404
     code, body = get(base + "/")
-    assert b"Scoreboard" not in body and b"Show logo" in get(base + "/settings/tests")[1]
+    assert b"Scoreboard" not in body and b"Show logo" not in get(base + "/settings/tests")[1]
     assert not app.settings["feat_scoreboard"]
 
 
