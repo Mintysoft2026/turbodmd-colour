@@ -11,8 +11,9 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from PIL import Image
 
-from rpi2dmd_plus import diagnostics, sonos, system
+from rpi2dmd_plus import diagnostics, screens, sonos, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web.server import WebServer
 from test_v219 import SAVED, ask
@@ -183,6 +184,28 @@ def test_swapping_to_spotify_asks_spotify_at_once(b, so, monkeypatch):
     assert asked and b.app.spotify.wanted() and not b.app.sonos.wanted()
 
 
+def test_the_two_switches_are_sonos_own(b, so):
+    s = b.app.settings
+    assert s["sonos_cover"] and s["sonos_bar"] and "Time bar" not in b.page(S)
+    turn_on(b, so)
+    p = b.page(S)
+    assert "<b>Album art</b>" in p and "<b>Time bar</b>" in p and "Sign in" not in p and len(re.findall("<img class=.ex", p)) == 4
+    b.post("/playing", a="show", w="sonos")
+    asked = []
+    b.app.playing.picture = lambda url, size: asked.append(url) or Image.new("RGB", (size, size), (9, 200, 9))
+    shot = lambda: screens.PlayingScreen(b.app).frame(0)
+    full = shot()
+    for k in ("sonos_cover", "sonos_bar"):
+        b.post("/feeds/toggle", k="o:" + k, back=S, on="0")
+        assert s[k] is False and s["spotify" + k[5:]] is True      # Spotify's stay as they are
+    del asked[:]
+    assert shot().tobytes() != full.tobytes() and not asked and shot().getpixel((0, 0)) == (0, 0, 0)
+    b.app.engine.playing["which"] = "spotify"
+    s.update({"feat_spotify": True, "spotify_id": "c" * 32, "spotify_token": "t", "spotify_at": int(time.time())})
+    b.app.spotify.now = dict(b.app.sonos.now)
+    assert shot().getpixel((0, 0)) == (9, 200, 9)
+
+
 def test_only_the_owner_can_sign_in(b, so):
     s = b.app.settings
     assert "too old" in ask(b, "/sonos?code=CODE&state=x~127.0.0.1", auth=False)[2]
@@ -230,9 +253,9 @@ def test_sonos_ends_the_sign_in(b, so):
     b.post("/playing", a="show", w="sonos")
     assert not b.app.settings["sonos_token"] and not b.app.engine.playing and "Sign in again<" in b.page("/feeds/builtin")
     p = b.page(S)
-    assert SECRET not in p and 'value="%s"' % KEY in p and "How to set up" not in p
+    assert SECRET not in p and KEY not in p and "Sign in again</button>" in p and "How to set up" not in p and "Time bar" in p
     so.dead = False
-    _, to, _ = ask(b, S, sonos_id=KEY, sonos_secret="")            # both are still there
+    _, to, _ = ask(b, S, x="")                                     # one press: the Key and the Secret are still there
     ask(b, "/sonos?" + urllib.parse.urlencode({"code": "CODE", "state": so.agree(to)["state"]}))
     assert "Show Sonos" in b.page("/")                             # it was on, so it is on again
 
