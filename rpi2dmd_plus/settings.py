@@ -95,7 +95,7 @@ DEFAULTS = {
     # Home Assistant feeds (2.10.0, ha.py). Its readings are off unless they are in ha_on.
     "use_ha": False, "ha_url": "", "ha_token": "", "ha_linked": False,
     # The Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
-    "spotify_m": True, "spotify_h": False,
+    "spotify_m": True, "spotify_h": False, "spotify_cover": True, "spotify_bar": True,
     # Spotify asked directly (2.19.0, spotify.py): the owner's own Client ID, the sign-in and when it was given
     "feat_spotify": False, "spotify_id": "", "spotify_token": "", "spotify_at": 0,
     "ha_on": [], "ha_removed": [], "ha_groups_removed": [],     # entity ids; removed = not listed any more

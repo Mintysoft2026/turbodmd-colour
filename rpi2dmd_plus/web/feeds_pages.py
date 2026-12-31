@@ -14,12 +14,17 @@ button that never changes size and, for Home Assistant, a bin).
   /feeds/connection?src=m|h   Connection information: the broker, or Home Assistant's address
   /mintyserver                private, linked from nowhere: switches the Mintyserver feed on
 """
+import base64
+import io
 import time
 import urllib.parse
+
+from PIL import Image
 
 from .. import feed, gfx, ha, order, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
+from ..screens import PlayingScreen
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
@@ -133,6 +138,7 @@ BUILTIN = [
     {"k": "spotify", "name": "Spotify Now Playing", "icon": "music"},
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
+OPTIONS = ("spotify_cover", "spotify_bar")          # what a feed's page switches on the panel (panel_switches)
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
 NOT_LISTED = "Not in Display order"
 # connecting takes a moment: the line that says how the broker is doing keeps itself up to date
@@ -399,22 +405,38 @@ def routes(app, page, esc):
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
 
     # ---------------- Spotify, asked directly (2.19.0, spotify.py) ----------------
-    # What the owner gets: a made-up song with a made-up cover, drawn by screens.PlayingScreen (a test draws it again). 128 x 32, PNG
-    SPOTIFY_PIC = ("iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAADH0lEQVR42u1Zv2sUQRR+I3ugFlY2gohl/AvCoQixuELyBwgBUUTRExWMptIm2kTFQnFNFFGE"
-                   "dGkC0SKFOYIgKa28JiAiGLBXEXEs1lvHebNv3ryb24PcPLbYnZv3Y77vvbezc2ps92UYpHS/PYAk1ZJloBMKwySgoWoiQGutlLLutf7r3Xo0R7xaWBFrmRNM"
-                   "RStC7B2r4JgFvkwC6mMbx2eBZa2zKnQnxBjEKi16jmXTOULExgF9OBXAhIAuHY4L7zjf2rZqQf3TFlptsapWQBtfi9uCVp++sUZaZ4/VzAFz2bh11E9/QAvK"
-                   "fBXw+skaQcnxcxMDikzAQWhzi8KB2VcFq9vRUJq4qtA36aEtcHLWRE33hFiMpVUsvpD+G47Tu0ktjhmjrw3xEgBV1/JChxP08kKHMEK/BlVPrEdzxKuFFate"
-                   "ud6ti8w7nolNBVfA0nyHnzhL8x1ZBSSJtgtKWIsJcIw+e7Qeauhlvn7m4lFiQp7n7XbbvM/z3JxQ/FoOlo+WFsey877KUTnC8e7U6u8sKF7mCkxZa+DAzZQS"
-                   "r9IItozB5XiPFSH1DhB3IdqUlfJ8KGXoF2DJnA65BT2+Ni4iwJ/vVtZYJc/UkpGEfXG8c+zEfwlfuLchsDVz5TCn5wjaqDeRMaZ4PiZS1kw4CRHUgqjNe2gF"
-                   "cEzJQg/VavckiMggDga4DZW2oOCXh1UN5sJipRiRv5Yv7J2IJ1YdqFv7Tzt/uHH/XZCh21ebzvGbn5+nzb7kKGJuusm3Mjfd9B5FJAloQbtABzWiPeo3AHyH"
-                   "hHckAn4Z95fuUjuih9f/kdRI/+/H+g4wZX5mHADO39lwjo9yk3EepTBPYkqVbHZrk+Ns9uReAJg42AKAtY+rAACwOeLJ6/yiLG7wEUsVExnfX4H+4kp3arLV"
-                   "4yBADnw4NSAgtk68qhP3n++/EtlNnEo5CyULQt98FHAwgo3Iyc1/LUiAfuIAI2593FV1J/z5ltUW6KdDL7Zf7nu/hL3HTZks/VMRVB1UcA4nzK6l9u08EoT+"
-                   "4kp3anLMHKE5+PLjbWpT1FGELPcF05I45Q+rKl0emPFM8QAAAABJRU5ErkJggg==")
+    # What the owner gets, on the feed's page: a made-up song with a made-up cover, drawn by the panel's own code. The cover is 32 x 32, PNG
+    COVER = ("iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAABNklEQVR42mPU4MpjoCVgYWH4T1sLWBlpbgHDkPfB4AiiXbP3oYm4pToRo5HRUyATv4pts/bj"
+             "kfVKc8SvnYmV8T8ehN90iPX4TWBiZWTAhTbOPEBMIGyceQCPITh9sGbGAeJjcs2MA7jMoVoqwmUO9iBaNO0QqRYsmnYIq1EsLNTLB1iNomZGY8VhARal00vM"
+             "ybKA6KIis+ckGRaU5VvTtjQlwQfkBhG2OMAa9W//MdX0HSfJ9JYiS6xG4SwqOostiTe9s9gSlzmMvXIJmBo4yaqovzMwEhsHf5DYud34UtTkUkRssWJzFuN0"
+             "hXhiXJfRhW7NjDKiEgKjJIcN8YHgqODGwMCw/8Eu4rUwkWr60i03IAwqW4BmKPF2MJFhOkl2MDHQGDCR53ziPcFEtulEKmCiRDMxygDuFnRoV/iwRQAAAABJ"
+             "RU5ErkJggg==")
+    SONG = {"track": "MIDNIGHT DRIVE", "artist": "NEON HARBOUR", "playing": True, "paused": False, "length": 222.0, "pos": 98.0, "art": ""}
+    drawn = {}
 
-    def panel_picture(png, alt):
-        """A picture of the panel under a feed's name."""
-        return ("<style>#ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}@media(max-height:620px){#ex{width:180px;margin:0 auto 6px}}</style>"
-                '<img id=ex src="data:image/png;base64,') + png + '" alt="%s">' % esc(alt)
+    def panel_picture(cover, bar):
+        """The song as a PNG of 128 x 32, in base64."""
+        if (cover, bar) not in drawn:
+            scr = PlayingScreen(app)
+            scr.size = scr.W, scr.H = 128, 32
+            out = io.BytesIO()
+            scr.draw(SONG, Image.open(io.BytesIO(base64.b64decode(COVER))).convert("RGB") if cover else None, bar).save(out, "PNG", optimize=True)
+            drawn[(cover, bar)] = base64.b64encode(out.getvalue()).decode()
+        return drawn[(cover, bar)]
+
+    def panel_pictures(switches):
+        """The picture under a feed's name. With the switches on the page there is one for each way they can stand, and the style shows
+        the one that fits, so that it changes the moment a switch is pressed."""
+        ways = [(True, True), (False, True), (True, False), (False, False)] if switches else [(True, True)]
+        return ("<style>.ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}"
+                "@media(max-height:620px){.ex{width:180px;margin:0 auto 6px}}"
+                "body:has(#oc .on) .ex:not(.c),body:has(#oc .off) .ex.c,body:has(#ob .on) .ex:not(.b),body:has(#ob .off) .ex.b{display:none}</style>"
+                + "".join('<img class="ex%s%s" src="data:image/png;base64,%s" alt="The panel showing a song">' % (" c" if c else "", " b" if b else "", panel_picture(c, b)) for c, b in ways))
+
+    def panel_switches(feed_, back):
+        """Album art and Time bar. feed_: "spotify", so the settings are spotify_cover and spotify_bar (see OPTIONS)."""
+        return "<div class=stack>%s</div>" % "".join('<div class=drow id=%s><b>%s</b>%s</div>' % (i, name, button("on" if s[feed_ + k] else "off", "o:" + feed_ + k, back))
+                                                     for i, name, k in (("oc", "Album art", "_cover"), ("ob", "Time bar", "_bar")))
 
     SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
                      "<div id=how>"
@@ -435,33 +457,46 @@ def routes(app, page, esc):
                        "<a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>")
 
     def spotify_set(req, msg=""):
-        here, sp = "/feeds/set?f=spotify", app.spotify
+        """The page behind the cog. Before the sign-in it has the steps, after it the switches. An owner whose Spotify comes from
+        Mintyserver or Home Assistant needs no sign-in: the switches, and a button to the steps (setup=1)."""
+        sp, from_ = app.spotify, req.arg("from", "")
+        here = "/feeds/set?f=spotify" + ("&from=" + from_ if from_ in WHO else "")
+        steps = req.arg("setup", "") == "1" or req.method == "POST"
         if req.method == "POST":
             if req.form.get("a") == "out":
                 sp.disconnect()
-                return ("redirect", here)
+                return ("redirect", here + "&setup=1")
             try:
                 return ("redirect", sp.begin(req.form.get("spotify_id", ""), req.h.headers.get("Host")))
             except spotify.Problem as e:
                 msg = str(e)
-        in_ = sp.signed_in()
-        body = panel_picture(SPOTIFY_PIC, "The panel showing a song's cover, name and artist, and how far it has got")
+        in_, out = sp.signed_in(), sp.ran_out()
+        sender = next((WHO[k] for k in ("m", "h") if (app.feed.source_on("m") if k == "m" else app.ha.on()) and app.playing.offered(k)), "")
+        sent = bool(sender and not in_ and not out and not steps)
+        switches = in_ or out or sent
+        body = panel_pictures(switches)
         if in_:
             bad = sp.error if sp.on() else ""
             body += '<p class=pillrow><span class="pill %s">%s</span></p>' % (("bad", esc(bad)) if bad else ("bad" if sp.soon() else "ok", "Signed in until " + spotify.day_text(sp.ends())))
-        elif sp.ran_out():
-            body += '<p class=pillrow><span class="pill bad">Spotify asks you to sign in again every six months</span></p>'
+        elif out:
+            body += '<p class=pillrow><span class="pill bad">Spotify needs a sign-in every six months</span></p>'
+        elif sent:
+            body += '<p class=pillrow><span class="pill ok">%s sends what is playing</span></p>' % sender
+        if switches:
+            body += panel_switches("spotify", here)
         fields = ""
-        if not in_:
+        if not in_ and not out and not sent:      # an owner whose six months are over has done all this: only the sign-in again
             typed = req.form.get("spotify_id", "").strip()[:80] or sp.typed()
-            fields = ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0"><button type=button class=alt id=cp style="flex:none">Copy</button></div></label>'
+            fields = SPOTIFY_STEPS + ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0"><button type=button class=alt id=cp style="flex:none">Copy</button></div></label>'
                       % esc(spotify.RETURN_URL)) + field("Client ID", "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
-            if not sp.ran_out():               # an owner whose six months are over has done all this: only the sign-in again
-                fields = SPOTIFY_STEPS + fields
-        body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if in_ else "Sign in to Spotify"))
-        if in_ or sp.ran_out():
-            body += disconnect_sheet(here, "Spotify", DISCONNECT_TEXT)
-        return frame("Spotify Now Playing", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
+        if fields or out or sp.soon():       # signed in with months to go: nothing to sign in for
+            body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (esc(here), fields, final("Sign in again" if in_ or out else "Sign in to Spotify"))
+        if in_ or out:
+            body += disconnect_sheet(esc(here), "Spotify", DISCONNECT_TEXT)
+        elif sent:
+            body += '<a class=lineb style="margin-top:14px" href="%s&amp;setup=1">Set up Spotify sign-in</a>' % esc(here)
+        back = ("/feeds/source?src=" + from_, WHO[from_] + " feeds") if from_ in WHO else ("/feeds/builtin", "Built-in feeds")
+        return frame("Spotify Now Playing", back, body + (COPY_JS if fields else ""), msg)
 
     def spotify_back(req):
         """Back from Spotify, by way of the page on the update website. Anyone may open this address: it does nothing without the
@@ -549,7 +584,7 @@ def routes(app, page, esc):
         rows = []
         if app.playing.offered(src):              # not a reading: it decides whether Home has the Spotify button
             on = s["spotify_" + src]
-            rows.append(feed_row("music", "Spotify Now Playing", "Button on Home" if on else "No button on Home", "", "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
+            rows.append(feed_row("music", "Spotify Now Playing", "Button on Home" if on else "No button on Home", "/feeds/set?f=spotify&from=" + src, "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
         for g, name, pcs in app.feed.groups(src):
             shown = sum(1 for p in pcs if app.feed.picked(p))
             on = g not in s["feed_groups_off"] and (shown or src == "m")
@@ -666,6 +701,8 @@ def routes(app, page, esc):
             return bool(s[{"ha": "use_ha", "mintyserver": "feat_feed"}[k]])
         if k in ("s:m", "s:h"):
             return bool(s["spotify_" + k[2]])
+        if k[:2] == "o:" and k[2:] in OPTIONS:
+            return bool(s[k[2:]])
         if k[:2] == "b:" and k[2:] in BY_KEY:
             return state(k[2:]) == "on"
         if k[:4] in ("g:h:", "g:m:"):
@@ -697,6 +734,8 @@ def routes(app, page, esc):
         if k in ("s:m", "s:h"):
             s.update({"spotify_" + k[2]: not s["spotify_" + k[2]]})
             app.changed()
+        elif k[:2] == "o:" and k[2:] in OPTIONS:
+            s.update({k[2:]: not s[k[2:]]})
         elif k.startswith("b:") and k[2:] in BY_KEY:
             f = k[2:]
             if state(f) in ("on", "off"):

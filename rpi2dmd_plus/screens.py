@@ -866,7 +866,7 @@ class TestScreen(Screen):
 
 class PlayingScreen(Screen):
     """Show what's playing: the album picture on the left (if wanted and it has arrived), the track
-    and the artist, and along the bottom a bar of how far through the song it is with the
+    and the artist, and along the bottom, if wanted, a bar of how far through the song it is with the
     song's length at its right. A name too long for its line moves along."""
     name = "what's playing"
     GREEN = (30, 215, 96)
@@ -885,20 +885,25 @@ class PlayingScreen(Screen):
         img.paste(strip, (x0, y))
 
     def frame(self, ms):
+        s, st = self.app.settings, self.app.playing.state()
+        pic = self.app.playing.picture(st["art"], self.H) if st and st["art"] and s["spotify_cover"] else None
+        return self.draw(st, pic, s["spotify_bar"], ms)
+
+    def draw(self, st, pic, bar, ms=0):
+        """st: what playing.state() says. pic: the album picture, or None. bar: with the time bar; without it the names are in the middle."""
         img = self.blank()
-        st = self.app.playing.state()
         if not st or not (st["track"] or st["artist"]):
             draw_text(img, "NOTHING PLAYING", 0, (self.H - 7) // 2, (150, 150, 150), align=1, width=self.W)
             return img
         x0 = 0
-        if st["art"]:
-            pic = self.app.playing.picture(st["art"], self.H)
-            if pic is not None:
-                img.paste(pic, (0, 0))
-                x0 = self.H + 3
-        top = max(0, (self.H - 30) // 2)
+        if pic is not None:
+            img.paste(pic, (0, 0))
+            x0 = self.H + 3
+        top = max(0, (self.H - 30) // 2) if bar else (self.H - 17) // 2 - 1
         self.line(img, st["track"], x0, top + 1, (255, 255, 255), ms)
         self.line(img, st["artist"], x0, top + 11, (150, 150, 150), ms)
+        if not bar:
+            return img
         if st["length"]:
             total = playing_fmt(st["length"])
             tw = text_width(total)

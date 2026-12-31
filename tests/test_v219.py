@@ -3,6 +3,7 @@ sign-in as the real one does (address, secret, one go per code). Tried on a bran
 settings file that the published 2.18.0 wrote."""
 import re
 import base64
+import html
 import io
 import hashlib
 import json
@@ -166,16 +167,76 @@ You need Spotify Premium. You only do this once.
     assert "How to set up Spotify Now Playing" not in b.page(S)
 
 
-def test_the_picture_is_what_the_panel_shows(b, sp):
-    """The page's picture is the panel's own drawing of a made-up song, so it can't fall behind it."""
-    p = b.page(S)
-    assert "<div class=title>Spotify Now Playing</div><style>#ex" in p and p.index("id=ex") < p.index("How to set up")
-    pic = Image.open(io.BytesIO(base64.b64decode(re.search(r'id=ex src="data:image/png;base64,([^"]+)"', p).group(1)))).convert("RGB")
-    b.app.playing.state = lambda now=None: {"track": "MIDNIGHT DRIVE", "artist": "NEON HARBOUR", "playing": True, "paused": False, "length": 222.0, "pos": 98.0, "art": "x"}
-    b.app.playing.picture = lambda url, size: pic.crop((0, 0, 32, 32))
-    assert screens.PlayingScreen(b.app).frame(0).tobytes() == pic.tobytes()
+def pictures(p):
+    """{"ex c b": picture}: c with the album art, b with the time bar."""
+    return {k: Image.open(io.BytesIO(base64.b64decode(v))).convert("RGB") for k, v in re.findall(r'<img class="([^"]+)" src="data:image/png;base64,([^"]+)"', p)}
+
+
+def flick(b, k, on, back=S):
+    code, to, _ = ask(b, "/feeds/toggle", k="o:" + k, back=back, on=on)
+    assert (code, to) == (303, back)
+
+
+def test_the_picture_and_the_two_switches(b, sp):
+    """The page's picture is the panel's own drawing of a made-up song, one for each way the switches can stand."""
+    p, s = b.page(S), b.app.settings
+    assert list(pictures(p)) == ["ex c b"] and p.index('class="ex') < p.index("How to set up") and "Time bar" not in p
+    assert s["spotify_cover"] and s["spotify_bar"]                  # both on, also after an upgrade
     sign_in(b, sp)
-    assert "id=ex" in b.page(S)
+    p = b.page(S)
+    pics = pictures(p)
+    assert sorted(pics) == ["ex", "ex b", "ex c", "ex c b"] and len({i.tobytes() for i in pics.values()}) == 4
+    assert "<b>Album art</b>" in p and "<b>Time bar</b>" in p
+    cover, asked = pics["ex c b"].crop((0, 0, 32, 32)), []
+    b.app.playing.state = lambda now=None: {"track": "MIDNIGHT DRIVE", "artist": "NEON HARBOUR", "playing": True, "paused": False, "length": 222.0, "pos": 98.0, "art": "x"}
+    b.app.playing.picture = lambda url, size: asked.append(url) or cover
+    for c in (True, False):
+        for t in (True, False):
+            for k, want in (("spotify_cover", c), ("spotify_bar", t)):
+                flick(b, k, "1" if want else "0")
+                flick(b, k, "1" if want else "0")                   # pressed twice, it stays as asked
+                assert s[k] is want and json.load(open(s.path))[k] is want
+            del asked[:]
+            img = screens.PlayingScreen(b.app).frame(0)
+            assert img.tobytes() == pics["ex" + " c" * c + " b" * t].tobytes() and bool(asked) is c      # no album art: none is fetched
+            if not t:
+                box = img.crop((35, 0, 128, 32)).getbbox()
+                assert box[1] >= 6 and box[3] <= 25                 # the names are in the middle
+    ask(b, "/feeds/toggle", k="o:admin_password", back=S, on="1")
+    assert s["admin_password"] == json.load(open(s.path))["admin_password"]
+
+
+def test_sign_in_again_only_when_it_is_needed(b, sp):
+    sign_in(b, sp)
+    s, p = b.app.settings, b.page(S)
+    assert "Signed in until" in p and "Sign in" not in p and "spotify_id" not in p.replace("spotify_id=", "") and "Disconnect" in p
+    s.update({"spotify_at": int(time.time()) - 170 * 86400})        # it ends soon
+    p = b.page(S)
+    assert "Sign in again</button>" in p and 'name="spotify_id"' not in p and "Time bar" in p
+    assert ask(b, S, a="")[1].startswith(spotify.AUTH_URL)          # one press: the Client ID is known
+    s.update({"spotify_at": int(time.time()) - 181 * 86400})        # it has ended
+    p = b.page(S)
+    assert "Sign in again</button>" in p and "every six months" in p and "Time bar" in p
+
+
+def test_the_switches_when_mintyserver_sends_it(b, sp):
+    s = b.app.settings
+    s.update({"feat_feed": True, "mqtt_host": "broker", "spotify_m": True})
+    b.app.feed.pieces["m:spotify.playing"] = {"id": "spotify.playing", "key": "m:spotify.playing", "src": "m", "group": "m:spotify", "name": "Spotify", "label": "PLAYING",
+                                              "text": "PLAYING", "value": 1, "ts": time.time(), "stale_after_s": 120, "order": 1}
+    F = S + "&from=m"
+    assert F in html.unescape(b.page("/feeds/source?src=m"))
+    p = html.unescape(b.page(F))
+    assert "Mintyserver sends what is playing" in p and "Album art" in p and "Time bar" in p and "/feeds/source?src=m" in p
+    assert "How to set up" not in p and "Disconnect" not in p and F + "&setup=1" in p
+    flick(b, "spotify_bar", "0", F)
+    assert not s["spotify_bar"]
+    p = b.page(F + "&setup=1")
+    assert "How to set up Spotify Now Playing" in p and "Time bar" not in p
+    sign_in(b, sp)                                                  # both: the sign-in's own page, and Disconnect leads to the steps
+    assert "Disconnect" in b.page(F)
+    assert ask(b, F, a="out")[1] == F + "&setup=1"
+    assert "from=x" not in b.page(S + "&from=x")
 
 
 def test_signing_in_then_on_then_the_panel(b, sp):
@@ -260,7 +321,7 @@ def test_six_months(b, sp):
     s.update({"spotify_at": int(time.time()) - 181 * 86400})
     assert "Sign in again<" in b.page("/feeds/builtin") and "Now Playing" not in b.page("/")
     p = b.page(S)
-    assert "every six months" in p and 'value="%s"' % CID in p
+    assert "every six months" in p and 'name="spotify_id"' not in p
     assert "How to set up Spotify Now Playing" not in p                        # all done before: only the sign-in again
     sign_in(b, sp)
     assert "Now Playing" in b.page("/")                             # it was on, so it is on again
