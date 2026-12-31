@@ -42,7 +42,7 @@ def test_nothing_changes_until_the_owner_does(b):
 def test_the_page(b, page, field, pic):
     s, u = b.app.settings, "/feeds/preview.png?k=" + pic
     p = b.page(page)
-    assert p.count('class="mled pv"') == 1 and 'src="%s"' % u in p and p.count("class=cust") == 1 and "Save</button>" in p
+    assert p.count('class="mled pv"') == (2 if pic == "mini" else 1) and 'src="%s"' % u in p and p.count("class=cust") == 1 and "Save</button>" in p
     assert RGB not in colours(b, u) and RGB in colours(b, u + Q) and s[field] == KEYS[field]      # only looked at
     b.post(page, **{field: PINK})
     assert s[field] == PINK and Settings(s.path)[field] == PINK

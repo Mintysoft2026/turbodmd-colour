@@ -1,10 +1,12 @@
 """2.22.0: the mini clock's Adaptive size: large, but regular on a screen whose top line would have to be cut short beside it; and at
 least one empty character between the top line and the large clock. On a brand-new board and on one with settings an older version saved."""
 import base64
+import io
 import time
 import urllib.request
 
 import pytest
+from PIL import Image
 
 from rpi2dmd_plus import screens
 from rpi2dmd_plus.settings import Settings
@@ -145,10 +147,19 @@ def test_the_page(b, monkeypatch):
     u = "/feeds/preview.png?k=mini&size="
     s.update({"weather_place": "LONDON", "clock_format": "%H:%M"})
     pic = lambda size: raw(b, u + size)  # noqa: E731
-    assert pic("adaptive") == pic("large") != pic("regular")
-    s.update({"weather_place": "WOLVERHAMPTO", "clock_format": "%l:%M %p"})
-    monkeypatch.setattr(screens, "corner_clock_text", lambda app, now=None: "10:54PM")
-    assert pic("adaptive") == pic("regular") != pic("large") and s["corner_clock_size"] == "adaptive"
+    assert pic("large") != pic("regular")
+    # Adaptive: two pictures, both in the colour being picked; the short line beside the large clock, the long one whole beside the small one
+    assert p.count('class="mled pv"') == 2 and "Short top line" in p and "Long top line" in p and p.count('data-u="/feeds/preview.png?k=mini&amp;line=long"') == 1
+    for text in ("15:54", "9:05AM", "10:54PM"):
+        monkeypatch.setattr(screens, "corner_clock_text", lambda app, now=None: text)
+        for line, size in (("", "large"), ("&line=long", "regular")):
+            im = Image.open(io.BytesIO(raw(b, u + "adaptive&c=%23ff40a5" + line))).convert("RGB").resize((128, 32), 0)
+            w = screens.corner_size(b.app, None, size)[0]
+            bare = screens.draw_corner_clock(screens.Screen(b.app).blank(), b.app, None, size, "#ff40a5")
+            box = (128 - w, 0, 128, 7 if size == "large" else 5)
+            assert im.crop(box).tobytes() == bare.crop(box).tobytes() and im.crop((0, 0, 128 - w, 9)).getbbox()
+            assert screens.text_width("GRANDMAS BIRTHDAY" if line else "BIRTHDAY") <= 128 - w
+    assert s["corner_clock_size"] == "adaptive" and s["mini_clock_colour"] == "#ff0000"
 
 
 @pytest.mark.parametrize("code", [0, 2, 3, 45, 51, 61, 65, 71, 80, 95])

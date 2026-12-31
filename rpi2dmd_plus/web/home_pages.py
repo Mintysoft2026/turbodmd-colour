@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, gfx, messages, note, order, playing
-from .feeds_pages import BUILTIN, already, colour_drop, custom_choice, picture, set_undo, svg, undo_bar
+from .feeds_pages import BUILTIN, already, colour_drop, custom_choice, mini_pictures, set_undo, svg, undo_bar
 from .pages import live_picture
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
@@ -426,7 +426,7 @@ mode()})()</script>""") % {
                 '<script>(function(){var d=document,s=d.getElementById("sh"),h=d.getElementById("hs");'
                 'd.getElementById("hi").onclick=function(){s.hidden=h.hidden=false};'
                 'd.getElementById("hc").onclick=s.onclick=function(){s.hidden=h.hidden=true}})()</script>') % (
-            svg("info"), picture("mini", app.size, "The mini clock as the panel shows it"), switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
+            svg("info"), mini_pictures(app.size), switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
             sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]),
             colour_drop("mini_clock_colour", "Mini clock colour", s["mini_clock_colour"], ["size"]))
         return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings", heading=False)

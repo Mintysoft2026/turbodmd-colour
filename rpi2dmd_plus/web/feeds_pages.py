@@ -178,6 +178,13 @@ def colour_drop(name, label, cur, also=()):
         label, name, cur, cur, names.get(cur, "Custom…"), menu, json.dumps(list(also)))
 
 
+def mini_pictures(size):
+    """The mini clock's picture. Adaptive has two, with both of its sizes, and says which is which; they appear when it is chosen."""
+    return ("<style>.duo .cap{margin:0 0 3px;line-height:1.2}.duo .pv{margin-bottom:8px}.sheet .duo .mled{margin:0 0 6px;max-height:11vh;max-height:11dvh}@media(max-height:720px){.duo>div{display:flex;align-items:center;gap:10px;margin:0 0 4px}.duo .cap{flex:0 0 58px;font-size:12px;margin:0}.duo .pv,.sheet .duo .mled{flex:1;margin:0}}@media(max-height:620px){.duo .pv,.sheet .duo .mled{flex:0 1 180px;margin:0 auto}.f:has([name=size])>label{display:flex;align-items:center;gap:10px}.f:has([name=size])>label>span{flex:0 0 92px;margin:0}.f:has([name=size])>label>:last-child{flex:1;min-width:0}}body:not(:has([name=size] [value=adaptive]:checked)) .duo .ad{display:none}</style>"
+            '<div class=duo><div><p class="cap ad">Short top line</p>%s</div><div class=ad><p class=cap>Long top line</p>%s</div></div>') % (
+        picture("mini", size, "The mini clock as the panel shows it"), picture("mini&amp;line=long", size, "The mini clock beside a long top line"))
+
+
 def picture(k, size, alt):
     """The panel's picture on a page with colour_drop. k: which one, see preview. In the colour square tabs.js shows it as well."""
     u = "/feeds/preview.png?k=" + k
@@ -383,6 +390,10 @@ def routes(app, page, esc):
         if k in ("weather", "mini"):
             scr = WeatherScreen(app, "weather", 1000)
             scr.data, scr.corner = scr.data or SAMPLE, 0
+            if k == "mini" and (req.arg("size", "") or s["corner_clock_size"]) == "adaptive":      # its two pictures: a line that fits beside the large clock, and one that doesn't
+                scr = CountdownScreen(app, "countdown", 1000)
+                scr.what = "GRANDMAS BIRTHDAY" if req.arg("line", "") == "long" else "BIRTHDAY"
+                scr.date = time.strftime("%Y-%m-%d", time.localtime(time.time() + 45 * 86400))
             if k == "weather":
                 scr.colour, scr.place = c, req.arg("weather_place", s["weather_place"]).upper()
         elif k == "news":

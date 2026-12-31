@@ -670,7 +670,7 @@ class GoalScreen(InfoScreen):
 
 
 class CountdownScreen(InfoScreen):
-    colour = what = date = None              # as WeatherScreen's
+    colour = what = date = corner = None              # as WeatherScreen's
 
     def heading(self):
         return (self.app.settings["countdown_name"] if self.what is None else self.what)[:21]
@@ -682,7 +682,7 @@ class CountdownScreen(InfoScreen):
         img = self.blank()
         s, c = self.app.settings, self.c
         d = countdown_days(self.date or s["countdown_date"])
-        room = self.W - CORNER[0]
+        room = self.W - (CORNER[0] if self.corner is None else self.corner)
         name = self.heading()[:(room + 1) // 6].rstrip()
         draw_text(img, name, min((self.W - text_width(name)) // 2, room - text_width(name)), 2, c.head)      # in the middle, or as near as the mini clock lets it
         big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "-- DAYS" if d < 0 else "%d DAYS" % d      # -- only in the picture on its page
