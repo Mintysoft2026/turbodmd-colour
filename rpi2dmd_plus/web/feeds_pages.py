@@ -143,6 +143,14 @@ WEATHER_COLOURS = [("#ffff00", "Yellow"), ("#ffffff", "White"), ("#ff0000", "Red
                    ("#aa3cff", "Purple")]
 
 
+def custom_choice(cur):
+    """The last choice of every colour drop-down (2.20.0). tabs.js opens the colour square when it is chosen. Its box is a dropper
+    until a colour has been picked, and then that colour. cur: the colour chosen now, "#rrggbb" when it is a custom one."""
+    own = gfx.custom(cur)
+    c = cur if own else "#ff8000"
+    return '<button type=button class=cust data-v="%s" data-c="%s"><i%s></i>Custom…</button>' % (c, c, ' style="background:%s"' % c if own else "")
+
+
 def plain(e):
     """What went wrong with a feed in a few everyday words. The whole text is in the Status report."""
     e = e.split(" (")[0]
@@ -325,10 +333,9 @@ def routes(app, page, esc):
         return frame("Built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
 
     def weather_colour():
-        """The drop-down of colours. A colour picked before 2.12.0 that isn't one of them stays, as the first in the list."""
+        """The drop-down of colours. A colour that isn't one of them is a custom one."""
         cur = gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))
-        items = ([] if cur in dict(WEATHER_COLOURS) else [(cur, "As now")]) + WEATHER_COLOURS
-        menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in items)
+        menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in WEATHER_COLOURS) + custom_choice("" if cur in dict(WEATHER_COLOURS) else cur)
         return ('<label><span>Text colour</span><div class=csel><input type=hidden name=weather_text_colour id=wc value="%s">'
                 '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
                 '<style>.cmenu.up:not([hidden]){display:grid;grid-template-columns:1fr 1fr;left:auto;width:calc(200%% + 10px)}</style>'   # one column would run off the top
@@ -336,7 +343,7 @@ def routes(app, page, esc):
                 '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm");cb.onclick=function(){cm.hidden=!cm.hidden};'
                 '[].forEach.call(cm.children,function(o){o.onclick=function(){document.getElementById("wc").value=o.dataset.c;'
                 'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true}})})()</script>') % (
-            cur, cur, dict(items)[cur], menu)
+            cur, cur, dict(WEATHER_COLOURS).get(cur, "Custom…"), menu)
 
     # Open-Meteo asks for this wherever its data is used; with an OpenWeather key the weather is not theirs
     WEATHER_CREDIT = ("<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style>"

@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
-from .feeds_pages import BUILTIN, already, set_undo, svg, undo_bar
+from .feeds_pages import BUILTIN, already, custom_choice, set_undo, svg, undo_bar
 from .pages import live_picture
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
@@ -143,10 +143,10 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
         names = {k: n for k, n, _rgb in messages.COLOURS}
         hexes = {k: "#%02x%02x%02x" % rgb for k, _n, rgb in messages.COLOURS}
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (k, hexes[k], hexes[k], esc(names[k]))
-                       for k, _n, _rgb in messages.COLOURS)
+                       for k, _n, _rgb in messages.COLOURS) + custom_choice(cur)
         return ('<label><span>Colour</span><div class=csel><input type=hidden name=colour id=mc value="%s">'
                 '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
-                '<div class=cmenu id=cm hidden>%s</div></div></label>') % (cur, hexes[cur], esc(names[cur]), menu)
+                '<div class=cmenu id=cm hidden>%s</div></div></label>') % (cur, hexes.get(cur, cur), esc(names.get(cur, "Custom…")), menu)
 
     def numbers(cur):
         vals = sorted(set(HOLD_NUMBERS) | {int(cur)})
@@ -378,7 +378,7 @@ mode()})()</script>""") % {
     def settings_menu(req):
         probs = len(diagnostics.problems(app, now=False))
         font, size = clockfonts.picked(s)
-        colour = dict((k, n) for k, n, _s, _h in clockfonts.COLOURS).get(s["clock_colour"], "Red")
+        colour = clockfonts.colour_name(s["clock_colour"]).rstrip("…")
         rows = nav_row("clock", "Clock setup", "%s %d · %s · %s · %s" % (font_name(font), size, colour, "24h" if "%H" in s["clock_format"] else "12h",
                                                                           s["timezone"].split("/")[-1].replace("_", " ")),
                        "/display/clock")

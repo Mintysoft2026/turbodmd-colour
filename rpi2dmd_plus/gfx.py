@@ -1,4 +1,5 @@
 """Drawing helpers: colours, colour modes, pattern-filled text, 9-position layout, transitions."""
+import re
 import colorsys
 import math
 import random
@@ -25,6 +26,11 @@ COLOUR_MODES = {
     "one": "One colour", "fire": "Fire", "traffic": "Red to amber to green",
     "gradient": "Two-colour gradient", "rainbow": "Rainbow (moving)",
 }
+
+
+def custom(colour):
+    """True for a colour the owner picked in the square behind "Custom…" (2.20.0): "#rrggbb", small letters."""
+    return isinstance(colour, str) and re.fullmatch(r"#[0-9a-f]{6}", colour) is not None
 
 
 def hex_rgb(s, default=(255, 255, 255)):

@@ -6,10 +6,10 @@ Copyright (C) 2026 Paul Rubens (Mfresh). Released under the GNU General Public L
 
 # Every release gets a new, higher version (major.minor.patch) and a
 # release-notes/vX.Y.Z.md file. Shown on the start-up screen and every web page.
-VERSION = "2.19.0"
+VERSION = "2.20.0"
 # What the Firmware update page lists under the version that is running: the "## Summary" of its
 # release notes, word for word (a test compares them), so the page needs no internet for it.
-WHATS_NEW = ("Spotify can be connected directly to the board",)
+WHATS_NEW = ("Spotify can be connected directly to the board", "Custom colours for the clock and messages")
 APP_NAME = "TurboDMD Colour"
 # The name the update feed must carry, so a package for the other TurboDMD is refused.
 PRODUCT = "turbodmd-colour"

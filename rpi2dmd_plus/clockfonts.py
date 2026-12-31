@@ -6,6 +6,8 @@ import os
 
 from PIL import Image
 
+from . import gfx
+
 DIR = os.path.join(os.path.dirname(__file__), "clockfonts")
 STYLES = [("run18", "Run 18"), ("run15", "Run 15"), ("bold18", "Bold 18"), ("bold15", "Bold 15")]
 FILES = {"run18": "Run-18.txt", "run15": "Run-15.txt", "bold18": "Bold-18.txt", "bold15": "Bold-15.txt"}
@@ -81,6 +83,15 @@ COLOURS = [
 COLOUR_KEYS = [c[0] for c in COLOURS]
 
 
+def known(colour):
+    """True for one of the colours in the list, or one picked behind "Custom…"."""
+    return colour in COLOUR_KEYS or gfx.custom(colour)
+
+
+def colour_name(colour):
+    return "Custom…" if gfx.custom(colour) else {c[0]: c[1] for c in COLOURS}.get(colour, "Red")
+
+
 def sizes_for(font):
     """The sizes offered for a font: "run", "bold", a built-in font or one on the card."""
     for k, _n, sizes in FAMILIES:
@@ -140,7 +151,8 @@ def text_mask(text, font, size, media_dir, max_w):
 
 def fill(colour, size, ms=0):
     """The clock colour as a picture the size of the digits."""
-    from . import gfx
+    if gfx.custom(colour):
+        return Image.new("RGB", size, gfx.hex_rgb(colour))
     for k, _n, stops, how in COLOURS:
         if k == colour:
             if how == "across":
@@ -158,6 +170,8 @@ def moving(colour):
 
 def swatch(colour):
     """A CSS background that shows the colour in a drop-down."""
+    if gfx.custom(colour):
+        return colour
     for k, _n, stops, how in COLOURS:
         if k == colour:
             if how == "across":
@@ -173,5 +187,5 @@ def face(panel, h24, colour, font, size, media_dir, now=None, ms=0):
     m = text_mask(time_text(h24, now), font, size, media_dir, panel[0])
     img = Image.new("RGB", panel)
     pos = ((panel[0] - m.width) // 2, (panel[1] - m.height) // 2)
-    img.paste(fill(colour if colour in COLOUR_KEYS else "red", m.size, ms), pos, m)
+    img.paste(fill(colour if known(colour) else "red", m.size, ms), pos, m)
     return img
