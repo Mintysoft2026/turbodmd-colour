@@ -506,7 +506,21 @@ class WeatherScreen(InfoScreen):
         g = self.graph(ms)
         if g:
             return text_width("NEXT 24H " + self.span(g)) <= room
-        return text_width(self.town()) + 2 <= room - 14
+        return text_width(self.town()) + 2 <= self.symbol(self.W - room)[1]
+
+    def words(self):
+        """(the temperature, the weather in words as far as they fit beside it, where they start)"""
+        from .live import wmo_text
+        temp = "%d°C" % round(self.data["temp"])
+        x = text_width(temp, 2) + 4
+        return temp, wmo_text(self.data["code"])[:(self.W - x + 1) // 6].rstrip(), x
+
+    def symbol(self, lost):
+        """(size, x) of the weather symbol, lost lights from the right. It reaches down to the words, so above long ones it is drawn small."""
+        end = self.W - lost - (0 if lost > 27 else 2)              # the large clock (over 27 wide) brings a gap of its own
+        _temp, words, x = self.words() if self.data else ("", "", 0)
+        size = 14 if x + text_width(words) < end - 14 else 8
+        return size, end - size
 
     @staticmethod
     def span(g):
@@ -519,16 +533,13 @@ class WeatherScreen(InfoScreen):
             return img
         tc = gfx.hex_rgb(self.colour or s["weather_text_colour"], c.text)
         lost = CORNER[0] if self.corner is None else self.corner
-        icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
-        at = self.W - lost - (14 if lost > 27 else 16)              # the large clock (over 27 wide) brings a gap of its own
+        size, at = self.symbol(lost)
+        icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), size, ms)
         img.paste(icon, (at, 0), icon)
         draw_text(img, self.town()[:max(0, (at - 1) // 6)].rstrip(), 0, 0, c.head)     # clear of the picture beside it
-        temp = "%d°C" % round(w["temp"])
+        temp, words, x = self.words()
         draw_text(img, temp, 0, 9, tc, 2)
-        x = text_width(temp, 2) + 4
-        from .live import wmo_text
-        cond = wmo_text(w["code"])
-        draw_text(img, cond[:12], x, 9, c.text)
+        draw_text(img, words, x, 9, c.text)
         draw_text(img, "HI %d LO %d" % (round(w["hi"]), round(w["lo"])), x, 17, c.head)
         g = self.graph(ms)
         if g:

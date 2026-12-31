@@ -149,3 +149,15 @@ def test_the_page(b, monkeypatch):
     s.update({"weather_place": "WOLVERHAMPTO", "clock_format": "%l:%M %p"})
     monkeypatch.setattr(screens, "corner_clock_text", lambda app, now=None: "10:54PM")
     assert pic("adaptive") == pic("regular") != pic("large") and s["corner_clock_size"] == "adaptive"
+
+
+@pytest.mark.parametrize("code", [0, 2, 3, 45, 51, 61, 65, 71, 80, 95])
+@pytest.mark.parametrize("temp", [5, 18, -12])
+def test_the_weather_symbol_never_covers_the_words(b, monkeypatch, code, temp):
+    b.app.live.data["weather"] = dict(HOT, code=code, temp=temp)
+    for lost in (0, 19, 27, 36, 42, 48):
+        sc = screens.WeatherScreen(b.app, "weather", 10000)
+        _temp, words, x = sc.words()
+        size, at = sc.symbol(lost)
+        assert at + size <= 128 - lost and (size <= 8 or x + screens.text_width(words) < at) and x + screens.text_width(words) <= 128
+        assert (size == 14) == (x + screens.text_width(words) < 128 - lost - (0 if lost > 27 else 2) - 14)      # small only where it must be
