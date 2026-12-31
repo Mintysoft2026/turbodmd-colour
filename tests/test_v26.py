@@ -186,7 +186,7 @@ def test_updates_page(board, tmp_path, monkeypatch):
     offer(app, "Changes to the clock\nChanges to messages")
     assert len(look()["lines"]) == 2 and look()["more"] is False
     offer(app, "nothing new", version=VERSION)
-    assert look() == {"installed": VERSION, "available": "", "lines": [], "more": False, "error": ""}
+    assert look() == {"installed": VERSION, "available": "", "lines": [], "more": False, "earlier": False, "error": ""}
     # the settings the panel took away are still what the board uses
     assert app.settings["auto_update"] is True and app.settings["update_url"].endswith("/turbodmd-colour/latest.json")
     post(base, "/updates", a="save", url="http://evil.example/latest.json")
