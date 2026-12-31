@@ -93,6 +93,8 @@ def routes(app, page, esc, font_name):
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
                       '<button>Remove message now</button></form>')
         on, can, sn = bool(app.engine.playing), app.playing.available("spotify"), app.playing.available("sonos")
+        if can and sn and not on:      # a button more than there was room for on a short phone
+            remove += '<style>@media(max-height:620px){.stack .srow{min-height:48px!important;padding:2px 0!important}main .hplay{margin:6px auto 0!important}.hplay button{min-height:0;padding:8px}}</style>'
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
             remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop %s &ldquo;Now Playing&rdquo;</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'

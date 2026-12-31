@@ -67,14 +67,14 @@ def test_an_upgrade_keeps_everything_else(b):
 def test_no_switch_for_all_the_built_in_feeds(b):
     s = b.app.settings
     p = b.page("/feeds/builtin")
-    assert "All of the feeds below" not in p and "srow sup" not in p and p.count("<div class=srow>") == 5 and "value=builtin" not in p
+    assert "All of the feeds below" not in p and "srow sup" not in p and p.count("<div class=srow>") == 6 and "value=builtin" not in p
     before = s.snapshot()
     b.post("/feeds/toggle", k="builtin", back="/feeds/builtin", on="0")                 # a page left open from before the update
     assert s.snapshot() == before
     s.update({k: False for k in FEEDS})
-    assert "0 of 5 switched on" in b.page("/feeds")
+    assert "0 of 6 switched on" in b.page("/feeds")
     b.post("/feeds/toggle", k="b:countdown", back="/feeds/builtin", on="1")
-    assert s["feat_countdown"] is True and "1 of 5 switched on" in b.page("/feeds")
+    assert s["feat_countdown"] is True and "1 of 6 switched on" in b.page("/feeds")
 
 
 # ---------------- Display tests ----------------
