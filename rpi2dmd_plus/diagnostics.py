@@ -183,6 +183,7 @@ def report(app):
     for page in app.live.FETCHED:
         add("%s: %s" % (page.capitalize(), (app.live.err.get(page) or "waiting for first fetch") if app.live.feature(page) else "off"))
     add("Countdown: %s" % ("%s %s" % (s["countdown_name"], s["countdown_date"]) if s["feat_countdown"] else "off"))
+    add("Spotify: %s" % app.spotify.status())
     add("Updates: %s (automatic %s)" % (s["update_url"], "on" if s["auto_update"] else "off"))
     u = app.updater
     add("Last update check: %s" % (u.error or ("latest is v%s%s" % (u.latest["version"], " (available)" if u.available() else " (up to date)")

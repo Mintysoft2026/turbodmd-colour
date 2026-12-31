@@ -43,7 +43,7 @@ def test_an_upgrade_changes_nothing(b):
     s = b.app.settings.snapshot()
     if b.up:
         old = json.load(open(SAVED))
-        assert {k for k in set(old) | set(s) if s.get(k) != old.get(k)} <= {"written_by"}
+        assert {k for k in set(old) | set(s) if s.get(k) != old.get(k)} <= {"written_by"} | {"feat_spotify", "spotify_id", "spotify_token", "spotify_at"}      # new in 2.19.0
     assert Settings(b.app.settings.path).snapshot() == s
 
 

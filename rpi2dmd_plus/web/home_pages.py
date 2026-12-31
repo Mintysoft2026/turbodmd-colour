@@ -126,6 +126,7 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
                 app.engine.stop_playing()
             elif req.form.get("a") == "show":
                 s.update({"playing_for": playing.HOW_LONG[0][0]})        # always starts as "Until the music stops"
+                app.spotify.fresh()
                 app.engine.show_playing(s["playing_for"])
             elif req.form.get("a") == "how" and app.engine.playing and req.form.get("how") in dict(playing.HOW_LONG):
                 s.update({"playing_for": req.form["how"]})
