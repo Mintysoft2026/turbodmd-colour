@@ -344,7 +344,7 @@ def routes(app, page, esc):
         for f in BUILTIN:
             st = status(f["k"])
             rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1])
-        return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}@media(max-height:620px){.stack .srow{min-height:48px;padding:2px 0}}</style><div class=stack>%s</div>" % rows)
+        return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}@media(max-width:350px){.srow .tx b{font-size:14px;line-height:1.15}.srow .tx span{font-size:11px}}@media(max-height:620px){.stack .srow{min-height:48px;padding:2px 0}}</style><div class=stack>%s</div>" % rows)
 
     def weather_colour():
         """The drop-down of colours. A colour that isn't one of them is a custom one."""
