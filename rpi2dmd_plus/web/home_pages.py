@@ -4,13 +4,13 @@ the bottom of the screen."""
 import time
 import urllib.parse
 
-from .. import STARTING_PASSWORDS, clockfonts, diagnostics, messages, note, order, playing
-from .feeds_pages import BUILTIN, already, custom_choice, set_undo, svg, undo_bar
+from .. import STARTING_PASSWORDS, clockfonts, diagnostics, gfx, messages, note, order, playing
+from .feeds_pages import BUILTIN, already, colour_drop, custom_choice, mini_pictures, set_undo, svg, undo_bar
 from .pages import live_picture
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
-CLOCK_SIZES = {"regular": "Regular", "large": "Large"}
+CLOCK_SIZES = {"regular": "Regular", "large": "Large", "adaptive": "Adaptive"}
 SPLASH_SECONDS = (1, 2, 3, 4, 5, 8, 10)
 UNIT_S = {"minutes": 60, "hours": 3600}
 
@@ -413,18 +413,22 @@ mode()})()</script>""") % {
                 return ("redirect", here)
             if req.form.get("size") in CLOCK_SIZES:
                 s.update({"corner_clock_size": req.form["size"]})
+            if gfx.custom(req.form.get("mini_clock_colour")):
+                s.update({"mini_clock_colour": req.form["mini_clock_colour"]})
             return ("redirect", here)
-        body = ('<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label="About the mini clock">%s</button></div>'
-                '<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>'
+        body = ('<div class=title>Mini clock setup <button type=button class=ibtn id=hi aria-label="About the mini clock">%s</button></div>%s'
+                '<div class=stack>%s</div><form method=post action=%s class=f><label><span>Mini clock size</span>%s</label>%s'
                 '<div class=actbar><button class="send sv">Save</button></div></form>'
                 '<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. '
                 'It keeps the time in view while feeds and animations are showing.</p>'
+                '<p>Adaptive shows it large, and changes to regular on any screen where the top line would not fit beside it.</p>'
                 '<button type=button class=wide id=hc>Close</button></div>'
                 '<script>(function(){var d=document,s=d.getElementById("sh"),h=d.getElementById("hs");'
                 'd.getElementById("hi").onclick=function(){s.hidden=h.hidden=false};'
                 'd.getElementById("hc").onclick=s.onclick=function(){s.hidden=h.hidden=true}})()</script>') % (
-            svg("info"), switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
-            sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]))
+            svg("info"), mini_pictures(app.size), switch_row("Show mini clock", here, "clock", bool(s["always_clock"]), here, "mini"), here,
+            sel("size", list(CLOCK_SIZES.items()), s["corner_clock_size"]),
+            colour_drop("mini_clock_colour", "Mini clock colour", s["mini_clock_colour"], ["size"]))
         return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings", heading=False)
 
     def splash(req):

@@ -15,6 +15,7 @@ from . import DEFAULT_HOSTNAME, DEFAULT_PASSWORD, VERSION
 # saved setting means. Before the first change the old file is copied to
 # settings.before-schema-N.json (N = the new number) so it can be put back by hand.
 SCHEMA = 11
+TEXT_COLOUR_KEYS = ("weather_text_colour", "mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour", "sonos_text_colour")
 
 SECRET_KEYS = {
     "admin_password", "openweather_key", "football_key",
@@ -88,8 +89,9 @@ DEFAULTS = {
     "feat_countdown": False, "feat_scoreboard": False, "feat_timers": False, "feat_mqtt": False,
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
-    "always_clock": True,             # a small red clock at the top right while feeds and animations show
-    "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits) or large (5 x 7)
+    "always_clock": True,             # a small clock at the top right while feeds and animations show
+    "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits), large (5 x 7) or adaptive (large where the top line fits beside it)
+    "mini_clock_colour": "#ff0000",
     "feed_groups_off": [],            # groups switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single Mintyserver readings: "m:lexus.odometer"
     # Home Assistant feeds (2.10.0, ha.py). Its readings are off unless they are in ha_on.
@@ -118,6 +120,8 @@ DEFAULTS = {
     "news_url": "https://feeds.bbci.co.uk/news/rss.xml",
     "football_key": "", "football_on": False,         # on = its button on Home was pressed (2.10.1)
     "countdown_name": "CHRISTMAS", "countdown_date": "2027-12-25",
+    # 2.22.0: chosen on each feed's page. A song's artist is a darker shade of the colour of its track.
+    "news_text_colour": "#ffffff", "countdown_text_colour": "#ffffff", "spotify_text_colour": "#ffffff", "sonos_text_colour": "#ffffff",
     # the broker Mintyserver sends its readings to
     "mqtt_host": "", "mqtt_port": 1883, "mqtt_user": "", "mqtt_password": "",
 
@@ -382,8 +386,14 @@ class Settings:
             d["gif_off"] = []
         if not isinstance(d.get("clock_size"), (int, float)) or isinstance(d.get("clock_size"), bool):
             d["clock_size"] = 16               # 2.2.0 could store a word here; it is the main clock's height
-        if d.get("corner_clock_size") not in ("regular", "large"):
+        if d.get("corner_clock_size") not in ("regular", "large", "adaptive"):
             d["corner_clock_size"] = "regular"
+        # 2.22.0: a colour too dark to see on the panel is made just light enough, also one saved by an earlier version
+        from . import gfx
+        for k in TEXT_COLOUR_KEYS:
+            d[k] = gfx.rgb_hex(gfx.visible(gfx.hex_rgb(d.get(k), gfx.hex_rgb(DEFAULTS[k]))))
+        for k in ("clock_colour", "msg_colour"):
+            d[k] = gfx.visible_hex(d.get(k))
         d["date_on"] = False                   # the date screen was removed in 2.3.0
         if not isinstance(d.get("themes"), dict):
             d["themes"] = {}

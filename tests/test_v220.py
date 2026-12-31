@@ -23,13 +23,15 @@ C, W = "/display/clock", "/feeds/set?f=weather"
 PINK, RGB = "#ff40a5", (255, 64, 165)
 
 
-@pytest.fixture(params=["new", "upgraded"])
+@pytest.fixture(params=["new", "upgraded", "upgraded from 2.21.0"])
 def b(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
     (d / "media" / "gif").mkdir(parents=True)
     if request.param == "upgraded":
         shutil.copy(SAVED, str(d / "settings.json"))
+    elif request.param != "new":
+        shutil.copy(SAVED.replace("2.18.0", "2.21.0"), str(d / "settings.json"))
     app = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
     port = free_port()
     WebServer(app, port).start()
@@ -92,6 +94,19 @@ def test_the_weather(b):
 def test_an_upgrade_changes_nothing(b):
     s = b.app.settings.snapshot()
     if b.up:
-        old = json.load(open(SAVED))
+        old = json.load(open(SAVED if b.app.settings["admin_password"] == "pauls-own-pass" else SAVED.replace("2.18.0", "2.21.0")))
         assert all(s[k] == v for k, v in old.items() if k != "written_by")
     assert not gfx.custom(None) and not gfx.custom("red") and clockfonts.colour_name("fire") == "Fire"
+
+
+def test_the_weather_page_has_a_picture(b):
+    s, u = b.app.settings, "/feeds/preview.png?k=weather"
+    s.update({"weather_place": "LEEDS", "weather_text_colour": "#ffff00"})
+    p = b.page(W)
+    assert p.count("class=\"mled pv\"") == 1 and "aspect-ratio:128/32" in p
+    now = colours(b, u)                                          # no weather yet: a sample, in the colour that is saved
+    assert (255, 255, 0) in now and RGB not in now
+    assert RGB in colours(b, u + "&weather_place=York&c=" + urllib.parse.quote(PINK)) and s["weather_text_colour"] == "#ffff00" and s["weather_place"] == "LEEDS"
+    assert (255, 255, 0) in colours(b, u + "&c=nonsense")
+    b.app.live.data["weather"] = {"code": 61, "temp": 4.4, "hi": 6, "lo": 1, "rain": 80, "wind": 20, "hours": [1.0] * 24}
+    assert RGB in colours(b, u + "&weather_place=&c=" + urllib.parse.quote(PINK))

@@ -52,6 +52,32 @@ def rgb_hex(c):
     return "#%02x%02x%02x" % tuple(int(v) for v in c[:3])
 
 
+def _light(c):
+    """How bright a colour looks on the panel, 0 to 1: the panel's own curve, and the eye, which sees blue as darkest and green as lightest."""
+    return sum(w * ((v / 2.55 + 16) / 116) ** 3 for w, v in zip((0.2126, 0.7152, 0.0722), c))
+
+
+def visible(c):
+    """c, or if it is so dark that it might not be seen on the panel, the same hue made just light enough (2.22.0, Paul: a colour that
+    can't be seen looks like a broken board). The limit: at least half strength, and about as bright as pure blue, the darkest of
+    the full colours. The brightness setting dims every colour alike, so what passes stays about as clear as pure blue. The colour
+    square in tabs.js stops at the same limit."""
+    c = tuple(int(v) for v in c[:3])
+    top = max(c)
+    if not top:
+        return 128, 128, 128
+    for m in range(max(top, 128), 256):
+        lit = c if m == top else tuple(round(v * m / top) for v in c)
+        if _light(lit) >= 0.06:
+            return lit
+    return lit
+
+
+def visible_hex(colour):
+    """The same for "#rrggbb"; anything else (a colour from a list, by its name) is left as it is."""
+    return rgb_hex(visible(hex_rgb(colour))) if custom(colour) else colour
+
+
 def dim(c, f):
     return tuple(max(0, min(255, int(v * f))) for v in c[:3])
 
