@@ -1,6 +1,7 @@
 """2.19.0: Spotify asked directly, each owner with a Spotify app of their own. A stand-in for Spotify checks the
 sign-in as the real one does (address, secret, one go per code). Tried on a brand-new board and on a board carrying the
 settings file that the published 2.18.0 wrote."""
+import re
 import base64
 import hashlib
 import json
@@ -147,6 +148,22 @@ def test_an_upgrade_only_adds_a_spotify_that_is_off(b):
     assert not s["feat_spotify"]                                    # nothing to switch on yet
 
 
+def test_the_steps_are_on_the_page_until_it_is_set_up(b, sp):
+    p = b.page(S)
+    steps = re.sub("<[^>]+>", "", p[p.index("<b>How to set up Spotify"):p.index("<button", p.index("<b>How to set up Spotify"))].replace("<br>", "\n"))
+    assert steps.strip() == """How to set up Spotify
+You need Spotify Premium. You only do this once.
+1. Press Copy above.
+2. Open developer.spotify.com/dashboard and log in.
+3. Press Create app. Any name and description will do.
+4. Paste into Redirect URI, tick Web API and save.
+5. Copy the app's Client ID and paste it in the box above.
+6. Press Sign in to Spotify."""
+    assert p.index("spotify_id") < p.index("How to set up Spotify") and "class=inf" not in p
+    sign_in(b, sp)
+    assert "How to set up Spotify" not in b.page(S)
+
+
 def test_signing_in_then_on_then_the_panel(b, sp):
     s = b.app.settings
     code, to, _ = sign_in(b, sp)
@@ -230,6 +247,7 @@ def test_six_months(b, sp):
     assert "Sign in again<" in b.page("/feeds/builtin") and "Now Playing" not in b.page("/")
     p = b.page(S)
     assert "every six months" in p and 'value="%s"' % CID in p
+    assert "How to set up Spotify" not in p                        # all done before: only the sign-in again
     sign_in(b, sp)
     assert "Now Playing" in b.page("/")                             # it was on, so it is on again
 
