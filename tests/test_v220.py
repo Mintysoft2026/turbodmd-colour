@@ -23,13 +23,15 @@ C, W = "/display/clock", "/feeds/set?f=weather"
 PINK, RGB = "#ff40a5", (255, 64, 165)
 
 
-@pytest.fixture(params=["new", "upgraded"])
+@pytest.fixture(params=["new", "upgraded", "upgraded from 2.21.0"])
 def b(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
     (d / "media" / "gif").mkdir(parents=True)
     if request.param == "upgraded":
         shutil.copy(SAVED, str(d / "settings.json"))
+    elif request.param != "new":
+        shutil.copy(SAVED.replace("2.18.0", "2.21.0"), str(d / "settings.json"))
     app = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
     port = free_port()
     WebServer(app, port).start()
@@ -92,7 +94,7 @@ def test_the_weather(b):
 def test_an_upgrade_changes_nothing(b):
     s = b.app.settings.snapshot()
     if b.up:
-        old = json.load(open(SAVED))
+        old = json.load(open(SAVED if b.app.settings["admin_password"] == "pauls-own-pass" else SAVED.replace("2.18.0", "2.21.0")))
         assert all(s[k] == v for k, v in old.items() if k != "written_by")
     assert not gfx.custom(None) and not gfx.custom("red") and clockfonts.colour_name("fire") == "Fire"
 
