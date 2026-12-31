@@ -885,9 +885,9 @@ class PlayingScreen(Screen):
         img.paste(strip, (x0, y))
 
     def frame(self, ms):
-        s, st = self.app.settings, self.app.playing.state()
-        pic = self.app.playing.picture(st["art"], self.H) if st and st["art"] and s["spotify_cover"] else None
-        return self.draw(st, pic, s["spotify_bar"], ms)
+        s, st, who = self.app.settings, self.app.playing.state(), self.app.playing.which()      # each has its own two switches
+        pic = self.app.playing.picture(st["art"], self.H) if st and st["art"] and s[who + "_cover"] else None
+        return self.draw(st, pic, s[who + "_bar"], ms)
 
     def draw(self, st, pic, bar, ms=0):
         """st: what playing.state() says. pic: the album picture, or None. bar: with the time bar; without it the names are in the middle."""

@@ -21,7 +21,7 @@ import urllib.parse
 
 from PIL import Image
 
-from .. import feed, gfx, ha, order, spotify
+from .. import feed, gfx, ha, order, sonos, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
 from ..screens import PlayingScreen
@@ -136,9 +136,10 @@ BUILTIN = [
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
     {"k": "spotify", "name": "Spotify Now Playing", "icon": "music"},
+    {"k": "sonos", "name": "Sonos Now Playing", "icon": "music"},
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
-OPTIONS = ("spotify_cover", "spotify_bar")          # what a feed's page switches on the panel (panel_switches)
+OPTIONS = ("spotify_cover", "spotify_bar", "sonos_cover", "sonos_bar")          # what a feed's page switches on the panel (panel_switches)
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
 NOT_LISTED = "Not in Display order"
 # connecting takes a moment: the line that says how the broker is doing keeps itself up to date
@@ -190,6 +191,9 @@ def routes(app, page, esc):
         elif k == "spotify":
             if not app.spotify.signed_in():
                 return "Sign in again" if app.spotify.ran_out() else "Needs signing in"
+        elif k == "sonos":
+            if not app.sonos.signed_in():
+                return "Sign in again" if app.sonos.ran_out() else "Needs signing in"
         return ""
 
     def summary(k):
@@ -202,6 +206,8 @@ def routes(app, page, esc):
             return "Button on Home" if app.live.football_ready() else "No button on Home"
         if k == "spotify":
             return "Button on Home" if app.spotify.on() else "No button on Home"
+        if k == "sonos":
+            return "Button on Home" if app.sonos.on() else "No button on Home"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
@@ -214,11 +220,13 @@ def routes(app, page, esc):
         """(text, css class) for a built-in feed's status line."""
         need = needs(k)
         if need:
-            return need, "st-bad" if k == "spotify" and app.spotify.ran_out() else ""
+            return need, "st-bad" if k == "spotify" and app.spotify.ran_out() or k == "sonos" and app.sonos.ran_out() else ""
         if k == "spotify":                    # its own button on Home shows it, so the Display order says nothing about it
             if app.spotify.soon():
                 return "Sign in again by " + spotify.day_text(app.spotify.ends()), "st-bad"
             return (app.spotify.error, "st-bad") if app.spotify.on() and app.spotify.error else (summary(k), "")
+        if k == "sonos":
+            return (app.sonos.error, "st-bad") if app.sonos.on() and app.sonos.error else (summary(k), "")
         if app.live.feature(k):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
@@ -336,7 +344,7 @@ def routes(app, page, esc):
         for f in BUILTIN:
             st = status(f["k"])
             rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1])
-        return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}</style><div class=stack>%s</div>" % rows)
+        return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}@media(max-height:620px){.stack .srow{min-height:48px;padding:2px 0}}</style><div class=stack>%s</div>" % rows)
 
     def weather_colour():
         """The drop-down of colours. A colour that isn't one of them is a custom one."""
@@ -377,6 +385,8 @@ def routes(app, page, esc):
             return ("redirect", "/feeds/builtin")
         if k == "spotify":
             return spotify_set(req)
+        if k == "sonos":
+            return sonos_set(req)
         msg = ""
         if k == "weather" and req.arg("town", "").strip():
             return towns(req.arg("town").strip()[:60])
@@ -434,7 +444,7 @@ def routes(app, page, esc):
                 + "".join('<img class="ex%s%s" src="data:image/png;base64,%s" alt="The panel showing a song">' % (" c" if c else "", " b" if b else "", panel_picture(c, b)) for c, b in ways))
 
     def panel_switches(feed_, back):
-        """Album art and Time bar. feed_: "spotify", so the settings are spotify_cover and spotify_bar (see OPTIONS)."""
+        """Album art and Time bar. feed_: "spotify" or "sonos"; the settings are spotify_cover, spotify_bar and so on (see OPTIONS)."""
         return "<div class=stack>%s</div>" % "".join('<div class=drow id=%s><b>%s</b>%s</div>' % (i, name, button("on" if s[feed_ + k] else "off", "o:" + feed_ + k, back))
                                                      for i, name, k in (("oc", "Album art", "_cover"), ("ob", "Time bar", "_bar")))
 
@@ -445,6 +455,10 @@ def routes(app, page, esc):
                      "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>")
     COPY_JS = ("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
                "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>")
+
+    def redirect_box(url):
+        return ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0">'
+                '<button type=button class=alt id=cp style="flex:none">Copy</button></div></label>') % esc(url)
 
     def disconnect_sheet(here, name, text):
         """The Disconnect button and the question it asks (its form sends a=out). text: what the question says, as HTML."""
@@ -487,8 +501,7 @@ def routes(app, page, esc):
         fields = ""
         if not in_ and not out and not sent:      # an owner whose six months are over has done all this: only the sign-in again
             typed = req.form.get("spotify_id", "").strip()[:80] or sp.typed()
-            fields = SPOTIFY_STEPS + ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0"><button type=button class=alt id=cp style="flex:none">Copy</button></div></label>'
-                      % esc(spotify.RETURN_URL)) + field("Client ID", "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
+            fields = SPOTIFY_STEPS + redirect_box(spotify.RETURN_URL) + field("Client ID", "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
         if fields or out or sp.soon():       # signed in with months to go: nothing to sign in for
             body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (esc(here), fields, final("Sign in again" if in_ or out else "Sign in to Spotify"))
         if in_ or out:
@@ -507,6 +520,53 @@ def routes(app, page, esc):
             return ("redirect", "/feeds/builtin")              # where its ON/OFF button is
         return page("Spotify Now Playing", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
             esc(msg + "." if msg else "You are signed in. Now switch Spotify on under Built-in feeds."), "/feeds/set?f=spotify" if msg else "/feeds/builtin", APP), bare=True)
+
+    # ---------------- Sonos (sonos.py) ----------------
+    SONOS_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 12px}#cp{margin:0}@media(max-height:700px){#how{line-height:1.35;margin:0 0 6px}.f label{margin:4px 0}.f>label{display:flex;align-items:center;gap:10px}.f>label>span{flex:0 0 58px;margin:0}.f>label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12px;line-height:1.24;margin:0 0 3px}.f label{margin:2px 0}.f input,#cp{min-height:38px;padding-top:5px;padding-bottom:5px}}@media(max-height:620px) and (max-width:350px){#how{font-size:11px;line-height:1.2}}</style>"   # as SPOTIFY_STEPS, with the last two boxes side by side
+                   "<div id=how><b>How to set up Sonos Now Playing</b><br>You need a Sonos speaker. You only do this once.<br>1. Press <b>Copy</b> below.<br>"
+                   "2. Open <a href=https://integration.sonos.com/integrations target=_blank rel=noopener>integration.sonos.com</a> and log in.<br>"
+                   "3. Press <b>New control integration</b>. Any name will do.<br>"
+                   "4. Name the key, paste into <b>Redirect URI</b> and save.<br>"
+                   "5. Copy the <b>Key</b> and <b>Secret</b> into the boxes below.<br>6. Press <b>Sign in to Sonos</b>.</div>")
+
+    def sonos_set(req, msg=""):
+        here, so = "/feeds/set?f=sonos", app.sonos
+        if req.method == "POST":
+            if req.form.get("a") == "out":
+                so.disconnect()
+                return ("redirect", here)
+            try:
+                return ("redirect", so.begin(req.form.get("sonos_id", ""), req.form.get("sonos_secret", ""), req.h.headers.get("Host")))
+            except sonos.Problem as e:
+                msg = str(e)
+        in_, out = so.signed_in(), so.ran_out()
+        body = panel_pictures(in_ or out)
+        if in_ or out:
+            bad = so.error if so.on() else ""
+            body += '<p class=pillrow><span class="pill %s">%s</span></p>' % (
+                ("bad", esc(bad)) if bad else ("ok", "Signed in") if in_ else ("bad", "Sonos needs a new sign-in"))
+            body += panel_switches("sonos", here)
+        fields = ""
+        if not in_ and not out:                   # signed in once: the Key and the Secret are here already
+            key, secret = so.typed()
+            key = req.form.get("sonos_id", "").strip()[:80] or key
+            box = "autocapitalize=off autocorrect=off spellcheck=false maxlength=80 "
+            fields = SONOS_STEPS + redirect_box(sonos.RETURN_URL) + "<div class=two>%s%s</div>" % (
+                field("Key", "sonos_id", key, extra=box + "autocomplete=off"),
+                field("Secret", "sonos_secret", "", "password", box + "autocomplete=new-password placeholder='%s'" % ("*****" if secret else "")))
+        if not in_:
+            body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if out else "Sign in to Sonos"))
+        if in_ or out:
+            body += disconnect_sheet(here, "Sonos", "<p>The board forgets your sign-in, your Key and your Secret.</p>")
+        return frame("Sonos Now Playing", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
+
+    def sonos_back(req):
+        """Back from Sonos, as spotify_back."""
+        msg = app.sonos.finish(req.query.get("code", "")[:2000], req.query.get("state", "")[:300], req.query.get("error", "")[:60])
+        if req.h.authed() and not msg:
+            return ("redirect", "/feeds/builtin")
+        return page("Sonos", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
+            esc(msg + "." if msg else "You are signed in. Now switch Sonos Now Playing on under Built-in feeds."), "/feeds/set?f=sonos" if msg else "/feeds/builtin", APP), bare=True)
 
     def find_box(q):
         return ('<form method=get action=/feeds/set class=find><input type=hidden name=f value=weather>'
@@ -878,7 +938,7 @@ def routes(app, page, esc):
 
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
-        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
+        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
         "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),

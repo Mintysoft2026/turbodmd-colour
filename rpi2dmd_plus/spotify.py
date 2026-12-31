@@ -316,7 +316,7 @@ class Spotify:
 
     def fresh(self, wait=3.0):
         """The button on Home was pressed: ask at once, so the panel starts with the song. Gives up waiting, not asking."""
-        if self.on() and self.app.playing.source() == "d":
+        if self.on() and self.app.playing.source("spotify") == "d":
             if self.now and time.time() - self.now["at"] > STALE_S:
                 self.now = None                             # an old song must not flash past
             self._next = self._quiet_since = 0
