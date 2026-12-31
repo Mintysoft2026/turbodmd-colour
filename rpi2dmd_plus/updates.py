@@ -216,6 +216,12 @@ class Updater:
             return []
         return [p for p in self.latest.get("previous") or [] if p.get("version") != VERSION and product_ok(p)]
 
+    def missed_earlier(self):
+        """True when the newest version is not the only one this board has missed. Counted from the
+        releases the feed lists, because a version number can be skipped. The newest holds them all."""
+        return self.available() and any(cmp_version(p.get("version"), VERSION) > 0 and
+                                        cmp_version(p.get("version"), self.latest["version"]) < 0 for p in self.older_releases())
+
     def auto_days(self):
         return days_until(self.latest.get("auto_install_after")) if self.latest else None
 

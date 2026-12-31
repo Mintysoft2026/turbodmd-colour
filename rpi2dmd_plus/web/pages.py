@@ -301,7 +301,7 @@ def routes(app):
             return ("redirect", "/updates")
         body = """<div class=title>Firmware update</div><div class=urow>Firmware version <b>%s</b> installed</div>
 <style>.wnew{color:var(--dim);font-size:14px;margin-top:-10px}.wnew+.ulist{margin:4px 0 16px;font-size:15px;line-height:1.5}#fw>.ucheck,#fw>.uok{margin-top:0}
-@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;margin-top:0}}</style>
+@media(max-height:660px){.wnew{font-size:13px}.wnew+.ulist{margin:2px 0 6px;font-size:13px;line-height:1.3}#fw .ulist{font-size:13px;line-height:1.3;margin-top:5px;margin-bottom:0}#fw .uup{padding:6px 12px;font-size:15px}#fw .umore{font-size:13px;line-height:1.3;margin-top:0}}</style>
 <div class=wnew>What's new</div><ul class=ulist>%s</ul>
 <div id=fw><div class=ucheck>Checking for updates... please wait</div></div>
 <form method=post action=/updates class=actbar id=fwb hidden><button class=send name=a value=install>Update now</button></form>
@@ -310,7 +310,8 @@ function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=c
 function show(d){var k=JSON.stringify(d);if(k==last)return;last=k;box.textContent="";btn.hidden=!d.available;
 if(d.available){var l=el("div","uup","Firmware version ");l.appendChild(el("b","",d.available));l.appendChild(document.createTextNode(" available - please update now"));box.appendChild(l);
 if(d.lines.length){var u=el("ul","ulist");d.lines.forEach(function(t){u.appendChild(el("li","",t))});box.appendChild(u)}
-if(d.more)box.appendChild(el("div","umore","and other changes"))}
+if(d.more)box.appendChild(el("div","umore","and other changes"));
+if(d.earlier)box.appendChild(el("div","umore","Also includes all earlier updates"))}
 else if(d.error)box.appendChild(el("div","uok st-bad",d.error));
 else box.appendChild(el("div","uok","Your board is running the latest firmware version"))}
 function ask(){if(wait||document.hidden)return;wait=true;fetch("/api/firmware",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
@@ -325,6 +326,7 @@ ask();setInterval(ask,30000)})()</script>""" % (VERSION, "".join("<li>%s</li>" %
         u.check_now()
         lines, more = summary_lines(u.latest.get("notes", "")) if u.available() else ([], False)
         return {"installed": VERSION, "available": u.latest["version"] if u.available() else "", "lines": lines, "more": more,
+                "earlier": u.missed_earlier(),
                 "error": "Could not check for updates" if u.error else ""}
 
     # ---------------- About (called Info before 2.8.0) ----------------
