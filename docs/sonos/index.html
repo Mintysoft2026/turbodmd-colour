@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>TurboDMD and Sonos</title>
+<!-- Sonos sends people back only to an https address, and a board on a home network has none. So they come here, and this page
+     passes the answer on to their board. It works in the browser only: it keeps and sends nothing anywhere else. The code
+     is of no use without the Secret of the owner's own Sonos key, which is only on the board. Used by TurboDMD Colour. -->
+<style>
+body{font:17px/1.5 system-ui,sans-serif;max-width:30rem;margin:18vh auto 0;padding:0 1.2rem;background:#111;color:#eee;text-align:center}
+a.go{display:block;margin:1.6rem 0;padding:.9rem;border-radius:12px;background:#fff;color:#000;font-weight:700;text-decoration:none}
+a.go[hidden]{display:none}
+p{color:#bbb}
+</style></head><body>
+<h1 id="t">Sonos</h1>
+<a class="go" id="go" hidden>Continue to your board</a>
+<p id="p">Start from the Sonos page on your board.</p>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), state = q.get('state') || '', host = state.slice(state.indexOf('~') + 1);
+  /* only ever to an address on a home network */
+  function home(h) {
+    var m = /^([0-9a-z.-]{1,80})(:\d{1,5})?$/.exec(h), n;
+    if (!m) return false;
+    if (/^[0-9a-z-]+\.local$/.test(m[1])) return true;
+    n = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(m[1]);
+    if (!n || n.slice(1).some(function (x) { return +x > 255; })) return false;
+    var a = +n[1], b = +n[2];
+    return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b > 15 && b < 32) || (a === 169 && b === 254) || (a === 100 && b > 63 && b < 128);
+  }
+  if (state.indexOf('~') < 1 || !home(host) || !(q.get('code') || q.get('error'))) return;
+  var to = new URLSearchParams();
+  ['code', 'error', 'state'].forEach(function (k) { if (q.get(k)) to.set(k, q.get(k)); });
+  var url = 'http://' + host + '/sonos?' + to, go = document.getElementById('go');
+  go.href = url;
+  go.hidden = false;
+  document.getElementById('p').textContent = 'Your phone or computer must be on the same Wi-Fi as the board.';
+  history.replaceState(null, '', location.pathname);      /* the code does not stay in the address bar */
+  location.assign(url);
+})();
+</script>
+</body></html>

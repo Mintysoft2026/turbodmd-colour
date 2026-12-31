@@ -48,8 +48,10 @@ class App:
         self.feed = Feed(self)
         from .playing import Playing
         from .spotify import Spotify
+        from .sonos import Sonos
         self.spotify = Spotify(self)
-        self.playing = Playing(self)          # Show what's playing (the Spotify pieces of the feed)
+        self.sonos = Sonos(self)
+        self.playing = Playing(self)          # Show what's playing (the Spotify pieces of the feed, or Sonos)
         self.scheduled = messages.Scheduler(self, os.path.join(state_dir, "scheduled.json"))
         try:
             os.remove(os.path.join(state_dir, "recent.json"))      # the recent messages of 2.13.0 and 2.14.0
@@ -96,6 +98,7 @@ class App:
         self.mqtt.start()
         self.ha.start()
         self.spotify.start()
+        self.sonos.start()
         self.wifi.start()
         self.webuse.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()

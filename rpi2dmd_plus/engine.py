@@ -183,16 +183,18 @@ class Engine:
             return pl["quiet"] is not None and now - pl["quiet"] >= playing.QUIET_S
         return False
 
-    def show_playing(self, how):
-        """how: "stop" (until the music stops), a number of minutes, or "forever"."""
-        if not self.app.playing.available():
+    def show_playing(self, how, which=None):
+        """how: "stop" (until the music stops), a number of minutes, or "forever". which: "spotify" or "sonos", None for
+        the one showing now."""
+        which = which or self.app.playing.which()
+        if not self.app.playing.available(which):
             return False
         with self.lock:
             self.goals, self.goal = [], None
             if str(how).isdigit():
-                self.playing = {"mode": "time", "until": time.time() + int(how) * 60}
+                self.playing = {"which": which, "mode": "time", "until": time.time() + int(how) * 60}
             else:
-                self.playing = {"mode": "forever" if how == "forever" else "stop", "quiet": None}
+                self.playing = {"which": which, "mode": "forever" if how == "forever" else "stop", "quiet": None}
         self.app.changed()
         return True
 

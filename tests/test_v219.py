@@ -1,7 +1,10 @@
 """2.19.0: Spotify asked directly, each owner with a Spotify app of their own. A stand-in for Spotify checks the
 sign-in as the real one does (address, secret, one go per code). Tried on a brand-new board and on a board carrying the
 settings file that the published 2.18.0 wrote."""
+import re
 import base64
+import html
+import io
 import hashlib
 import json
 import os
@@ -14,8 +17,9 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from PIL import Image
 
-from rpi2dmd_plus import diagnostics, spotify, system
+from rpi2dmd_plus import diagnostics, screens, spotify, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.settings import DEFAULTS
 from rpi2dmd_plus.web.server import WebServer
@@ -141,10 +145,98 @@ def test_an_upgrade_only_adds_a_spotify_that_is_off(b):
         old = json.load(open(SAVED))
         assert {k for k, v in old.items() if s[k] != v} <= {"written_by", "feat_feed", "use_ha", "feat_mqtt"}
     p = b.page("/feeds/builtin")
-    assert "<b>Spotify</b><span class=\"\">Needs signing in</span>" in p and p.count('class="oo na" disabled>OFF') >= 1
+    assert "<b>Spotify Now Playing</b><span class=\"\">Needs signing in</span>" in p and p.count('class="oo na" disabled>OFF') >= 1
     assert "Now Playing" not in b.page("/")
     b.post("/feeds/toggle", k="b:spotify", back="/feeds/builtin", on="1")
     assert not s["feat_spotify"]                                    # nothing to switch on yet
+
+
+def test_the_steps_are_on_the_page_until_it_is_set_up(b, sp):
+    p = b.page(S)
+    steps = re.sub("<[^>]+>", "", p[p.index("<b>How to set up Spotify Now Playing"):p.index("<label", p.index("<b>How to set up Spotify Now Playing"))].replace("<br>", "\n"))
+    assert steps.strip() == """How to set up Spotify Now Playing
+You need Spotify Premium. You only do this once.
+1. Press Copy below.
+2. Open developer.spotify.com/dashboard and log in.
+3. Press Create app. Any name and description will do.
+4. Paste into Redirect URI, tick Web API and save.
+5. Copy the app's Client ID and paste it in the box below.
+6. Press Sign in to Spotify."""
+    assert p.index("How to set up Spotify Now Playing") < p.index("Redirect URI</span>") < p.index("spotify_id") and "class=inf" not in p
+    sign_in(b, sp)
+    assert "How to set up Spotify Now Playing" not in b.page(S)
+
+
+def pictures(p):
+    """{"ex c b": picture}: c with the album art, b with the time bar."""
+    return {k: Image.open(io.BytesIO(base64.b64decode(v))).convert("RGB") for k, v in re.findall(r'<img class="([^"]+)" src="data:image/png;base64,([^"]+)"', p)}
+
+
+def flick(b, k, on, back=S):
+    code, to, _ = ask(b, "/feeds/toggle", k="o:" + k, back=back, on=on)
+    assert (code, to) == (303, back)
+
+
+def test_the_picture_and_the_two_switches(b, sp):
+    """The page's picture is the panel's own drawing of a made-up song, one for each way the switches can stand."""
+    p, s = b.page(S), b.app.settings
+    assert list(pictures(p)) == ["ex c b"] and p.index('class="ex') < p.index("How to set up") and "Time bar" not in p
+    assert s["spotify_cover"] and s["spotify_bar"]                  # both on, also after an upgrade
+    sign_in(b, sp)
+    p = b.page(S)
+    pics = pictures(p)
+    assert sorted(pics) == ["ex", "ex b", "ex c", "ex c b"] and len({i.tobytes() for i in pics.values()}) == 4
+    assert "<b>Album art</b>" in p and "<b>Time bar</b>" in p
+    cover, asked = pics["ex c b"].crop((0, 0, 32, 32)), []
+    b.app.playing.state = lambda now=None: {"track": "MIDNIGHT DRIVE", "artist": "NEON HARBOUR", "playing": True, "paused": False, "length": 222.0, "pos": 98.0, "art": "x"}
+    b.app.playing.picture = lambda url, size: asked.append(url) or cover
+    for c in (True, False):
+        for t in (True, False):
+            for k, want in (("spotify_cover", c), ("spotify_bar", t)):
+                flick(b, k, "1" if want else "0")
+                flick(b, k, "1" if want else "0")                   # pressed twice, it stays as asked
+                assert s[k] is want and json.load(open(s.path))[k] is want
+            del asked[:]
+            img = screens.PlayingScreen(b.app).frame(0)
+            assert img.tobytes() == pics["ex" + " c" * c + " b" * t].tobytes() and bool(asked) is c      # no album art: none is fetched
+            if not t:
+                box = img.crop((35, 0, 128, 32)).getbbox()
+                assert box[1] >= 6 and box[3] <= 25                 # the names are in the middle
+    ask(b, "/feeds/toggle", k="o:admin_password", back=S, on="1")
+    assert s["admin_password"] == json.load(open(s.path))["admin_password"]
+
+
+def test_sign_in_again_only_when_it_is_needed(b, sp):
+    sign_in(b, sp)
+    s, p = b.app.settings, b.page(S)
+    assert "Signed in until" in p and "Sign in" not in p and "spotify_id" not in p.replace("spotify_id=", "") and "Disconnect" in p
+    s.update({"spotify_at": int(time.time()) - 170 * 86400})        # it ends soon
+    p = b.page(S)
+    assert "Sign in again</button>" in p and 'name="spotify_id"' not in p and "Time bar" in p
+    assert ask(b, S, a="")[1].startswith(spotify.AUTH_URL)          # one press: the Client ID is known
+    s.update({"spotify_at": int(time.time()) - 181 * 86400})        # it has ended
+    p = b.page(S)
+    assert "Sign in again</button>" in p and "every six months" in p and "Time bar" in p
+
+
+def test_the_switches_when_mintyserver_sends_it(b, sp):
+    s = b.app.settings
+    s.update({"feat_feed": True, "mqtt_host": "broker", "spotify_m": True})
+    b.app.feed.pieces["m:spotify.playing"] = {"id": "spotify.playing", "key": "m:spotify.playing", "src": "m", "group": "m:spotify", "name": "Spotify", "label": "PLAYING",
+                                              "text": "PLAYING", "value": 1, "ts": time.time(), "stale_after_s": 120, "order": 1}
+    F = S + "&from=m"
+    assert F in html.unescape(b.page("/feeds/source?src=m"))
+    p = html.unescape(b.page(F))
+    assert "Mintyserver sends what is playing" in p and "Album art" in p and "Time bar" in p and "/feeds/source?src=m" in p
+    assert "How to set up" not in p and "Disconnect" not in p and F + "&setup=1" in p
+    flick(b, "spotify_bar", "0", F)
+    assert not s["spotify_bar"]
+    p = b.page(F + "&setup=1")
+    assert "How to set up Spotify Now Playing" in p and "Time bar" not in p
+    sign_in(b, sp)                                                  # both: the sign-in's own page, and Disconnect leads to the steps
+    assert "Disconnect" in b.page(F)
+    assert ask(b, F, a="out")[1] == F + "&setup=1"
+    assert "from=x" not in b.page(S + "&from=x")
 
 
 def test_signing_in_then_on_then_the_panel(b, sp):
@@ -229,7 +321,8 @@ def test_six_months(b, sp):
     s.update({"spotify_at": int(time.time()) - 181 * 86400})
     assert "Sign in again<" in b.page("/feeds/builtin") and "Now Playing" not in b.page("/")
     p = b.page(S)
-    assert "every six months" in p and 'value="%s"' % CID in p
+    assert "every six months" in p and 'name="spotify_id"' not in p
+    assert "How to set up Spotify Now Playing" not in p                        # all done before: only the sign-in again
     sign_in(b, sp)
     assert "Now Playing" in b.page("/")                             # it was on, so it is on again
 
@@ -242,12 +335,23 @@ def test_spotify_ends_the_sign_in(b, sp):
     assert not b.app.settings["spotify_token"] and not b.app.engine.playing and "Sign in again<" in b.page("/feeds/builtin")
 
 
-def test_sign_out(b, sp):
+def test_disconnect(b, sp):
+    assert "Disconnect" not in b.page(S)                           # nothing to disconnect yet
     sign_in(b, sp)
+    p = b.page(S)
+    assert "Disconnect Spotify?" in p and "Sign out of" not in p and "id=dq hidden" in p
     b.app.settings.update({"feat_spotify": True})
     b.post(S, a="out")
     s = b.app.settings
-    assert not s["spotify_token"] and not s["feat_spotify"] and "Needs signing in" in b.page("/feeds/builtin") and 'value="%s"' % CID in b.page(S)
+    assert not s["spotify_token"] and not s["feat_spotify"] and "Needs signing in" in b.page("/feeds/builtin")
+    assert (s["spotify_id"], s["spotify_at"]) == ("", 0) and CID not in open(s.path).read()
+    p = b.page(S)
+    assert CID not in p and "How to set up Spotify Now Playing" in p and "Disconnect" not in p        # as it was before it was set up
+    _, to, _ = ask(b, S, spotify_id="f" * 32)                      # another account, with its own app
+    assert "client_id=" + "f" * 32 in to and "show_dialog=true" in to
+    b.post(S, a="out")
+    s.update({"spotify_id": CID, "spotify_token": "", "spotify_at": 1})
+    assert "Disconnect Spotify?" in b.page(S)                      # also when the six months are over
 
 
 def test_how_often_spotify_is_asked(b, sp):

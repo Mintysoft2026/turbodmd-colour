@@ -204,7 +204,7 @@ def test_one_choice_leaves_the_others_alone(b):
 
 def test_spotify_button_words(b):
     from rpi2dmd_plus.web import home_pages
-    assert "Show Spotify &ldquo;Now Playing&rdquo;" in open(home_pages.__file__).read()
+    assert "Show %s &ldquo;Now Playing&rdquo;" in open(home_pages.__file__).read()
 
 
 def test_mintyserver_groups_on_one_page(b):
