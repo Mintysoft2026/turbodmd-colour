@@ -92,15 +92,19 @@ def routes(app, page, esc, font_name):
         if app.engine.note_mode:      # a command, not a way into a page, so it is a button
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
                       '<button>Remove message now</button></form>')
-        on, can = bool(app.engine.playing), app.playing.available()
+        on, can, sn = bool(app.engine.playing), app.playing.available("spotify"), app.playing.available("sonos")
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
-            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop Spotify &ldquo;Now Playing&rdquo;</button></form>'
+            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop %s &ldquo;Now Playing&rdquo;</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
-                       '<select name=how id=how onchange="this.form.requestSubmit?this.form.requestSubmit():this.form.submit()">%s</select></form></div>') % "".join(
-                '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG)
-        elif can:
-            remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
-                       '<button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>')
+                       '<select name=how id=how onchange="this.form.requestSubmit?this.form.requestSubmit():this.form.submit()">%s</select></form></div>') % (playing.NAME[app.playing.which()], "".join(
+                '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG))
+        else:
+            if can:
+                remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
+                           '<button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>')
+            if sn:
+                remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show><input type=hidden name=w value=sonos>'
+                           '<button>Show Sonos &ldquo;Now Playing&rdquo;</button></form>')
         fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
         if fb:
             remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'
@@ -111,14 +115,14 @@ def routes(app, page, esc, font_name):
 function heard(ok){if(!E("pv"))return;miss=ok?0:miss+1;var away=miss>2;E("off").hidden=!away;if(E("hst"))E("hst").hidden=away;E("pv").style.opacity=away?.35:""}
 setInterval(function(){if(document.hidden)return;var c=new AbortController(),t=setTimeout(function(){c.abort()},3500);
 fetch("/api/playing",{cache:"no-store",signal:c.signal}).then(function(r){clearTimeout(t);heard(true);if(r.status==401){location.reload();return}
-return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d.st!="%s")){document.cookie="auto=1;max-age=5;path=/";location.reload()}})},function(){heard(false)}).catch(function(){})},4000)})()</script>""") % (
-            "true" if on else "false", "true" if can else "false", fb, st)
+return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.sn!=%s||d.fb!="%s"||d.st!="%s")){document.cookie="auto=1;max-age=5;path=/";location.reload()}})},function(){heard(false)}).catch(function(){})},4000)})()</script>""") % (
+            "true" if on else "false", "true" if can else "false", "true" if sn else "false", fb, st)
         return frame("Home", None, "<style>.one main{padding-bottom:78px}.banner{margin:6px 0;padding:7px 14px}.banner~.stack .srow{min-height:52px;padding:4px 0}</style>" + banners() + pv + state_line(st) + "<div class=stack>%s</div>" % rows + remove, heading=False)
 
     def api_playing(req):
         """Home asks every few seconds, so its buttons and the line below the picture follow the board."""
         fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
-        return {"on": bool(app.engine.playing), "can": app.playing.available(), "fb": fb, "st": panel_state()}
+        return {"on": bool(app.engine.playing), "can": app.playing.available("spotify"), "sn": app.playing.available("sonos"), "fb": fb, "st": panel_state()}
 
     def playing_action(req):
         if req.method == "POST":
@@ -126,8 +130,9 @@ return r.json().then(function(d){if(E("pv")&&(d.on!=%s||d.can!=%s||d.fb!="%s"||d
                 app.engine.stop_playing()
             elif req.form.get("a") == "show":
                 s.update({"playing_for": playing.HOW_LONG[0][0]})        # always starts as "Until the music stops"
-                app.spotify.fresh()
-                app.engine.show_playing(s["playing_for"])
+                which = "sonos" if req.form.get("w") == "sonos" else "spotify"
+                (app.sonos if which == "sonos" else app.spotify).fresh()
+                app.engine.show_playing(s["playing_for"], which)
             elif req.form.get("a") == "how" and app.engine.playing and req.form.get("how") in dict(playing.HOW_LONG):
                 s.update({"playing_for": req.form["how"]})
                 app.engine.show_playing(req.form["how"])

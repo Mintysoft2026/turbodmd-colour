@@ -17,7 +17,7 @@ button that never changes size and, for Home Assistant, a bin).
 import time
 import urllib.parse
 
-from .. import feed, gfx, ha, order, spotify
+from .. import feed, gfx, ha, order, sonos, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
 from ..timers import countdown_days
@@ -131,6 +131,7 @@ BUILTIN = [
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
     {"k": "spotify", "name": "Spotify", "icon": "music"},
+    {"k": "sonos", "name": "Sonos Now Playing", "icon": "music"},
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
@@ -184,6 +185,9 @@ def routes(app, page, esc):
         elif k == "spotify":
             if not app.spotify.signed_in():
                 return "Sign in again" if app.spotify.ran_out() else "Needs signing in"
+        elif k == "sonos":
+            if not app.sonos.signed_in():
+                return "Sign in again" if app.sonos.ran_out() else "Needs signing in"
         return ""
 
     def summary(k):
@@ -196,6 +200,8 @@ def routes(app, page, esc):
             return "Button on Home" if app.live.football_ready() else "No button on Home"
         if k == "spotify":
             return "Button on Home" if app.spotify.on() else "No button on Home"
+        if k == "sonos":
+            return "Button on Home" if app.sonos.on() else "No button on Home"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
@@ -208,11 +214,13 @@ def routes(app, page, esc):
         """(text, css class) for a built-in feed's status line."""
         need = needs(k)
         if need:
-            return need, "st-bad" if k == "spotify" and app.spotify.ran_out() else ""
+            return need, "st-bad" if k == "spotify" and app.spotify.ran_out() or k == "sonos" and app.sonos.ran_out() else ""
         if k == "spotify":                    # its own button on Home shows it, so the Display order says nothing about it
             if app.spotify.soon():
                 return "Sign in again by " + spotify.day_text(app.spotify.ends()), "st-bad"
             return (app.spotify.error, "st-bad") if app.spotify.on() and app.spotify.error else (summary(k), "")
+        if k == "sonos":
+            return (app.sonos.error, "st-bad") if app.sonos.on() and app.sonos.error else (summary(k), "")
         if app.live.feature(k):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
@@ -371,6 +379,8 @@ def routes(app, page, esc):
             return ("redirect", "/feeds/builtin")
         if k == "spotify":
             return spotify_set(req)
+        if k == "sonos":
+            return sonos_set(req)
         msg = ""
         if k == "weather" and req.arg("town", "").strip():
             return towns(req.arg("town").strip()[:60])
@@ -450,6 +460,48 @@ def routes(app, page, esc):
             return ("redirect", "/feeds/builtin")              # where its ON/OFF button is
         return page("Spotify", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
             esc(msg + "." if msg else "You are signed in. Now switch Spotify on under Built-in feeds."), "/feeds/set?f=spotify" if msg else "/feeds/builtin", APP), bare=True)
+
+    # ---------------- Sonos (sonos.py) ----------------
+    SONOS_STEPS = ("<b>How to set up Sonos Now Playing</b><br>You need a Sonos speaker and its Sonos account. You only do this once.<br>1. Press <b>Copy</b> below.<br>"
+                   "2. Open <a href=https://integration.sonos.com/integrations target=_blank rel=noopener>integration.sonos.com</a> and log in.<br>"
+                   "3. Press <b>New control integration</b>. Any name and description will do.<br>"
+                   "4. Give the key any name, paste into <b>Redirect URI</b> and save.<br>"
+                   "5. Copy the <b>Key</b> and the <b>Secret</b> into the boxes below.<br>6. Press <b>Sign in to Sonos</b>.")
+
+    def sonos_set(req, msg=""):
+        here, so = "/feeds/set?f=sonos", app.sonos
+        if req.method == "POST":
+            if req.form.get("a") == "out":
+                so.disconnect()
+                return ("redirect", here)
+            try:
+                return ("redirect", so.begin(req.form.get("sonos_id", ""), req.form.get("sonos_secret", ""), req.h.headers.get("Host")))
+            except sonos.Problem as e:
+                msg = str(e)
+        in_, over = so.signed_in(), so.ran_out()
+        bad = so.error if so.on() else ""
+        body = '<p class=pillrow><span class="pill %s">%s</span></p>' % (
+            ("bad", esc(bad)) if bad else ("ok", "Signed in") if in_ else ("bad", "Sonos asks you to sign in again")) if in_ or over else ""
+        fields = ""
+        if not in_:
+            key, secret = so.typed()
+            key = req.form.get("sonos_id", "").strip()[:80] or key
+            plain_box = "autocapitalize=off autocorrect=off spellcheck=false maxlength=80 "
+            fields = ("" if over else how_to(SONOS_STEPS)) + redirect_box(sonos.RETURN_URL) + "<div class=two>%s%s</div>" % (
+                field("Key", "sonos_id", key, extra=plain_box + "autocomplete=off"),
+                field("Secret", "sonos_secret", "", "password", plain_box + "autocomplete=new-password placeholder='%s'" % ("*****" if secret else "")))
+        body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, "" if in_ else final("Sign in to Sonos"))
+        if in_ or over:
+            body += disconnect("Sonos", "The board forgets your sign-in, your Key and your Secret.", here)
+        return frame("Sonos Now Playing", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
+
+    def sonos_back(req):
+        """Back from Sonos, as spotify_back."""
+        msg = app.sonos.finish(req.query.get("code", "")[:2000], req.query.get("state", "")[:300], req.query.get("error", "")[:60])
+        if req.h.authed() and not msg:
+            return ("redirect", "/feeds/builtin")
+        return page("Sonos", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
+            esc(msg + "." if msg else "You are signed in. Now switch Sonos Now Playing on under Built-in feeds."), "/feeds/set?f=sonos" if msg else "/feeds/builtin", APP), bare=True)
 
     def find_box(q):
         return ('<form method=get action=/feeds/set class=find><input type=hidden name=f value=weather>'
@@ -817,7 +869,7 @@ def routes(app, page, esc):
 
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
-        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
+        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
         "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),

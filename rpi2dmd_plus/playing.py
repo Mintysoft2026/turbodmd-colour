@@ -3,7 +3,9 @@ data feed (shared-contract.md v0.9): spotify.track, .artist, .playing, .progress
 Mintyserver sends them; with Home Assistant linked, ha.py makes the same five from its Spotify
 player, and an owner with neither can sign in to Spotify on the board itself (spotify.py, 2.19.0).
 The board uses them whether or not they are switched on as readings. The small album picture is
-downloaded from the address that comes with them."""
+downloaded from the address that comes with them.
+What Sonos is playing (sonos.py) comes as the same five pieces and shows on the same screen, but by a button of its own on
+Home: an owner may have both, and the button pressed says which one the panel shows."""
 import io
 import threading
 import time
@@ -14,6 +16,7 @@ QUIET_S = 120                     # "Until the music stops": this long with noth
 HOW_LONG = (("stop", "Until the music stops"), ("30", "30 minutes"), ("60", "1 hour"), ("120", "2 hours"),
             ("forever", "Until I stop it"))
 ART_MAX_BYTES = 400000
+NAME = {"spotify": "Spotify", "sonos": "Sonos"}
 
 
 def fmt(secs):
@@ -27,7 +30,15 @@ class Playing:
         self._art = {}                # address -> picture, None while it cannot be had
         self._lock = threading.Lock()
 
-    def _found(self):
+    def which(self):
+        """"spotify" or "sonos": what the panel shows now, or Spotify while it shows neither."""
+        pl = self.app.engine.playing
+        return pl.get("which", "spotify") if pl else "spotify"
+
+    def _found(self, which=None):
+        if (which or self.which()) == "sonos":
+            ps = self.app.sonos.pieces()
+            return ("s", ps) if ps else ("", None)
         fp = self.app.feed.pieces
         s = self.app.settings
         if self.app.feed.source_on("m") and s["spotify_m"] and "m:spotify.playing" in fp:
@@ -38,12 +49,12 @@ class Playing:
         ps = self.app.spotify.pieces()
         return ("d", ps) if ps else ("", None)
 
-    def pieces(self):
-        """The five pieces from the first source that sends them: Mintyserver, Home Assistant, then Spotify itself."""
-        return self._found()[1]
+    def pieces(self, which=None):
+        """The five pieces: for Spotify from the first source that sends them: Mintyserver, Home Assistant, then Spotify itself."""
+        return self._found(which)[1]
 
     def source(self):
-        """"m", "h", "d" (Spotify asked directly) or ""."""
+        """"m", "h", "d" (Spotify asked directly), "s" (Sonos) or ""."""
         return self._found()[0]
 
     def offered(self, src):
@@ -55,8 +66,8 @@ class Playing:
         own = self.app.settings["ha_url"]
         return url.startswith("https://") or bool(own and self.app.ha.on() and url.startswith(own + "/"))
 
-    def available(self):
-        return self.pieces() is not None
+    def available(self, which=None):
+        return self.pieces(which) is not None
 
     def state(self, now=None):
         """What to draw: None if no source sends the pieces."""
