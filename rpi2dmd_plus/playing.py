@@ -53,9 +53,9 @@ class Playing:
         """The five pieces: for Spotify from the first source that sends them: Mintyserver, Home Assistant, then Spotify itself."""
         return self._found(which)[1]
 
-    def source(self):
+    def source(self, which=None):
         """"m", "h", "d" (Spotify asked directly), "s" (Sonos) or ""."""
-        return self._found()[0]
+        return self._found(which)[0]
 
     def offered(self, src):
         """Does this source send what Spotify is playing? Then its page has a Spotify row."""

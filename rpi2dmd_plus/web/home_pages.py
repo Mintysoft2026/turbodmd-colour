@@ -93,20 +93,20 @@ def routes(app, page, esc, font_name):
             remove = ('<form method=post action=/action class=acts><input type=hidden name=a value=mode><input type=hidden name=m value=dmd>'
                       '<button>Remove message now</button></form>')
         on, can, sn = bool(app.engine.playing), app.playing.available("spotify"), app.playing.available("sonos")
-        if can and sn and not on:      # a button more than there was room for on a short phone
-            remove += '<style>@media(max-height:620px){.stack .srow{min-height:48px!important;padding:2px 0!important}main .hplay{margin:6px auto 0!important}.hplay button{min-height:0;padding:8px}}</style>'
+        if can and sn:      # a button more than there was room for on a short phone
+            remove += ('<style>@media(max-height:620px){.stack .srow{min-height:48px!important;padding:2px 0!important}main .hplay{margin:6px auto 0!important}.hplay button{min-height:0;padding:8px}}'
+                       '@media(max-height:700px){.hplay.now{flex-direction:row;align-items:stretch;width:100%}.hplay.now form{flex:1;min-width:0;display:flex}.hplay.now form+form{flex-grow:1.35}.hplay.now label{position:absolute;clip-path:inset(50%)}.hplay.now button{padding:4px;font-size:14px;line-height:1.2}.hplay.now select{font-size:13px;padding:4px 20px 4px 7px}}</style>')
         if on:           # the drop-down is there only while the panel shows Spotify; a choice counts at once
-            remove += ('<div class=hplay><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop %s &ldquo;Now Playing&rdquo;</button></form>'
+            remove += ('<div class="hplay now"><form method=post action=/playing><input type=hidden name=a value=stop><button class=alt>Stop %s &ldquo;Now Playing&rdquo;</button></form>'
                        '<form method=post action=/playing><input type=hidden name=a value=how><label for=how>Show it</label>'
                        '<select name=how id=how onchange="this.form.requestSubmit?this.form.requestSubmit():this.form.submit()">%s</select></form></div>') % (playing.NAME[app.playing.which()], "".join(
                 '<option value="%s"%s>%s</option>' % (k, " selected" if k == s["playing_for"] else "", n) for k, n in playing.HOW_LONG))
-        else:
-            if can:
-                remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show>'
-                           '<button>Show Spotify &ldquo;Now Playing&rdquo;</button></form>')
-            if sn:
-                remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show><input type=hidden name=w value=sonos>'
-                           '<button>Show Sonos &ldquo;Now Playing&rdquo;</button></form>')
+        # the other one keeps its button while one shows: a press swaps straight over
+        now_on = app.playing.which() if on else ""
+        for k, there in (("spotify", can), ("sonos", sn)):
+            if there and k != now_on:
+                remove += ('<form method=post action=/playing class=hplay><input type=hidden name=a value=show><input type=hidden name=w value=%s>'
+                           '<button>Show %s &ldquo;Now Playing&rdquo;</button></form>') % (k, playing.NAME[k])
         fb = "" if not app.live.football_ready() else "on" if s["football_on"] else "off"
         if fb:
             remove += ('<form method=post action=/football class=hplay><input type=hidden name=on value=%s><button class=%s>%s football scores</button></form>'

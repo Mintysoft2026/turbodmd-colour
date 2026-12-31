@@ -162,9 +162,25 @@ def test_an_owner_with_spotify_too_has_a_button_for_each(b, so):
     assert "Show Spotify" in p and "Show Sonos" in p
     b.post("/playing", a="show", w="sonos")
     assert b.app.playing.state()["track"] == "BLUE MONDAY"
-    b.post("/playing", a="stop")
-    b.post("/playing", a="show")
-    assert b.app.playing.state()["track"] == "OTHER SONG" and "Stop Spotify" in b.page("/") and not b.app.sonos.wanted()
+    p = b.page("/")
+    assert "Stop Sonos" in p and "Show Spotify" in p and "Show Sonos" not in p
+    b.post("/playing", a="show", w="spotify")                      # one press swaps straight over, and back
+    p = b.page("/")
+    assert b.app.playing.state()["track"] == "OTHER SONG" and "Stop Spotify" in p and "Show Sonos" in p and "Show Spotify" not in p and not b.app.sonos.wanted()
+    n = len(so.asked)
+    b.post("/playing", a="show", w="sonos")
+    assert b.app.playing.state()["track"] == "BLUE MONDAY" and "Stop Sonos" in b.page("/") and len(so.asked) > n
+
+
+def test_swapping_to_spotify_asks_spotify_at_once(b, so, monkeypatch):
+    """Spotify asked directly: its song is there from the first moment, also when Sonos was showing."""
+    turn_on(b, so)
+    b.app.settings.update({"feat_spotify": True, "spotify_id": "c" * 32, "spotify_token": "t", "spotify_at": int(time.time())})
+    b.post("/playing", a="show", w="sonos")
+    asked = []
+    monkeypatch.setattr(b.app.spotify, "service", lambda now=None: asked.append(1))
+    b.post("/playing", a="show", w="spotify")
+    assert asked and b.app.spotify.wanted() and not b.app.sonos.wanted()
 
 
 def test_only_the_owner_can_sign_in(b, so):
