@@ -86,9 +86,9 @@ def test_the_weather_colour_is_a_drop_down(b):
     page = b.page("/feeds/set?f=weather")
     assert "type=color" not in page and ">Yellow</button>" in page
     s = b.app.settings
-    assert (">As now</button>" in page) == b.up and 'value="%s"' % s["weather_text_colour"] in page      # a colour of the owner's own stays
+    assert ("<span>Custom…</span>" in page) == b.up and 'value="%s"' % s["weather_text_colour"] in page      # a colour of the owner's own stays
     b.post("/feeds/set?f=weather", weather_lat="53.8", weather_lon="-1.5", weather_text_colour="#00a0ff")
-    assert s["weather_text_colour"] == "#00a0ff" and ">As now<" not in b.page("/feeds/set?f=weather")
+    assert s["weather_text_colour"] == "#00a0ff" and "<span>Custom…</span>" not in b.page("/feeds/set?f=weather")
 
 
 def test_off_on_an_empty_group_says_why(b):

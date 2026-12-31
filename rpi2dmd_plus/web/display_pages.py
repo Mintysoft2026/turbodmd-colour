@@ -10,7 +10,7 @@ from .. import clockfonts, fonts, gfx, order, system
 
 
 def routes(app, page, esc, font_name):
-    from .feeds_pages import svg
+    from .feeds_pages import custom_choice, svg
     s = app.settings
 
     def font_list():
@@ -28,10 +28,10 @@ def routes(app, page, esc, font_name):
         fl = font_list()
         if font not in fl:
             font, size = "run", 18
-        colour = s["clock_colour"] if s["clock_colour"] in clockfonts.COLOUR_KEYS else "red"
+        colour = s["clock_colour"] if clockfonts.known(s["clock_colour"]) else "red"
         names = {k: n for k, n, _st, _h in clockfonts.COLOURS}
         menu = "".join('<button type=button data-v="%s" data-c="%s"><i style="background:%s"></i>%s</button>' % (
-            k, esc(clockfonts.swatch(k)), esc(clockfonts.swatch(k)), esc(names[k])) for k in clockfonts.COLOUR_KEYS)
+            k, esc(clockfonts.swatch(k)), esc(clockfonts.swatch(k)), esc(names[k])) for k in clockfonts.COLOUR_KEYS) + custom_choice(colour)
         h24 = "%H" in s["clock_format"]
         body = ("""<a class=back href=/settings>&lsaquo; Settings</a><div class=title>Clock setup</div>
 <form method=post action=/display/clock class="f cform" id=cf>
@@ -61,7 +61,7 @@ var tz=f.elements.timezone;fetch("/api/timezones",{cache:"no-store"}).then(funct
 if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(new Option(z.replace(/_/g," "),z,z==v,z==v))})}).catch(function(){})})()</script>""") % {
             "ratio": "%d/%d" % app.size,
             "h12": "" if h24 else " checked", "h24": " checked" if h24 else "",
-            "colour": colour, "sw": esc(clockfonts.swatch(colour)), "cname": esc(names[colour]), "menu": menu,
+            "colour": colour, "sw": esc(clockfonts.swatch(colour)), "cname": esc(clockfonts.colour_name(colour)), "menu": menu,
             "font": sel("font", [(k, font_name(k)) for k in fl], font),
             "size": sel("size", [(v, str(v)) for v in clockfonts.sizes_for(font)], size),
             "zone": sel("timezone", [(s["timezone"], s["timezone"].replace("_", " "))], s["timezone"]),
@@ -78,7 +78,7 @@ if(l.indexOf(v)<0)l.unshift(v);tz.textContent="";l.forEach(function(z){tz.add(ne
         c = {"clock_fill": "colour", "clock_background": "None", "clock_align": 4, "clock_x": 1, "clock_y": 1}
         if f.get("h24") in ("0", "1"):
             c["clock_format"] = "%H:%M" if f["h24"] == "1" else "%l:%M %p"
-        if f.get("colour") in clockfonts.COLOUR_KEYS:
+        if clockfonts.known(f.get("colour")):
             c["clock_colour"] = f["colour"]
         if f.get("font") in font_list():
             c.update(clockfonts.store(f["font"], f.get("size", 18)))
