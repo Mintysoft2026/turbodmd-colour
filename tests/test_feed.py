@@ -273,7 +273,7 @@ def test_corner_clock_text_follows_the_clock_setting(app):
     assert screens.corner_size(app, AFTERNOON) == (23, 6)
     app.settings.update({"corner_clock_size": "large", "clock_format": "%H:%M"})
     w, h = screens.corner_size(app, AFTERNOON)
-    assert h == 8 and 28 <= w <= 32
+    assert h == 8 and w == 29 + 7                            # the clock and one empty character
 
 
 def corner_pixels(img, w, h):

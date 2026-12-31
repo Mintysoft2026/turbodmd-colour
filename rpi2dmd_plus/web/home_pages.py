@@ -10,7 +10,7 @@ from .pages import live_picture
 
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
-CLOCK_SIZES = {"regular": "Regular", "large": "Large"}
+CLOCK_SIZES = {"regular": "Regular", "large": "Large", "adaptive": "Adaptive"}
 SPLASH_SECONDS = (1, 2, 3, 4, 5, 8, 10)
 UNIT_S = {"minutes": 60, "hours": 3600}
 
@@ -421,6 +421,7 @@ mode()})()</script>""") % {
                 '<div class=actbar><button class="send sv">Save</button></div></form>'
                 '<div class=shade id=sh hidden></div><div class=sheet id=hs hidden><p>The mini clock is a small clock in the top right corner of the display. '
                 'It keeps the time in view while feeds and animations are showing.</p>'
+                '<p>Adaptive shows it large, and changes to regular on any screen where the top line would not fit beside it.</p>'
                 '<button type=button class=wide id=hc>Close</button></div>'
                 '<script>(function(){var d=document,s=d.getElementById("sh"),h=d.getElementById("hs");'
                 'd.getElementById("hi").onclick=function(){s.hidden=h.hidden=false};'

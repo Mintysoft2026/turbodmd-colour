@@ -90,7 +90,7 @@ DEFAULTS = {
     "feat_feed": False,               # data feed pieces over MQTT (shared-contract.md section 3)
     "feed_prefix": "mintyserver/feed/turbodmd_colour",
     "always_clock": True,             # a small clock at the top right while feeds and animations show
-    "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits) or large (5 x 7)
+    "corner_clock_size": "regular",   # the small clock: regular (3 x 5 digits), large (5 x 7) or adaptive (large where the top line fits beside it)
     "mini_clock_colour": "#ff0000",
     "feed_groups_off": [],            # groups switched off on the Feeds pages: "m:lexus" (m Mintyserver, h Home Assistant)
     "feed_items_off": [],             # and single Mintyserver readings: "m:lexus.odometer"
@@ -386,7 +386,7 @@ class Settings:
             d["gif_off"] = []
         if not isinstance(d.get("clock_size"), (int, float)) or isinstance(d.get("clock_size"), bool):
             d["clock_size"] = 16               # 2.2.0 could store a word here; it is the main clock's height
-        if d.get("corner_clock_size") not in ("regular", "large"):
+        if d.get("corner_clock_size") not in ("regular", "large", "adaptive"):
             d["corner_clock_size"] = "regular"
         # 2.22.0: a colour too dark to see on the panel is made just light enough, also one saved by an earlier version
         from . import gfx

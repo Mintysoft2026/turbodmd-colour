@@ -25,7 +25,7 @@ from PIL import Image
 from .. import feed, fonts, gfx, ha, order, sonos, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
-from ..screens import CountdownScreen, NewsScreen, PlayingScreen, WeatherScreen, corner_size, draw_corner_clock
+from ..screens import CountdownScreen, NewsScreen, PlayingScreen, WeatherScreen, corner_fit, corner_size, draw_corner_clock
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
@@ -399,6 +399,7 @@ def routes(app, page, esc):
             return ("raw", 404, b"", "image/png", {})
         size = req.arg("size", "")
         if k == "mini":
+            size = corner_fit(app, scr, 0, None, size)
             scr.corner = corner_size(app, None, size)[0]
         img = scr.frame(0)
         if k == "mini":

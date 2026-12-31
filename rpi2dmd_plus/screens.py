@@ -46,23 +46,39 @@ def _small_width(text):
     return sum(2 if ch == ":" else 4 for ch in text) - 1
 
 
+LARGE_GAP = 7             # dark lights between the top line and the large clock: a whole empty character, as a typed space leaves
+
+
 def corner_size(app, now=None, size=None):
-    """(width, height) the clock needs, with a clear line to its left and beneath it."""
+    """(width, height) a feed keeps clear for the clock: the clock, the gap to its left and a line beneath it.
+    Adaptive counts as large here; corner_fit says which of the two a picture gets."""
     text = corner_clock_text(app, now)
-    if (size or app.settings["corner_clock_size"]) == "large":
-        return text_width(text) + 2, 8
+    if (size or app.settings["corner_clock_size"]) != "regular":
+        return text_width(text) + LARGE_GAP, 8
     return _small_width(text) + 2, 6
+
+
+def corner_fit(app, sc, ms, now=None, size=None):
+    """regular or large: the clock's size on this picture. Adaptive is large, unless the screen's top line would have to be cut short beside it."""
+    size = size or app.settings["corner_clock_size"]
+    if size != "adaptive":
+        return size
+    if not isinstance(sc, InfoScreen):                  # an animation has no top line
+        return "large"
+    w, h = corner_size(app, now, "large")
+    return "large" if sc.top_fits(ms, sc.W - w, h) else "regular"
 
 
 def draw_corner_clock(img, app, now=None, size=None, colour=None):
     """The clock itself, on black, in the top right corner. Returns the image. size and colour: the choices on its page,
     before they are saved."""
     text = corner_clock_text(app, now)
-    w, h = corner_size(app, now, size)
+    large = (size or app.settings["corner_clock_size"]) != "regular"
+    w, h = (text_width(text) + 2, 8) if large else (_small_width(text) + 2, 6)
     W = img.width
     ImageDraw.Draw(img).rectangle([W - w, 0, W - 1, h - 1], fill=(0, 0, 0))
     col = gfx.hex_rgb(colour or app.settings["mini_clock_colour"], gfx.RED)
-    if (size or app.settings["corner_clock_size"]) == "large":
+    if large:
         _draw_text(img, text, W - w + 2, 0, col)
         return img
     x = W - w + 2
@@ -470,9 +486,31 @@ class InfoScreen(Screen):
         self.c = gfx.InfoColours(app.settings)
         self.data = app.live.data.get(page)
 
+    def top_fits(self, ms, room, height):
+        """Whether everything on the top line at ms fits in room lights, uncut. The clock is height lights high."""
+        return True
+
 
 class WeatherScreen(InfoScreen):
     colour = place = corner = None           # the choices on the page, before they are saved: for the picture there
+
+    def town(self):
+        return (self.app.settings["weather_place"] if self.place is None else self.place)[:12]
+
+    def graph(self, ms):
+        """(coldest, warmest, hours) in the second half, when the next 24 hours show; None before that."""
+        hours = (self.data or {}).get("hours") or []
+        return (min(hours), max(hours), hours) if ms > self.length_ms / 2 and len(hours) >= 6 else None
+
+    def top_fits(self, ms, room, height):
+        g = self.graph(ms)
+        if g:
+            return text_width("NEXT 24H " + self.span(g)) <= room
+        return text_width(self.town()) + 2 <= room - 14
+
+    @staticmethod
+    def span(g):
+        return "%d-%d°C" % (round(g[0]), round(g[1]))
 
     def frame(self, ms):
         img = self.blank()
@@ -480,9 +518,11 @@ class WeatherScreen(InfoScreen):
         if not w:
             return img
         tc = gfx.hex_rgb(self.colour or s["weather_text_colour"], c.text)
-        draw_text(img, (s["weather_place"] if self.place is None else self.place)[:12], 0, 0, c.head)
+        lost = CORNER[0] if self.corner is None else self.corner
         icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
-        img.paste(icon, (self.W - 16 - (CORNER[0] if self.corner is None else self.corner), 0), icon)
+        at = self.W - lost - (14 if lost > 27 else 16)              # the large clock (over 27 wide) brings a gap of its own
+        img.paste(icon, (at, 0), icon)
+        draw_text(img, self.town()[:max(0, (at - 1) // 6)].rstrip(), 0, 0, c.head)     # clear of the picture beside it
         temp = "%d°C" % round(w["temp"])
         draw_text(img, temp, 0, 9, tc, 2)
         x = text_width(temp, 2) + 4
@@ -490,13 +530,13 @@ class WeatherScreen(InfoScreen):
         cond = wmo_text(w["code"])
         draw_text(img, cond[:12], x, 9, c.text)
         draw_text(img, "HI %d LO %d" % (round(w["hi"]), round(w["lo"])), x, 17, c.head)
-        hours = w.get("hours") or []
-        if ms > self.length_ms / 2 and len(hours) >= 6:
+        g = self.graph(ms)
+        if g:
             # second half: a temperature graph for the next 24 hours
             img = self.blank()
-            draw_text(img, "NEXT 24H", 0, 0, c.head)
-            draw_text(img, "%d-%d°C" % (round(min(hours)), round(max(hours))), 0, 0, c.text, align=2)
-            lo, hi = min(hours), max(hours)
+            lo, hi, hours = g
+            draw_text(img, "NEXT 24H" if text_width("NEXT 24H " + self.span(g)) <= self.W - CORNER[0] else "24H", 0, 0, c.head)
+            draw_text(img, self.span(g), 0, 0, c.text, align=2)
             span = max(1.0, hi - lo)
             d = ImageDraw.Draw(img)
             n = len(hours)
@@ -559,19 +599,32 @@ class FootballScreen(InfoScreen):
     def still(self, ms):
         return int(ms // (football.PAGE_S * 1000)), repr(self.app.live.football_panel())
 
-    def frame(self, ms):
-        img = self.blank()
+    def on_page(self, ms):
+        """(the matches on the panel at ms, the height the first one starts at, dimmed)"""
         rows, dimmed = self.app.live.football_panel()
         per = max(1, min(3, (self.H + 4) // self.PITCH))
         pages = max(1, -(-len(rows) // per))
         n = int(ms // (football.PAGE_S * 1000)) % pages
-        shown = rows[n * per:(n + 1) * per]
         top = max(0, (self.H - (self.PITCH * (min(per, len(rows)) - 1) + 7)) // 2)      # the last page starts at the same height
+        return rows[n * per:(n + 1) * per], top, dimmed
+
+    WORDS = {"ht": "HT", "ft": "FT"}
+
+    def width(self, m):
+        return text_width(" ".join(["%s %d-%d %s" % (m["h"], m["hs"], m["as"], m["a"])] + [self.WORDS[k] for k in (m["state"],) if k in self.WORDS]))
+
+    def top_fits(self, ms, room, height):
+        shown, top, _dimmed = self.on_page(ms)
+        return not shown or top >= height or self.width(shown[0]) <= room
+
+    def frame(self, ms):
+        img = self.blank()
+        shown, top, dimmed = self.on_page(ms)
         for i, m in enumerate(shown):
             y = top + i * self.PITCH
             x = draw_score(img, m, 0, y, dimmed)
-            word = {"ht": "HT", "ft": "FT"}.get(m["state"])
-            if word:
+            word = self.WORDS.get(m["state"])
+            if word and (y >= CORNER[1] or self.width(m) <= self.W - CORNER[0]):          # no room beside a large 12-hour clock: the score alone
                 draw_text(img, word, x, y, gfx.dim(self.c.head, 0.4) if dimmed else self.c.head)
         return img
 
@@ -583,12 +636,15 @@ class GoalScreen(InfoScreen):
         super().__init__(app, "football", None)
         self.name = "goal" if kind == "goal" else "red card"
         self.kind, self.m, self.side = kind, match, side
+        self.big = "GOAL!" if kind == "goal" else "RED CARD"
+
+    def top_fits(self, ms, room, height):
+        return text_width(self.big, 2) <= room
 
     def frame(self, ms):
         img = self.blank()
-        m, goal = self.m, self.kind == "goal"
+        m, goal, big = self.m, self.kind == "goal", self.big
         col = gfx.GREEN if goal else gfx.RED
-        big = "GOAL!" if goal else "RED CARD"
         w = text_width(big, 2)
         under = w > self.W - CORNER[0]                       # too wide to stand beside a large mini clock: just below it
         if not goal or ms > 4000 or int(ms // 400) % 2 == 0:             # GOAL! flashes for the first four seconds
@@ -605,11 +661,19 @@ class GoalScreen(InfoScreen):
 class CountdownScreen(InfoScreen):
     colour = what = date = None              # as WeatherScreen's
 
+    def heading(self):
+        return (self.app.settings["countdown_name"] if self.what is None else self.what)[:21]
+
+    def top_fits(self, ms, room, height):
+        return text_width(self.heading()) <= room
+
     def frame(self, ms):
         img = self.blank()
         s, c = self.app.settings, self.c
         d = countdown_days(self.date or s["countdown_date"])
-        draw_text(img, (s["countdown_name"] if self.what is None else self.what)[:21], 0, 2, c.head, align=1)
+        room = self.W - CORNER[0]
+        name = self.heading()[:(room + 1) // 6].rstrip()
+        draw_text(img, name, min((self.W - text_width(name)) // 2, room - text_width(name)), 2, c.head)      # in the middle, or as near as the mini clock lets it
         big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "-- DAYS" if d < 0 else "%d DAYS" % d      # -- only in the picture on its page
         draw_text(img, big, 0, 14, gfx.hex_rgb(self.colour or s["countdown_text_colour"]), 2 if len(big) <= 10 else 1, align=1)
         return img
@@ -683,13 +747,21 @@ class FeedScreen(InfoScreen):
         now = time.time()                     # the readings themselves were picked when the screen was made
         return min(self.pages - 1, int(ms // self.page_ms)), tuple(self.app.feed.stale(p, now) for p in self.pieces)
 
-    def frame(self, ms):
-        img = self.blank()
+    def on_page(self, ms):
+        """(the readings on the panel at ms, how full the bar of each is, the height the first one starts at)"""
         n = min(self.pages - 1, int(ms // self.page_ms))
         shown = self.pieces[n * self.rows:(n + 1) * self.rows]
         bars = [self.bar_fraction(p) for p in shown]
         last = 10 if shown and bars[-1] is not None else 7          # the last row's height, with its bar
-        top = max(0, (self.H - (self.PITCH * (len(shown) - 1) + last)) // 2)
+        return shown, bars, max(0, (self.H - (self.PITCH * (len(shown) - 1) + last)) // 2)
+
+    def top_fits(self, ms, room, height):
+        shown, _bars, top = self.on_page(ms)
+        return not shown or top >= height or self.row_text(shown[0], self.W - room)[0] == shown[0]["label"]
+
+    def frame(self, ms):
+        img = self.blank()
+        shown, bars, top = self.on_page(ms)
         now = time.time()
         d = ImageDraw.Draw(img)
         for i, p in enumerate(shown):
