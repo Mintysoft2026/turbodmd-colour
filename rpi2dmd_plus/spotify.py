@@ -129,6 +129,8 @@ class Spotify:
         digest = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         return AUTH_URL + "?" + urllib.parse.urlencode({
             "client_id": cid, "response_type": "code", "redirect_uri": RETURN_URL, "scope": SCOPE, "state": state,
+            "show_dialog": "true",                # always ask, so that the owner sees which account it is
+           
             "code_challenge_method": "S256", "code_challenge": digest})
 
     def typed(self):
@@ -158,10 +160,12 @@ class Spotify:
         self.app.log.add("Spotify: signed in until " + day_text(self.ends()))
         return ""
 
-    def sign_out(self):
+    def disconnect(self):
+        """As it was before it was set up: off, and nothing of the account or of the owner's Spotify app is left on the board."""
         self._forget()
-        self.app.settings.update({"spotify_at": 0, "feat_spotify": False})
-        self.app.log.add("Spotify: signed out")
+        self.error = ""
+        self.app.settings.update({"spotify_id": "", "spotify_at": 0, "feat_spotify": False})
+        self.app.log.add("Spotify: disconnected")
 
     def _forget(self):
         self._access, self.now, self._try = "", None, None

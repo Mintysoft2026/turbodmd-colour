@@ -150,16 +150,16 @@ def test_an_upgrade_only_adds_a_spotify_that_is_off(b):
 
 def test_the_steps_are_on_the_page_until_it_is_set_up(b, sp):
     p = b.page(S)
-    steps = re.sub("<[^>]+>", "", p[p.index("<b>How to set up Spotify"):p.index("<button", p.index("<b>How to set up Spotify"))].replace("<br>", "\n"))
+    steps = re.sub("<[^>]+>", "", p[p.index("<b>How to set up Spotify"):p.index("<label", p.index("<b>How to set up Spotify"))].replace("<br>", "\n"))
     assert steps.strip() == """How to set up Spotify
 You need Spotify Premium. You only do this once.
-1. Press Copy above.
+1. Press Copy below.
 2. Open developer.spotify.com/dashboard and log in.
 3. Press Create app. Any name and description will do.
 4. Paste into Redirect URI, tick Web API and save.
-5. Copy the app's Client ID and paste it in the box above.
+5. Copy the app's Client ID and paste it in the box below.
 6. Press Sign in to Spotify."""
-    assert p.index("spotify_id") < p.index("How to set up Spotify") and "class=inf" not in p
+    assert p.index("How to set up Spotify") < p.index("Redirect URI</span>") < p.index("spotify_id") and "class=inf" not in p
     sign_in(b, sp)
     assert "How to set up Spotify" not in b.page(S)
 
@@ -260,12 +260,23 @@ def test_spotify_ends_the_sign_in(b, sp):
     assert not b.app.settings["spotify_token"] and not b.app.engine.playing and "Sign in again<" in b.page("/feeds/builtin")
 
 
-def test_sign_out(b, sp):
+def test_disconnect(b, sp):
+    assert "Disconnect" not in b.page(S)                           # nothing to disconnect yet
     sign_in(b, sp)
+    p = b.page(S)
+    assert "Disconnect Spotify?" in p and "Sign out of" not in p and "id=dq hidden" in p
     b.app.settings.update({"feat_spotify": True})
     b.post(S, a="out")
     s = b.app.settings
-    assert not s["spotify_token"] and not s["feat_spotify"] and "Needs signing in" in b.page("/feeds/builtin") and 'value="%s"' % CID in b.page(S)
+    assert not s["spotify_token"] and not s["feat_spotify"] and "Needs signing in" in b.page("/feeds/builtin")
+    assert (s["spotify_id"], s["spotify_at"]) == ("", 0) and CID not in open(s.path).read()
+    p = b.page(S)
+    assert CID not in p and "How to set up Spotify" in p and "Disconnect" not in p        # as it was before it was set up
+    _, to, _ = ask(b, S, spotify_id="f" * 32)                      # another account, with its own app
+    assert "client_id=" + "f" * 32 in to and "show_dialog=true" in to
+    b.post(S, a="out")
+    s.update({"spotify_id": CID, "spotify_token": "", "spotify_at": 1})
+    assert "Disconnect Spotify?" in b.page(S)                      # also when the six months are over
 
 
 def test_how_often_spotify_is_asked(b, sp):

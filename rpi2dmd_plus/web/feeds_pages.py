@@ -399,19 +399,24 @@ def routes(app, page, esc):
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
 
     # ---------------- Spotify, asked directly (2.19.0, spotify.py) ----------------
-    SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:12px 0 0}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:8px 0 0}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+    SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:0 0 8px}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
                      "<div id=how>"
-                     "<b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> above.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+                     "<b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
                      "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
-                     "5. Copy the app's <b>Client ID</b> and paste it in the box above.<br>6. Press <b>Sign in to Spotify</b>.</div>")
+                     "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>")
     COPY_JS = ("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
                "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>")
+
+    DISCONNECT = ("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect Spotify</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
+                  "<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at <a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>"
+                  "<form method=post action='%s'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
+                  "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>")
 
     def spotify_set(req, msg=""):
         here, sp = "/feeds/set?f=spotify", app.spotify
         if req.method == "POST":
             if req.form.get("a") == "out":
-                sp.sign_out()
+                sp.disconnect()
                 return ("redirect", here)
             try:
                 return ("redirect", sp.begin(req.form.get("spotify_id", ""), req.h.headers.get("Host")))
@@ -430,10 +435,10 @@ def routes(app, page, esc):
             fields = ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0"><button type=button class=alt id=cp style="flex:none">Copy</button></div></label>'
                       % esc(spotify.RETURN_URL)) + field("Client ID", "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
             if not sp.ran_out():               # an owner whose six months are over has done all this: only the sign-in again
-                fields += SPOTIFY_STEPS
+                fields = SPOTIFY_STEPS + fields
         body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if in_ else "Sign in to Spotify"))
-        if in_:
-            body += '<form method=post action="%s"><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>' % here
+        if in_ or sp.ran_out():
+            body += DISCONNECT % here
         return frame("Spotify", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
 
     def spotify_back(req):
