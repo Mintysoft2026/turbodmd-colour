@@ -24,7 +24,7 @@ from PIL import Image
 from .. import feed, gfx, ha, order, sonos, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
-from ..screens import PlayingScreen
+from ..screens import PlayingScreen, WeatherScreen
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
@@ -354,10 +354,30 @@ def routes(app, page, esc):
                 '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
                 '<style>.cmenu.up:not([hidden]){display:grid;grid-template-columns:1fr 1fr;left:auto;width:calc(200%% + 10px)}</style>'   # one column would run off the top
                 '<div class="cmenu up" id=cm hidden>%s</div></div></label>'
-                '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm");cb.onclick=function(){cm.hidden=!cm.hidden};'
-                '[].forEach.call(cm.children,function(o){o.onclick=function(){document.getElementById("wc").value=o.dataset.c;'
-                'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true}})})()</script>') % (
+                '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm"),wc=document.getElementById("wc"),pl=wc.form.elements.weather_place,t;'
+                'function draw(){document.getElementById("wp").src="/feeds/weather/preview.png?c="+encodeURIComponent(wc.value)+"&p="+encodeURIComponent(pl.value)}'
+                'pl.oninput=function(){clearTimeout(t);t=setTimeout(draw,250)};cb.onclick=function(){cm.hidden=!cm.hidden};'
+                '[].forEach.call(cm.children,function(o){o.onclick=function(){wc.value=o.dataset.c;'
+                'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});draw()})()</script>') % (
             cur, cur, dict(WEATHER_COLOURS).get(cur, "Custom…"), menu)
+
+    # 2.22.0: what the picture shows before the board has any weather
+    SAMPLE = {"code": 2, "temp": 18, "hi": 21, "lo": 12, "rain": 10, "wind": 8}
+
+    def weather_picture():
+        """The weather as the panel shows it, with the choices on the page. In the colour square tabs.js shows it as well."""
+        return ("<style>main .wxp{margin:0 0 10px}@media(max-height:620px){main .wxp{width:180px;margin:0 auto 4px}}</style>"
+                '<div class="mled wxp" style="aspect-ratio:%d/%d"><img id=wp alt="The weather as the panel shows it"></div>') % app.size
+
+    def weather_preview(req):
+        scr = WeatherScreen(app, "weather", 1000)
+        scr.data = scr.data or SAMPLE
+        scr.colour = c if gfx.custom(c := req.arg("c", "")) else None
+        scr.place, scr.corner = req.arg("p", s["weather_place"]).upper(), 0
+        img = scr.frame(0)
+        out = io.BytesIO()
+        img.resize((img.width * 4, img.height * 4), Image.NEAREST).save(out, "PNG")
+        return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
 
     # Open-Meteo asks for this wherever its data is used; with an OpenWeather key the weather is not theirs
     WEATHER_CREDIT = ("<style>.wxc{text-align:center;font-size:13px;color:var(--dim);margin:14px 0 0}</style>"
@@ -410,7 +430,7 @@ def routes(app, page, esc):
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
             return ("redirect", "/feeds/set?f=" + k)
-        body = find_box("") if k == "weather" else ""
+        body = weather_picture() + find_box("") if k == "weather" else ""
         body += '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
 
@@ -938,7 +958,7 @@ def routes(app, page, esc):
 
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
-        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
+        "/feeds/set": (feed_set, False), "/feeds/weather/preview.png": (weather_preview, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
         "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),

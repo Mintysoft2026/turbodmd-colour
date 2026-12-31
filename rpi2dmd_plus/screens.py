@@ -471,15 +471,17 @@ class InfoScreen(Screen):
 
 
 class WeatherScreen(InfoScreen):
+    colour = place = corner = None           # the choices on the page, before they are saved: for the picture there
+
     def frame(self, ms):
         img = self.blank()
         w, c, s = self.data, self.c, self.app.settings
         if not w:
             return img
-        tc = gfx.hex_rgb(s["weather_text_colour"], c.text)
-        draw_text(img, s["weather_place"][:12], 0, 0, c.head)
+        tc = gfx.hex_rgb(self.colour or s["weather_text_colour"], c.text)
+        draw_text(img, (s["weather_place"] if self.place is None else self.place)[:12], 0, 0, c.head)
         icon = weather_icon(__import__("rpi2dmd_plus.live", fromlist=["wmo_icon"]).wmo_icon(w["code"]), 14, ms)
-        img.paste(icon, (self.W - 16 - CORNER[0], 0), icon)
+        img.paste(icon, (self.W - 16 - (CORNER[0] if self.corner is None else self.corner), 0), icon)
         temp = "%d°C" % round(w["temp"])
         draw_text(img, temp, 0, 9, tc, 2)
         x = text_width(temp, 2) + 4

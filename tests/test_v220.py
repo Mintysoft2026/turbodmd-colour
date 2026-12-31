@@ -95,3 +95,16 @@ def test_an_upgrade_changes_nothing(b):
         old = json.load(open(SAVED))
         assert all(s[k] == v for k, v in old.items() if k != "written_by")
     assert not gfx.custom(None) and not gfx.custom("red") and clockfonts.colour_name("fire") == "Fire"
+
+
+def test_the_weather_page_has_a_picture(b):
+    s, u = b.app.settings, "/feeds/weather/preview.png"
+    s.update({"weather_place": "LEEDS", "weather_text_colour": "#ffff00"})
+    p = b.page(W)
+    assert p.count("class=\"mled wxp\"") == 1 and "aspect-ratio:128/32" in p
+    now = colours(b, u)                                          # no weather yet: a sample, in the colour that is saved
+    assert (255, 255, 0) in now and RGB not in now
+    assert RGB in colours(b, u + "?p=York&c=" + urllib.parse.quote(PINK)) and s["weather_text_colour"] == "#ffff00" and s["weather_place"] == "LEEDS"
+    assert (255, 255, 0) in colours(b, u + "?c=nonsense")
+    b.app.live.data["weather"] = {"code": 61, "temp": 4.4, "hi": 6, "lo": 1, "rain": 80, "wind": 20, "hours": [1.0] * 24}
+    assert RGB in colours(b, u + "?p=&c=" + urllib.parse.quote(PINK))
