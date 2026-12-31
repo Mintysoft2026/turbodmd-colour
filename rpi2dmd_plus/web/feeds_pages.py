@@ -130,7 +130,7 @@ BUILTIN = [
     {"k": "news", "name": "News", "icon": "news"},
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
-    {"k": "spotify", "name": "Spotify", "icon": "music"},
+    {"k": "spotify", "name": "Spotify Now Playing", "icon": "music"},
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
@@ -330,7 +330,7 @@ def routes(app, page, esc):
         for f in BUILTIN:
             st = status(f["k"])
             rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1])
-        return frame("Built-in feeds", ("/feeds", "Feeds"), "<div class=stack>%s</div>" % rows)
+        return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}</style><div class=stack>%s</div>" % rows)
 
     def weather_colour():
         """The drop-down of colours. A colour that isn't one of them is a custom one."""
@@ -399,18 +399,40 @@ def routes(app, page, esc):
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
 
     # ---------------- Spotify, asked directly (2.19.0, spotify.py) ----------------
-    SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}@media(max-height:620px){#how{font-size:12.5px;line-height:1.32;margin:0 0 8px}.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.28}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
+    # What the owner gets: a made-up song with a made-up cover, drawn by screens.PlayingScreen (a test draws it again). 128 x 32, PNG
+    SPOTIFY_PIC = ("iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAIAAABVQOdyAAADH0lEQVR42u1Zv2sUQRR+I3ugFlY2gohl/AvCoQixuELyBwgBUUTRExWMptIm2kTFQnFNFFGE"
+                   "dGkC0SKFOYIgKa28JiAiGLBXEXEs1lvHebNv3ryb24PcPLbYnZv3Y77vvbezc2ps92UYpHS/PYAk1ZJloBMKwySgoWoiQGutlLLutf7r3Xo0R7xaWBFrmRNM"
+                   "RStC7B2r4JgFvkwC6mMbx2eBZa2zKnQnxBjEKi16jmXTOULExgF9OBXAhIAuHY4L7zjf2rZqQf3TFlptsapWQBtfi9uCVp++sUZaZ4/VzAFz2bh11E9/QAvK"
+                   "fBXw+skaQcnxcxMDikzAQWhzi8KB2VcFq9vRUJq4qtA36aEtcHLWRE33hFiMpVUsvpD+G47Tu0ktjhmjrw3xEgBV1/JChxP08kKHMEK/BlVPrEdzxKuFFate"
+                   "ud6ti8w7nolNBVfA0nyHnzhL8x1ZBSSJtgtKWIsJcIw+e7Qeauhlvn7m4lFiQp7n7XbbvM/z3JxQ/FoOlo+WFsey877KUTnC8e7U6u8sKF7mCkxZa+DAzZQS"
+                   "r9IItozB5XiPFSH1DhB3IdqUlfJ8KGXoF2DJnA65BT2+Ni4iwJ/vVtZYJc/UkpGEfXG8c+zEfwlfuLchsDVz5TCn5wjaqDeRMaZ4PiZS1kw4CRHUgqjNe2gF"
+                   "cEzJQg/VavckiMggDga4DZW2oOCXh1UN5sJipRiRv5Yv7J2IJ1YdqFv7Tzt/uHH/XZCh21ebzvGbn5+nzb7kKGJuusm3Mjfd9B5FJAloQbtABzWiPeo3AHyH"
+                   "hHckAn4Z95fuUjuih9f/kdRI/+/H+g4wZX5mHADO39lwjo9yk3EepTBPYkqVbHZrk+Ns9uReAJg42AKAtY+rAACwOeLJ6/yiLG7wEUsVExnfX4H+4kp3arLV"
+                   "4yBADnw4NSAgtk68qhP3n++/EtlNnEo5CyULQt98FHAwgo3Iyc1/LUiAfuIAI2593FV1J/z5ltUW6KdDL7Zf7nu/hL3HTZks/VMRVB1UcA4nzK6l9u08EoT+"
+                   "4kp3anLMHKE5+PLjbWpT1FGELPcF05I45Q+rKl0emPFM8QAAAABJRU5ErkJggg==")
+
+    def panel_picture(png, alt):
+        """A picture of the panel under a feed's name."""
+        return ("<style>#ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}@media(max-height:620px){#ex{width:180px;margin:0 auto 6px}}</style>"
+                '<img id=ex src="data:image/png;base64,') + png + '" alt="%s">' % esc(alt)
+
+    SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
                      "<div id=how>"
-                     "<b>How to set up Spotify</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
+                     "<b>How to set up Spotify Now Playing</b><br>You need Spotify Premium. You only do this once.<br>1. Press <b>Copy</b> below.<br>2. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>developer.spotify.com/dashboard</a> and log in.<br>"
                      "3. Press <b>Create app</b>. Any name and description will do.<br>4. Paste into <b>Redirect URI</b>, tick <b>Web API</b> and save.<br>"
                      "5. Copy the app's <b>Client ID</b> and paste it in the box below.<br>6. Press <b>Sign in to Spotify</b>.</div>")
     COPY_JS = ("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
                "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>")
 
-    DISCONNECT = ("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect Spotify</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect Spotify?</div>"
-                  "<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at <a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>"
-                  "<form method=post action='%s'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
-                  "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>")
+    def disconnect_sheet(here, name, text):
+        """The Disconnect button and the question it asks (its form sends a=out). text: what the question says, as HTML."""
+        return ("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect %s</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect %s?</div>"
+                "%s"
+                "<form method=post action='%s'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
+                "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>") % (name, name, text, here)
+
+    DISCONNECT_TEXT = ("<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at "
+                       "<a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>")
 
     def spotify_set(req, msg=""):
         here, sp = "/feeds/set?f=spotify", app.spotify
@@ -423,12 +445,12 @@ def routes(app, page, esc):
             except spotify.Problem as e:
                 msg = str(e)
         in_ = sp.signed_in()
-        body = ""
+        body = panel_picture(SPOTIFY_PIC, "The panel showing a song's cover, name and artist, and how far it has got")
         if in_:
             bad = sp.error if sp.on() else ""
-            body = '<p class=pillrow><span class="pill %s">%s</span></p>' % (("bad", esc(bad)) if bad else ("bad" if sp.soon() else "ok", "Signed in until " + spotify.day_text(sp.ends())))
+            body += '<p class=pillrow><span class="pill %s">%s</span></p>' % (("bad", esc(bad)) if bad else ("bad" if sp.soon() else "ok", "Signed in until " + spotify.day_text(sp.ends())))
         elif sp.ran_out():
-            body = '<p class=pillrow><span class="pill bad">Spotify asks you to sign in again every six months</span></p>'
+            body += '<p class=pillrow><span class="pill bad">Spotify asks you to sign in again every six months</span></p>'
         fields = ""
         if not in_:
             typed = req.form.get("spotify_id", "").strip()[:80] or sp.typed()
@@ -438,8 +460,8 @@ def routes(app, page, esc):
                 fields = SPOTIFY_STEPS + fields
         body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if in_ else "Sign in to Spotify"))
         if in_ or sp.ran_out():
-            body += DISCONNECT % here
-        return frame("Spotify", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
+            body += disconnect_sheet(here, "Spotify", DISCONNECT_TEXT)
+        return frame("Spotify Now Playing", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
 
     def spotify_back(req):
         """Back from Spotify, by way of the page on the update website. Anyone may open this address: it does nothing without the
@@ -448,7 +470,7 @@ def routes(app, page, esc):
         msg = app.spotify.finish(req.query.get("code", "")[:2000], req.query.get("state", "")[:300], req.query.get("error", "")[:60])
         if req.h.authed() and not msg:
             return ("redirect", "/feeds/builtin")              # where its ON/OFF button is
-        return page("Spotify", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
+        return page("Spotify Now Playing", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
             esc(msg + "." if msg else "You are signed in. Now switch Spotify on under Built-in feeds."), "/feeds/set?f=spotify" if msg else "/feeds/builtin", APP), bare=True)
 
     def find_box(q):
@@ -527,7 +549,7 @@ def routes(app, page, esc):
         rows = []
         if app.playing.offered(src):              # not a reading: it decides whether Home has the Spotify button
             on = s["spotify_" + src]
-            rows.append(feed_row("music", "Spotify", "Button on Home" if on else "No button on Home", "", "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
+            rows.append(feed_row("music", "Spotify Now Playing", "Button on Home" if on else "No button on Home", "", "on" if on else "off", "s:" + src, base + "&p=" + page_arg(req)))
         for g, name, pcs in app.feed.groups(src):
             shown = sum(1 for p in pcs if app.feed.picked(p))
             on = g not in s["feed_groups_off"] and (shown or src == "m")
