@@ -369,7 +369,7 @@ class Engine:
         still = sc.still(ms) if self.trans_from is None else None
         made_from = None
         if still is not None:
-            made_from = (sc, still, (screens.corner_clock_text(self.app, now), self.s["corner_clock_size"]) if corner else None)
+            made_from = (sc, still, (screens.corner_clock_text(self.app, now), self.s["corner_clock_size"], self.s["mini_clock_colour"]) if corner else None)
             if made_from == self.drawn and 0 <= now - self.drawn_at < REDRAW_S:
                 return self.last_frame, keep
         self.drawn, self.drawn_at = None, now

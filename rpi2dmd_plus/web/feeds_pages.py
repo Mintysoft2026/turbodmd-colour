@@ -16,15 +16,16 @@ button that never changes size and, for Home Assistant, a bin).
 """
 import base64
 import io
+import json
 import time
 import urllib.parse
 
 from PIL import Image
 
-from .. import feed, gfx, ha, order, sonos, spotify
+from .. import feed, fonts, gfx, ha, order, sonos, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
-from ..screens import PlayingScreen, WeatherScreen
+from ..screens import CountdownScreen, NewsScreen, PlayingScreen, WeatherScreen, corner_size, draw_corner_clock
 from ..timers import countdown_days
 
 APP = "TurboDMD Colour"
@@ -146,7 +147,7 @@ NOT_LISTED = "Not in Display order"
 PILL_LIVE = ("<script>setInterval(function(){fetch(location.href,{cache:'no-store'}).then(function(r){return r.text()})"
              ".then(function(t){var n=new DOMParser().parseFromString(t,'text/html').querySelector('.pillrow'),o=document.querySelector('.pillrow');"
              "if(n&&o&&n.innerHTML!=o.innerHTML)o.replaceWith(n)}).catch(function(){})},4000)</script>")
-WEATHER_COLOURS = [("#ffff00", "Yellow"), ("#ffffff", "White"), ("#ff0000", "Red"), ("#00dc28", "Green"), ("#00a0ff", "Blue"), ("#ff8000", "Orange"),
+TEXT_COLOURS = [("#ffff00", "Yellow"), ("#ffffff", "White"), ("#ff0000", "Red"), ("#00dc28", "Green"), ("#00a0ff", "Blue"), ("#ff8000", "Orange"),
                    ("#aa3cff", "Purple")]
 
 
@@ -156,6 +157,31 @@ def custom_choice(cur):
     own = gfx.custom(cur)
     c = cur if own else "#ff8000"
     return '<button type=button class=cust data-v="%s" data-c="%s"><i%s></i>Custom…</button>' % (c, c, ' style="background:%s"' % c if own else "")
+
+
+def colour_drop(name, label, cur, also=()):
+    """The drop-down of colours for text on the panel (2.22.0: the mini clock and every feed with a text colour). A colour that isn't in
+    the list is a custom one. The pictures of the panel on the page are asked for again with what is chosen: the colour, and the other
+    boxes of the form named in also."""
+    cur = gfx.rgb_hex(gfx.hex_rgb(cur))
+    names = dict(TEXT_COLOURS)
+    menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in TEXT_COLOURS) + custom_choice("" if cur in names else cur)
+    return ('<label><span>%s</span><div class=csel><input type=hidden name=%s id=wc value="%s">'
+            '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
+            '<div class="cmenu up" id=cm hidden>%s</div></div></label>'
+            '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm"),wc=document.getElementById("wc"),e=wc.form.elements,also=%s,t;'
+            'function draw(){var q="&c="+encodeURIComponent(wc.value);also.forEach(function(n){q+="&"+n+"="+encodeURIComponent(e[n].value)});'
+            '[].forEach.call(document.querySelectorAll(".pv img"),function(i){i.src=i.dataset.u+q})}'
+            'also.forEach(function(n){e[n].oninput=function(){clearTimeout(t);t=setTimeout(draw,250)}});cb.onclick=function(){cm.hidden=!cm.hidden};'
+            '[].forEach.call(cm.children,function(o){o.onclick=function(){wc.value=o.dataset.c;'
+            'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}})})()</script>') % (
+        label, name, cur, cur, names.get(cur, "Custom…"), menu, json.dumps(list(also)))
+
+
+def picture(k, size, alt):
+    """The panel's picture on a page with colour_drop. k: which one, see preview. In the colour square tabs.js shows it as well."""
+    u = "/feeds/preview.png?k=" + k
+    return '<div class="mled pv" style="aspect-ratio:%d/%d"><img src="%s" data-u="%s" alt="%s"></div>' % (size + (u, u, alt))
 
 
 def plain(e):
@@ -346,35 +372,37 @@ def routes(app, page, esc):
             rows += feed_row(f["icon"], f["name"], st[0], "/feeds/set?f=" + f["k"], state(f["k"]), "b:" + f["k"], here, st[1])
         return frame("Built-in feeds", ("/feeds", "Feeds"), "<style>.srow .tx b{white-space:normal}@media(max-width:350px){.srow .tx b{font-size:14px;line-height:1.15}.srow .tx span{font-size:11px}}@media(max-height:620px){.stack .srow{min-height:48px;padding:2px 0}}</style><div class=stack>%s</div>" % rows)
 
-    def weather_colour():
-        """The drop-down of colours. A colour that isn't one of them is a custom one."""
-        cur = gfx.rgb_hex(gfx.hex_rgb(s["weather_text_colour"]))
-        menu = "".join('<button type=button data-c="%s"><i style="background:%s"></i>%s</button>' % (c, c, n) for c, n in WEATHER_COLOURS) + custom_choice("" if cur in dict(WEATHER_COLOURS) else cur)
-        return ('<label><span>Text colour</span><div class=csel><input type=hidden name=weather_text_colour id=wc value="%s">'
-                '<button type=button class=cbtn id=cb aria-haspopup=listbox><i style="background:%s"></i><span>%s</span><b></b></button>'
-                '<style>.cmenu.up:not([hidden]){display:grid;grid-template-columns:1fr 1fr;left:auto;width:calc(200%% + 10px)}</style>'   # one column would run off the top
-                '<div class="cmenu up" id=cm hidden>%s</div></div></label>'
-                '<script>(function(){var cb=document.getElementById("cb"),cm=document.getElementById("cm"),wc=document.getElementById("wc"),pl=wc.form.elements.weather_place,t;'
-                'function draw(){document.getElementById("wp").src="/feeds/weather/preview.png?c="+encodeURIComponent(wc.value)+"&p="+encodeURIComponent(pl.value)}'
-                'pl.oninput=function(){clearTimeout(t);t=setTimeout(draw,250)};cb.onclick=function(){cm.hidden=!cm.hidden};'
-                '[].forEach.call(cm.children,function(o){o.onclick=function(){wc.value=o.dataset.c;'
-                'cb.children[0].style.background=o.dataset.c;cb.children[1].textContent=o.textContent;cm.hidden=true;draw()}});draw()})()</script>') % (
-            cur, cur, dict(WEATHER_COLOURS).get(cur, "Custom…"), menu)
-
-    # 2.22.0: what the picture shows before the board has any weather
+    # 2.22.0: what the pictures show before the board has any weather or news
     SAMPLE = {"code": 2, "temp": 18, "hi": 21, "lo": 12, "rain": 10, "wind": 8}
+    HEADLINE = "HEADLINES GO HERE"
 
-    def weather_picture():
-        """The weather as the panel shows it, with the choices on the page. In the colour square tabs.js shows it as well."""
-        return ("<style>main .wxp{margin:0 0 10px}@media(max-height:620px){main .wxp{width:180px;margin:0 auto 4px}}</style>"
-                '<div class="mled wxp" style="aspect-ratio:%d/%d"><img id=wp alt="The weather as the panel shows it"></div>') % app.size
-
-    def weather_preview(req):
-        scr = WeatherScreen(app, "weather", 1000)
-        scr.data = scr.data or SAMPLE
-        scr.colour = c if gfx.custom(c := req.arg("c", "")) else None
-        scr.place, scr.corner = req.arg("p", s["weather_place"]).upper(), 0
+    def preview(req):
+        """A feed as the panel shows it (k), with the choices on its page before they are saved. See colour_drop and picture."""
+        k, c = req.arg("k", ""), req.arg("c", "")
+        c = gfx.visible_hex(c) if gfx.custom(c) else None
+        if k in ("weather", "mini"):
+            scr = WeatherScreen(app, "weather", 1000)
+            scr.data, scr.corner = scr.data or SAMPLE, 0
+            if k == "weather":
+                scr.colour, scr.place = c, req.arg("weather_place", s["weather_place"]).upper()
+        elif k == "news":
+            scr = NewsScreen(app, "news", 1000, 1)
+            scr.heads = scr.heads or [HEADLINE]
+            scr.passes, scr.colour = [(-scr.W * 1000 // 60, 10 ** 9, fonts.plain(scr.heads[0]))], c      # it has just come all the way in
+        elif k == "countdown":
+            scr = CountdownScreen(app, "countdown", 1000)
+            scr.colour, scr.what, scr.date = c, req.arg("countdown_name", s["countdown_name"]).upper(), req.arg("countdown_date", "")
+        elif k in ("spotify", "sonos"):
+            v = req.arg("v", "")
+            return ("raw", 200, base64.b64decode(panel_picture("c" in v, "b" in v, c or s[k + "_text_colour"])), "image/png", {"Cache-Control": "no-store"})
+        else:
+            return ("raw", 404, b"", "image/png", {})
+        size = req.arg("size", "")
+        if k == "mini":
+            scr.corner = corner_size(app, None, size)[0]
         img = scr.frame(0)
+        if k == "mini":
+            img = draw_corner_clock(img, app, None, size, c)
         out = io.BytesIO()
         img.resize((img.width * 4, img.height * 4), Image.NEAREST).save(out, "PNG")
         return ("raw", 200, out.getvalue(), "image/png", {"Cache-Control": "no-store"})
@@ -388,15 +416,17 @@ def routes(app, page, esc):
             return ('%s<div class=two>%s%s</div>%s') % (
                 field("Location displayed on panel", "weather_place", s["weather_place"], extra="maxlength=12"),
                 key_field("OpenWeather key", "openweather_key", "Leave this blank and the board uses Open-Meteo, which is free and needs no key."),
-                weather_colour(), "" if s["openweather_key"] else WEATHER_CREDIT)
+                colour_drop("weather_text_colour", "Text colour", s["weather_text_colour"], ["weather_place"]), "" if s["openweather_key"] else WEATHER_CREDIT)
         if k == "news":
-            return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url")
+            return field("Feed address" + info("Any RSS feed. The board starts with BBC News."), "news_url", s["news_url"], "url") + \
+                colour_drop("news_text_colour", "Text colour", s["news_text_colour"])
         if k == "football":
             return key_field("football-data.org key", "football_key",
                              "Premier League scores need a free key from football-data.org. They may be a few minutes late.")
         if k == "countdown":
             return field("Counting down to", "countdown_name", s["countdown_name"], extra="maxlength=16") + \
-                field("Date", "countdown_date", s["countdown_date"], "date")
+                "<div class=two>%s%s</div>" % (field("Date", "countdown_date", s["countdown_date"], "date"),
+                                               colour_drop("countdown_text_colour", "Text colour", s["countdown_text_colour"], ["countdown_name", "countdown_date"]))
         return ""
 
     def feed_set(req):
@@ -422,15 +452,16 @@ def routes(app, page, esc):
                     c[name] = c[name].upper()
             if k == "weather":
                 save_key(req, c, "openweather_key")
-                if "weather_text_colour" in f:
-                    c["weather_text_colour"] = gfx.rgb_hex(gfx.hex_rgb(f["weather_text_colour"]))
             elif k == "football":
                 save_key(req, c, "football_key")
+            if gfx.custom(f.get(k + "_text_colour")) and k in ("weather", "news", "countdown"):
+                c[k + "_text_colour"] = f[k + "_text_colour"]
             s.update(c)
             if needs(k) and s["feat_" + k]:
                 s.update({"feat_" + k: False})        # no longer fully set up: back to a grey OFF
             return ("redirect", "/feeds/set?f=" + k)
-        body = weather_picture() + find_box("") if k == "weather" else ""
+        body = picture(k, app.size, "What the panel shows") if k in ("weather", "news", "countdown") else ""
+        body += find_box("") if k == "weather" else ""
         body += '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
 
@@ -444,29 +475,43 @@ def routes(app, page, esc):
     SONG = {"track": "MIDNIGHT DRIVE", "artist": "NEON HARBOUR", "playing": True, "paused": False, "length": 222.0, "pos": 98.0, "art": ""}
     drawn = {}
 
-    def panel_picture(cover, bar):
+    def panel_picture(cover, bar, colour="#ffffff"):
         """The song as a PNG of 128 x 32, in base64."""
-        if (cover, bar) not in drawn:
+        key = (cover, bar, colour)
+        if key not in drawn:
             scr = PlayingScreen(app)
             scr.size = scr.W, scr.H = 128, 32
             out = io.BytesIO()
-            scr.draw(SONG, Image.open(io.BytesIO(base64.b64decode(COVER))).convert("RGB") if cover else None, bar).save(out, "PNG", optimize=True)
-            drawn[(cover, bar)] = base64.b64encode(out.getvalue()).decode()
-        return drawn[(cover, bar)]
+            scr.draw(SONG, Image.open(io.BytesIO(base64.b64decode(COVER))).convert("RGB") if cover else None, bar, 0, colour).save(out, "PNG", optimize=True)
+            if len(drawn) > 24:                       # colours that were only tried
+                drawn.clear()
+            drawn[key] = base64.b64encode(out.getvalue()).decode()
+        return drawn[key]
 
-    def panel_pictures(switches):
+    def panel_pictures(feed_, switches):
         """The picture under a feed's name. With the switches on the page there is one for each way they can stand, and the style shows
         the one that fits, so that it changes the moment a switch is pressed."""
         ways = [(True, True), (False, True), (True, False), (False, False)] if switches else [(True, True)]
-        return ("<style>.ex{display:block;width:100%;aspect-ratio:4/1;margin:0 0 12px;background:#000;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}"
-                "@media(max-height:620px){.ex{width:180px;margin:0 auto 6px}}"
+        return ("<style>.pv .ex{width:100%}"
                 "body:has(#oc .on) .ex:not(.c),body:has(#oc .off) .ex.c,body:has(#ob .on) .ex:not(.b),body:has(#ob .off) .ex.b{display:none}</style>"
-                + "".join('<img class="ex%s%s" src="data:image/png;base64,%s" alt="The panel showing a song">' % (" c" if c else "", " b" if b else "", panel_picture(c, b)) for c, b in ways))
+                '<div class="mled pv" style="aspect-ratio:4/1">'
+                + "".join('<img class="ex%s%s" src="data:image/png;base64,%s" data-u="/feeds/preview.png?k=%s&amp;v=%s%s" alt="The panel showing a song">' % (
+                    " c" if c else "", " b" if b else "", panel_picture(c, b, s[feed_ + "_text_colour"] if switches else "#ffffff"), feed_, "c" * c, "b" * b) for c, b in ways) + "</div>")
 
     def panel_switches(feed_, back):
         """Album art and Time bar. feed_: "spotify" or "sonos"; the settings are spotify_cover, spotify_bar and so on (see OPTIONS)."""
         return "<div class=stack>%s</div>" % "".join('<div class=drow id=%s><b>%s</b>%s</div>' % (i, name, button("on" if s[feed_ + k] else "off", "o:" + feed_ + k, back))
                                                      for i, name, k in (("oc", "Album art", "_cover"), ("ob", "Time bar", "_bar")))
+
+    def song_colour(feed_, here):
+        """The colour of a song's text, with its Save."""
+        return '<form method=post action="%s" class="f songf"><input type=hidden name=a value=colour>%s%s</form>' % (
+            esc(here), colour_drop(feed_ + "_text_colour", "Text colour", s[feed_ + "_text_colour"]), final())
+
+    def save_colour(req, feed_):
+        c = req.form.get(feed_ + "_text_colour", "")
+        if gfx.custom(c):
+            s.update({feed_ + "_text_colour": c})
 
     SPOTIFY_STEPS = ("<style>#how{font-size:13px;line-height:1.45;color:var(--dim);margin:0 0 14px}#cp{margin:0}@media(max-height:700px){.f label{display:flex;align-items:center;gap:10px}.f label>span{flex:0 0 58px;margin:0}.f label>:last-child{flex:1;min-width:0}}@media(max-height:620px){#how{font-size:12.5px;line-height:1.27;margin:0 0 4px}.f label{margin:4px 0}}@media(max-height:620px) and (max-width:350px){#how{font-size:11.5px;line-height:1.25}}</style>"   # a short phone: smaller, and the boxes beside their names, so that no step is behind the button
                      "<div id=how>"
@@ -480,12 +525,12 @@ def routes(app, page, esc):
         return ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0">'
                 '<button type=button class=alt id=cp style="flex:none">Copy</button></div></label>') % esc(url)
 
-    def disconnect_sheet(here, name, text):
-        """The Disconnect button and the question it asks (its form sends a=out). text: what the question says, as HTML."""
-        return ("<button type=button class=lineb id=dx style='margin-top:14px'>Disconnect %s</button><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect %s?</div>"
+    def disconnect_sheet(here, name, text, beside=""):
+        """The Disconnect button and the question it asks (its form sends a=out). text: what the question says, as HTML. beside: another button."""
+        return ("<div class=side>%s<button type=button class=lineb id=dx>Disconnect %s</button></div><div class=shade id=ds hidden></div><div class='sheet ask' id=dq hidden><div class=title>Disconnect %s?</div>"
                 "%s"
                 "<form method=post action='%s'><input type=hidden name=a value=out><button class=send>Disconnect</button></form><button type=button class=wide id=dn>Cancel</button></div>"
-                "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>") % (name, name, text, here)
+                "<script>(function(){function E(i){return document.getElementById(i)}function s(h){E('ds').hidden=E('dq').hidden=h}E('dx').onclick=function(){s(false)};E('dn').onclick=E('ds').onclick=function(){s(true)}})()</script>") % (beside, name, name, text, here)
 
     DISCONNECT_TEXT = ("<p>The board forgets your sign-in and your Client ID.</p><p>To connect a different account, first log out of the old one at "
                        "<a href=https://www.spotify.com target=_blank rel=noopener>spotify.com</a>.</p>")
@@ -497,6 +542,9 @@ def routes(app, page, esc):
         here = "/feeds/set?f=spotify" + ("&from=" + from_ if from_ in WHO else "")
         steps = req.arg("setup", "") == "1" or req.method == "POST"
         if req.method == "POST":
+            if req.form.get("a") == "colour":
+                save_colour(req, "spotify")
+                return ("redirect", here)
             if req.form.get("a") == "out":
                 sp.disconnect()
                 return ("redirect", here + "&setup=1")
@@ -508,7 +556,7 @@ def routes(app, page, esc):
         sender = next((WHO[k] for k in ("m", "h") if (app.feed.source_on("m") if k == "m" else app.ha.on()) and app.playing.offered(k)), "")
         sent = bool(sender and not in_ and not out and not steps)
         switches = in_ or out or sent
-        body = panel_pictures(switches)
+        body = panel_pictures("spotify", switches)
         if in_:
             bad = sp.error if sp.on() else ""
             body += '<p class=pillrow><span class="pill %s">%s</span></p>' % (("bad", esc(bad)) if bad else ("bad" if sp.soon() else "ok", "Signed in until " + spotify.day_text(sp.ends())))
@@ -522,12 +570,14 @@ def routes(app, page, esc):
         if not in_ and not out and not sent:      # an owner whose six months are over has done all this: only the sign-in again
             typed = req.form.get("spotify_id", "").strip()[:80] or sp.typed()
             fields = SPOTIFY_STEPS + redirect_box(spotify.RETURN_URL) + field("Client ID", "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
-        if fields or out or sp.soon():       # signed in with months to go: nothing to sign in for
-            body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (esc(here), fields, final("Sign in again" if in_ or out else "Sign in to Spotify"))
+        if in_ or sent:                           # one button at the bottom: Save, or the sign-in where nothing can play without it
+            body += song_colour("spotify", here)
+        if fields or out:
+            body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (esc(here), fields, final("Sign in again" if out else "Sign in to Spotify"))
         if in_ or out:
-            body += disconnect_sheet(esc(here), "Spotify", DISCONNECT_TEXT)
+            body += disconnect_sheet(esc(here), "Spotify", DISCONNECT_TEXT, '<form method=post action="%s" data-whole><button class=lineb>Sign in again</button></form>' % esc(here) if in_ and sp.soon() else "")
         elif sent:
-            body += '<a class=lineb style="margin-top:14px" href="%s&amp;setup=1">Set up Spotify sign-in</a>' % esc(here)
+            body += '<div class=side><a class=lineb href="%s&amp;setup=1">Set up Spotify sign-in</a></div>' % esc(here)
         back = ("/feeds/source?src=" + from_, WHO[from_] + " feeds") if from_ in WHO else ("/feeds/builtin", "Built-in feeds")
         return frame("Spotify Now Playing", back, body + (COPY_JS if fields else ""), msg)
 
@@ -552,6 +602,9 @@ def routes(app, page, esc):
     def sonos_set(req, msg=""):
         here, so = "/feeds/set?f=sonos", app.sonos
         if req.method == "POST":
+            if req.form.get("a") == "colour":
+                save_colour(req, "sonos")
+                return ("redirect", here)
             if req.form.get("a") == "out":
                 so.disconnect()
                 return ("redirect", here)
@@ -560,7 +613,7 @@ def routes(app, page, esc):
             except sonos.Problem as e:
                 msg = str(e)
         in_, out = so.signed_in(), so.ran_out()
-        body = panel_pictures(in_ or out)
+        body = panel_pictures("sonos", in_ or out)
         if in_ or out:
             bad = so.error if so.on() else ""
             body += '<p class=pillrow><span class="pill %s">%s</span></p>' % (
@@ -576,6 +629,8 @@ def routes(app, page, esc):
                 field("Secret", "sonos_secret", "", "password", box + "autocomplete=new-password placeholder='%s'" % ("*****" if secret else "")))
         if not in_:
             body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if out else "Sign in to Sonos"))
+        if in_:
+            body += song_colour("sonos", here)
         if in_ or out:
             body += disconnect_sheet(here, "Sonos", "<p>The board forgets your sign-in, your Key and your Secret.</p>")
         return frame("Sonos Now Playing", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
@@ -958,7 +1013,7 @@ def routes(app, page, esc):
 
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
-        "/feeds/set": (feed_set, False), "/feeds/weather/preview.png": (weather_preview, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
+        "/feeds/set": (feed_set, False), "/feeds/preview.png": (preview, False), "/spotify": (spotify_back, True), "/sonos": (sonos_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
         "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),

@@ -152,7 +152,7 @@ def text_mask(text, font, size, media_dir, max_w):
 def fill(colour, size, ms=0):
     """The clock colour as a picture the size of the digits."""
     if gfx.custom(colour):
-        return Image.new("RGB", size, gfx.hex_rgb(colour))
+        return Image.new("RGB", size, gfx.visible(gfx.hex_rgb(colour)))
     for k, _n, stops, how in COLOURS:
         if k == colour:
             if how == "across":

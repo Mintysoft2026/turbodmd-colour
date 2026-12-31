@@ -28,7 +28,7 @@ SCROLL_PX_S = 60
 
 def colour_rgb(key):
     if gfx.custom(key):
-        return gfx.hex_rgb(key)
+        return gfx.visible(gfx.hex_rgb(key))
     for k, _n, rgb in COLOURS:
         if k == key:
             return rgb
@@ -51,7 +51,7 @@ def clean(font, size, colour, media_dir=None):
     """Choices from a form, made safe."""
     font = font if font in dict(font_choices(media_dir)) else "arcade"
     size = size if size in dict(SIZES) else "medium"
-    colour = colour if gfx.custom(colour) or colour in [c[0] for c in COLOURS] else "white"
+    colour = gfx.visible_hex(colour) if gfx.custom(colour) or colour in [c[0] for c in COLOURS] else "white"
     return font, size, colour
 
 

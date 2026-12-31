@@ -17,7 +17,7 @@ from .timers import countdown_days, fmt_clock
 
 
 # ---------------- the always-on clock (2.2.0) ----------------
-# "The product is fundamentally a clock": while a feed or an animation shows, a small red clock
+# "The product is fundamentally a clock": while a feed or an animation shows, a small clock
 # stays at the top right, like the time at the top of a phone. Nothing is drawn under it.
 CORNER = [0, 0]           # width and height kept clear at the top right while a feed is being drawn
 _SMALL = {"0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111",
@@ -46,37 +46,38 @@ def _small_width(text):
     return sum(2 if ch == ":" else 4 for ch in text) - 1
 
 
-def corner_size(app, now=None):
+def corner_size(app, now=None, size=None):
     """(width, height) the clock needs, with a clear line to its left and beneath it."""
     text = corner_clock_text(app, now)
-    if app.settings["corner_clock_size"] == "large":
+    if (size or app.settings["corner_clock_size"]) == "large":
         return text_width(text) + 2, 8
     return _small_width(text) + 2, 6
 
 
-def draw_corner_clock(img, app, now=None):
-    """The clock itself: red, on black, in the top right corner. Returns the image."""
+def draw_corner_clock(img, app, now=None, size=None, colour=None):
+    """The clock itself, on black, in the top right corner. Returns the image. size and colour: the choices on its page,
+    before they are saved."""
     text = corner_clock_text(app, now)
-    w, h = corner_size(app, now)
+    w, h = corner_size(app, now, size)
     W = img.width
     ImageDraw.Draw(img).rectangle([W - w, 0, W - 1, h - 1], fill=(0, 0, 0))
-    red = gfx.RED
-    if app.settings["corner_clock_size"] == "large":
-        _draw_text(img, text, W - w + 2, 0, red)
+    col = gfx.hex_rgb(colour or app.settings["mini_clock_colour"], gfx.RED)
+    if (size or app.settings["corner_clock_size"]) == "large":
+        _draw_text(img, text, W - w + 2, 0, col)
         return img
     x = W - w + 2
     px = img.load()
     for ch in text:
         if ch == ":":
-            px[x, 1] = red
-            px[x, 3] = red
+            px[x, 1] = col
+            px[x, 3] = col
             x += 2
             continue
         g = _SMALL[ch]
         for r in range(5):
             for q in range(3):
                 if g[r * 3 + q] == "1":
-                    px[x + q, r] = red
+                    px[x + q, r] = col
         x += 4
     return img
 
@@ -509,6 +510,7 @@ class WeatherScreen(InfoScreen):
 
 class NewsScreen(InfoScreen):
     """Headlines scroll across, one after another."""
+    colour = None                            # as WeatherScreen's
 
     def __init__(self, app, page, length_ms, count=2):
         super().__init__(app, page, length_ms)
@@ -532,7 +534,7 @@ class NewsScreen(InfoScreen):
             if start <= ms < start + dur or (start + dur >= self.length_ms and ms >= start):
                 draw_text(img, "NEWS", 0, 0, self.c.head)
                 x = self.W - int((ms - start) * 60 / 1000)
-                draw_text(img, h, x, 12, self.c.text, 2)
+                draw_text(img, h, x, 12, gfx.hex_rgb(self.colour or self.app.settings["news_text_colour"]), 2)
                 break
         return img
 
@@ -601,18 +603,20 @@ class GoalScreen(InfoScreen):
 
 
 class CountdownScreen(InfoScreen):
+    colour = what = date = None              # as WeatherScreen's
+
     def frame(self, ms):
         img = self.blank()
         s, c = self.app.settings, self.c
-        d = countdown_days(s["countdown_date"])
-        draw_text(img, s["countdown_name"][:21], 0, 2, c.head, align=1)
-        big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "%d DAYS" % d
-        draw_text(img, big, 0, 14, c.text, 2 if len(big) <= 10 else 1, align=1)
+        d = countdown_days(self.date or s["countdown_date"])
+        draw_text(img, (s["countdown_name"] if self.what is None else self.what)[:21], 0, 2, c.head, align=1)
+        big = "TODAY!" if d == 0 else "TOMORROW" if d == 1 else "-- DAYS" if d < 0 else "%d DAYS" % d      # -- only in the picture on its page
+        draw_text(img, big, 0, 14, gfx.hex_rgb(self.colour or s["countdown_text_colour"]), 2 if len(big) <= 10 else 1, align=1)
         return img
 
     def still(self, ms):
         s = self.app.settings
-        return s["countdown_name"], countdown_days(s["countdown_date"])
+        return s["countdown_name"], countdown_days(s["countdown_date"]), s["countdown_text_colour"]
 
 
 def fit_name(label, short, room):
@@ -889,10 +893,12 @@ class PlayingScreen(Screen):
     def frame(self, ms):
         s, st, who = self.app.settings, self.app.playing.state(), self.app.playing.which()      # each has its own two switches
         pic = self.app.playing.picture(st["art"], self.H) if st and st["art"] and s[who + "_cover"] else None
-        return self.draw(st, pic, s[who + "_bar"], ms)
+        return self.draw(st, pic, s[who + "_bar"], ms, s[who + "_text_colour"])
 
-    def draw(self, st, pic, bar, ms=0):
-        """st: what playing.state() says. pic: the album picture, or None. bar: with the time bar; without it the names are in the middle."""
+    def draw(self, st, pic, bar, ms=0, colour="#ffffff"):
+        """st: what playing.state() says. pic: the album picture, or None. bar: with the time bar; without it the names are in the middle.
+        colour: the track's; the artist is a darker shade of it, still easy to see."""
+        col = gfx.hex_rgb(colour)
         img = self.blank()
         if not st or not (st["track"] or st["artist"]):
             draw_text(img, "NOTHING PLAYING", 0, (self.H - 7) // 2, (150, 150, 150), align=1, width=self.W)
@@ -902,8 +908,8 @@ class PlayingScreen(Screen):
             img.paste(pic, (0, 0))
             x0 = self.H + 3
         top = max(0, (self.H - 30) // 2) if bar else (self.H - 17) // 2 - 1
-        self.line(img, st["track"], x0, top + 1, (255, 255, 255), ms)
-        self.line(img, st["artist"], x0, top + 11, (150, 150, 150), ms)
+        self.line(img, st["track"], x0, top + 1, col, ms)
+        self.line(img, st["artist"], x0, top + 11, gfx.visible([round(v * 150 / 255) for v in col]), ms)
         if not bar:
             return img
         if st["length"]:
