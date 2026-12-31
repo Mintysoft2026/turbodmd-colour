@@ -47,6 +47,8 @@ class App:
         self.engine = Engine(self)
         self.feed = Feed(self)
         from .playing import Playing
+        from .spotify import Spotify
+        self.spotify = Spotify(self)
         self.playing = Playing(self)          # Show what's playing (the Spotify pieces of the feed)
         self.scheduled = messages.Scheduler(self, os.path.join(state_dir, "scheduled.json"))
         try:
@@ -93,6 +95,7 @@ class App:
         self.live.start()
         self.mqtt.start()
         self.ha.start()
+        self.spotify.start()
         self.wifi.start()
         self.webuse.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()

@@ -18,7 +18,7 @@ SCHEMA = 11
 
 SECRET_KEYS = {
     "admin_password", "openweather_key", "football_key",
-    "mqtt_password", "ha_token",
+    "mqtt_password", "ha_token", "spotify_token",
 }
 
 DEFAULTS = {
@@ -96,6 +96,8 @@ DEFAULTS = {
     "use_ha": False, "ha_url": "", "ha_token": "", "ha_linked": False,
     # The Spotify row on the Mintyserver and Home Assistant pages: is its button on Home? (2.10.1)
     "spotify_m": True, "spotify_h": False,
+    # Spotify asked directly (2.19.0, spotify.py): the owner's own Client ID, the sign-in and when it was given
+    "feat_spotify": False, "spotify_id": "", "spotify_token": "", "spotify_at": 0,
     "ha_on": [], "ha_removed": [], "ha_groups_removed": [],     # entity ids; removed = not listed any more
     "ha_names": {},                   # names typed for the panel: entity id -> name
     # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.

@@ -1,8 +1,9 @@
 """Show what's playing (2.7.0): the track playing on Spotify, from the five "spotify" pieces of the
 data feed (shared-contract.md v0.9): spotify.track, .artist, .playing, .progress and .art.
 Mintyserver sends them; with Home Assistant linked, ha.py makes the same five from its Spotify
-player. The board uses them whether or not they are switched on as readings, and never asks
-Spotify anything itself, except to download the small album picture from the address it is given."""
+player, and an owner with neither can sign in to Spotify on the board itself (spotify.py, 2.19.0).
+The board uses them whether or not they are switched on as readings. The small album picture is
+downloaded from the address that comes with them."""
 import io
 import threading
 import time
@@ -26,13 +27,24 @@ class Playing:
         self._art = {}                # address -> picture, None while it cannot be had
         self._lock = threading.Lock()
 
-    def pieces(self):
-        """The five pieces from the first source that sends them: Mintyserver, then Home Assistant."""
+    def _found(self):
         fp = self.app.feed.pieces
         s = self.app.settings
         if self.app.feed.source_on("m") and s["spotify_m"] and "m:spotify.playing" in fp:
-            return {n: fp.get("m:spotify." + n) for n in NAMES}
-        return self.app.ha.spotify() if s["spotify_h"] else None
+            return "m", {n: fp.get("m:spotify." + n) for n in NAMES}
+        ps = self.app.ha.spotify() if s["spotify_h"] else None
+        if ps:
+            return "h", ps
+        ps = self.app.spotify.pieces()
+        return ("d", ps) if ps else ("", None)
+
+    def pieces(self):
+        """The five pieces from the first source that sends them: Mintyserver, Home Assistant, then Spotify itself."""
+        return self._found()[1]
+
+    def source(self):
+        """"m", "h", "d" (Spotify asked directly) or ""."""
+        return self._found()[0]
 
     def offered(self, src):
         """Does this source send what Spotify is playing? Then its page has a Spotify row."""

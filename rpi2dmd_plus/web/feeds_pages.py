@@ -17,7 +17,7 @@ button that never changes size and, for Home Assistant, a bin).
 import time
 import urllib.parse
 
-from .. import feed, gfx, ha, order
+from .. import feed, gfx, ha, order, spotify
 from ..feed import DEFAULT_PREFIX, clean_prefix
 from ..live import find_places, panel_place
 from ..timers import countdown_days
@@ -130,6 +130,7 @@ BUILTIN = [
     {"k": "news", "name": "News", "icon": "news"},
     {"k": "football", "name": "Football", "icon": "ball"},
     {"k": "countdown", "name": "Countdown", "icon": "cal"},
+    {"k": "spotify", "name": "Spotify", "icon": "music"},
 ]
 BY_KEY = {f["k"]: f for f in BUILTIN}
 WHO = {"m": "Mintyserver", "h": "Home Assistant"}
@@ -172,6 +173,9 @@ def routes(app, page, esc):
         elif k == "countdown":
             if countdown_days(s["countdown_date"]) < 0:
                 return "Needs a date"
+        elif k == "spotify":
+            if not app.spotify.signed_in():
+                return "Sign in again" if app.spotify.ran_out() else "Needs signing in"
         return ""
 
     def summary(k):
@@ -182,6 +186,8 @@ def routes(app, page, esc):
             return "BBC News" if "bbc" in host else (host or "News")
         if k == "football":
             return "Button on Home" if app.live.football_ready() else "No button on Home"
+        if k == "spotify":
+            return "Button on Home" if app.spotify.on() else "No button on Home"
         if k == "countdown":
             return "%s · %s" % (s["countdown_name"], s["countdown_date"])
         return ""
@@ -194,7 +200,11 @@ def routes(app, page, esc):
         """(text, css class) for a built-in feed's status line."""
         need = needs(k)
         if need:
-            return need, ""
+            return need, "st-bad" if k == "spotify" and app.spotify.ran_out() else ""
+        if k == "spotify":                    # its own button on Home shows it, so the Display order says nothing about it
+            if app.spotify.soon():
+                return "Sign in again by " + spotify.day_text(app.spotify.ends()), "st-bad"
+            return (app.spotify.error, "st-bad") if app.spotify.on() and app.spotify.error else (summary(k), "")
         if app.live.feature(k):
             e = app.live.err.get(k, "")
             bad = bool(e) and not e.startswith("ok")
@@ -352,6 +362,8 @@ def routes(app, page, esc):
         k = req.arg("f")
         if k not in BY_KEY:
             return ("redirect", "/feeds/builtin")
+        if k == "spotify":
+            return spotify_set(req)
         msg = ""
         if k == "weather" and req.arg("town", "").strip():
             return towns(req.arg("town").strip()[:60])
@@ -378,6 +390,50 @@ def routes(app, page, esc):
         body = find_box("") if k == "weather" else ""
         body += '<form method=post action="/feeds/set?f=%s" class=f>%s%s</form>' % (k, feed_form(k), final())
         return frame(BY_KEY[k]["name"], ("/feeds/builtin", "Built-in feeds"), body)
+
+    # ---------------- Spotify, asked directly (2.19.0, spotify.py) ----------------
+    SPOTIFY_HELP = ("<b>How to get a Client ID</b><br>You need Spotify Premium.<br>1. Open <a href=https://developer.spotify.com/dashboard target=_blank rel=noopener>"
+                    "developer.spotify.com/dashboard</a> and log in.<br>2. Press Create app. Any name and description will do.<br>3. Copy the Redirect URI from this page into it, "
+                    "tick Web API and save.<br>4. Copy the app's Client ID and paste it here.")
+    COPY_JS = ("<script>document.getElementById('cp').onclick=function(){var r=document.getElementById('ru'),b=this;r.focus();r.select();r.setSelectionRange(0,999);"
+               "var ok=false;try{ok=document.execCommand('copy')}catch(x){}b.textContent=ok?'Copied':'Copy';setTimeout(function(){b.textContent='Copy'},2000)}</script>")
+
+    def spotify_set(req, msg=""):
+        here, sp = "/feeds/set?f=spotify", app.spotify
+        if req.method == "POST":
+            if req.form.get("a") == "out":
+                sp.sign_out()
+                return ("redirect", here)
+            try:
+                return ("redirect", sp.begin(req.form.get("spotify_id", ""), req.h.headers.get("Host")))
+            except spotify.Problem as e:
+                msg = str(e)
+        in_ = sp.signed_in()
+        body = ""
+        if in_:
+            bad = sp.error if sp.on() else ""
+            body = '<p class=pillrow><span class="pill %s">%s</span></p>' % (("bad", esc(bad)) if bad else ("bad" if sp.soon() else "ok", "Signed in until " + spotify.day_text(sp.ends())))
+        elif sp.ran_out():
+            body = '<p class=pillrow><span class="pill bad">Spotify asks you to sign in again every six months</span></p>'
+        fields = ""
+        if not in_:
+            typed = req.form.get("spotify_id", "").strip()[:80] or sp.typed()
+            fields = ('<label><span>Redirect URI</span><div style="display:flex;gap:8px"><input id=ru readonly value="%s" style="flex:1;min-width:0"><button type=button class=alt id=cp style="flex:none">Copy</button></div></label>'
+                      % esc(spotify.RETURN_URL)) + field("Client ID" + info(SPOTIFY_HELP), "spotify_id", typed, extra="autocapitalize=off autocorrect=off autocomplete=off spellcheck=false maxlength=80")
+        body += '<form method=post action="%s" class=f data-whole>%s%s</form>' % (here, fields, final("Sign in again" if in_ else "Sign in to Spotify"))
+        if in_:
+            body += '<form method=post action="%s"><input type=hidden name=a value=out><button class=lineb>Sign out of Spotify</button></form>' % here
+        return frame("Spotify", ("/feeds/builtin", "Built-in feeds"), body + (COPY_JS if fields else ""), msg)
+
+    def spotify_back(req):
+        """Back from Spotify, by way of the page on the update website. Anyone may open this address: it does nothing without the
+        random "state" of a sign-in started on this board. The browser that comes back may not be the one that is signed in here
+        (a board on an iPhone's Home Screen opens Spotify in Safari), so it gets a page that needs no board password."""
+        msg = app.spotify.finish(req.query.get("code", "")[:2000], req.query.get("state", "")[:300], req.query.get("error", "")[:60])
+        if req.h.authed() and not msg:
+            return ("redirect", "/feeds/builtin")              # where its ON/OFF button is
+        return page("Spotify", "<p>%s</p><p><a href='%s'>Back to %s</a></p>" % (
+            esc(msg + "." if msg else "You are signed in. Now switch Spotify on under Built-in feeds."), "/feeds/set?f=spotify" if msg else "/feeds/builtin", APP), bare=True)
 
     def find_box(q):
         return ('<form method=get action=/feeds/set class=find><input type=hidden name=f value=weather>'
@@ -745,7 +801,7 @@ def routes(app, page, esc):
 
     return {
         "/feeds": (menu, False), "/feeds/builtin": (builtin, False), "/feeds/group": to("/feeds/builtin"),
-        "/feeds/set": (feed_set, False), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
+        "/feeds/set": (feed_set, False), "/spotify": (spotify_back, True), "/feeds/source": (source, False), "/feeds/readings": (readings, False),
         "/feeds/reading": (reading, False), "/feeds/toggle": (toggle, False), "/feeds/remove": (remove, False), "/undo": (undo, False),
         "/feeds/connection": (connection, False), "/feeds/setup": to("/settings/miniclock"),
         "/mintyserver": (mintyserver, False), "/features": to("/feeds"),
