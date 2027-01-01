@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import gfx, note, screens
+from . import gfx, note, screens, startup
 
 POPUP_S = 15
 GOAL_S = 30                       # how long a goal or a red card holds the panel
@@ -88,6 +88,7 @@ class Engine:
                 if self.paused and not keep:
                     b = 0
                 self.app.backend.show(img, b)
+                startup.mark("first picture")
             except Exception as e:     # never let one bad frame stop the panel
                 self.app.log.add("Display error: %s" % e)
                 with self.lock:

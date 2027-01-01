@@ -96,7 +96,7 @@ def system_information(app):
 BOOKKEEPING = {"schema", "written_by", "feed_items_seen", "feed_learn_until", "urgent_done", "hostname_apply"}
 EMAIL_VALUE, EMAIL_PROBLEMS, EMAIL_ALL = 150, 500, 1700      # characters: some email apps cut a long message short
 # The lines of the report that go in the email
-EMAIL_LINES = ("Board ID", "Version", "Pi", "Pi up for", "App restarts since boot", "CPU temperature", "Power/heat flags", "SD card space",
+EMAIL_LINES = ("Board ID", "Version", "Pi", "Pi up for", "Start-up", "Start-up steps", "Start-up slowest", "App restarts since boot", "CPU temperature", "Power/heat flags", "SD card space",
                "Memory", "Wi-Fi", "Panel", "Animations", "Home Assistant", "Mintyserver connection", "Last update check")
 
 
@@ -172,6 +172,7 @@ def status(app):
     add("Time: %s%s" % (time.strftime("%Y-%m-%d %H:%M:%S %Z"), "" if system.time_synced() else " (NOT synced with internet time)"))
     add("Hardware clock chip: %s" % ("found" if system.rtc_present() else "not found"))
     add("Pi up for: %s, app up for: %s" % (system.fmt_secs(system.uptime()), system.fmt_secs(time.time() - app.started)))
+    L += app.startup_times.short()
     r = system.service_restarts()
     add("App restarts since boot: %s" % ("unknown" if r is None else r))
     t = system.cpu_temp()
@@ -212,6 +213,8 @@ def status(app):
     u = app.updater
     add("Last update check: %s" % (u.error or ("latest is v%s%s" % (u.latest["version"], " (available)" if u.available() else " (up to date)")
                                               if u.latest else "not checked yet")))
+    add("")
+    L += app.startup_times.full()
     add("")
     add("Recent events (newest last):")
     L += app.log.lines(60)

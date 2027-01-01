@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import APP_NAME, VERSION, messages, note, system
+from . import APP_NAME, VERSION, messages, note, startup, system
 from .backend import make_backend
 from .brightness import Brightness
 from .engine import Engine
@@ -34,12 +34,16 @@ class App:
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
         for note_ in self.settings.migrated:
             self.log.add(note_)
+        startup.mark("settings read")
         self.library = Library(media_dir, self.log)
+        startup.mark("animations listed")
         import_once(self)
         if not simulate:
             system.set_timezone(self.settings["timezone"])
         self.bright = Brightness(self.settings)
+        startup.mark("time zone set")
         self.backend = make_backend(self.settings, self.log, simulate)
+        startup.mark("panel ready")
         self.size = self.backend.size
         self.scores = Scoreboard(os.path.join(state_dir, "scores.json"), self.changed)
         self.timers = Timers(self.changed)
@@ -64,6 +68,7 @@ class App:
         self.wifi = Wifi(self) if not simulate else _NoWifi()
         self.updater = Updater(self, root)
         self.webuse = WebUse(self)
+        self.startup_times = startup.Times(state_dir)
         self.ip = ""
         self.web_ok = False
         self.web_port = web_port          # api_port: the Vestaboard message service on port 7000 was removed in 2.6.0
@@ -94,6 +99,7 @@ class App:
         self.web = WebServer(self, self.web_port)
         self.web.start()
         self.web_ok = True
+        startup.mark("web pages ready")
         self.live.start()
         self.mqtt.start()
         self.ha.start()
@@ -101,6 +107,8 @@ class App:
         self.sonos.start()
         self.wifi.start()
         self.webuse.start()
+        if not self.simulate:
+            self.startup_times.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
         self.log.add("Web pages on port %d, panel %dx%d (%s)" % (
             self.web_port, self.size[0], self.size[1], self.backend.name))
@@ -117,6 +125,7 @@ class App:
                         if self.ip and ip and self.settings["show_ip_on_change"]:
                             self.engine.show_startup(ip_only=True)
                         if ip:
+                            startup.mark("network address")
                             self.log.add("IP address " + ip)
                         self.ip = ip
                     self.updater.service()
