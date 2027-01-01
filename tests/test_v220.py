@@ -23,7 +23,7 @@ C, W = "/display/clock", "/feeds/set?f=weather"
 PINK, RGB = "#ff40a5", (255, 64, 165)
 
 
-@pytest.fixture(params=["new", "upgraded", "upgraded from 2.21.0"])
+@pytest.fixture(params=["new", "upgraded", "upgraded from 2.21.0", "upgraded from 2.22.0"])
 def b(request, tmp_path, monkeypatch):
     monkeypatch.setattr(system, "clock_synced", lambda: True)
     d = tmp_path / "b"
@@ -31,7 +31,7 @@ def b(request, tmp_path, monkeypatch):
     if request.param == "upgraded":
         shutil.copy(SAVED, str(d / "settings.json"))
     elif request.param != "new":
-        shutil.copy(SAVED.replace("2.18.0", "2.21.0"), str(d / "settings.json"))
+        shutil.copy(SAVED.replace("2.18.0", request.param.split()[-1]), str(d / "settings.json"))
     app = App(str(d), str(d / "media"), simulate=True, root=str(tmp_path / "opt"))
     port = free_port()
     WebServer(app, port).start()

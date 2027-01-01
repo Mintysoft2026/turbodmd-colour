@@ -10,7 +10,7 @@ import time
 from PIL import Image, ImageDraw
 
 from .playing import fmt as playing_fmt
-from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note
+from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note, undissolve
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
@@ -320,16 +320,23 @@ class IpScreen(Screen):
 
 
 class StartupScreen(IpScreen):
-    """At power-on: the logo for 5 seconds, then the information for 10 seconds."""
+    """The logo for 5 seconds, then the information for 10 seconds. When the board was switched on, the logo first
+    appears light by light (undissolve.py)."""
     name = "start-up screen"
     SPLASH_MS = 5000
     length_ms = SPLASH_MS + 10000
 
-    def __init__(self, app):
+    def __init__(self, app, appear=False):
         super().__init__(app)
         self.logo = splash_image(self.size, getattr(app, "media_dir", None))
+        self.appear = undissolve.Undissolve(self.logo) if appear and self.logo is not None else None
+        self.before = undissolve.LENGTH_MS if self.appear else 0
+        self.length_ms = self.before + StartupScreen.length_ms
 
     def frame(self, ms):
+        if ms < self.before:
+            return self.appear.frame(ms)
+        ms -= self.before
         if self.logo is not None and ms < self.SPLASH_MS:
             return self.logo.copy()
         return self.info()

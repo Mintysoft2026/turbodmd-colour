@@ -3,7 +3,7 @@ import os
 import threading
 import time
 
-from . import APP_NAME, VERSION, messages, note, startup, system
+from . import APP_NAME, VERSION, messages, note, startup, system, undissolve
 from .backend import make_backend
 from .brightness import Brightness
 from .engine import Engine
@@ -28,7 +28,10 @@ class App:
         self.state_dir = state_dir
         self.media_dir = media_dir
         os.makedirs(state_dir, exist_ok=True)
+        # settings.json is only there once something was changed, the log from the first run on
+        first_run = not any(os.path.exists(os.path.join(state_dir, f)) for f in ("settings.json", "events.log"))
         self.log = EventLog(os.path.join(state_dir, "events.log"))
+        self.switched_on = undissolve.wanted(state_dir, first_run)
         self.settings = Settings(os.path.join(state_dir, "settings.json"))
         self.sessions = Sessions(os.path.join(state_dir, "sessions.json"))
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
@@ -94,7 +97,7 @@ class App:
                 name = system.set_hostname(name) or name
             self.settings.update({"hostname": name, "hostname_apply": False})
             self.log.add("This board is now %s.local (its IP address has not changed)" % name)
-        self.engine.show_startup()
+        self.engine.show_startup(appear=self.switched_on)
         self.engine.start()
         self.web = WebServer(self, self.web_port)
         self.web.start()

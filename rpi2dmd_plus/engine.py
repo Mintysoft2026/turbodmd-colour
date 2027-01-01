@@ -556,8 +556,8 @@ class Engine:
             left = int(self.test.length_ms - (time.time() - self.test.t0) * 1000) if self.test else 0
             return (self.test.key, left) if left > 0 else ("", 0)
 
-    def show_startup(self, ip_only=False):
-        sc = (screens.IpScreen if ip_only else screens.StartupScreen)(self.app)
+    def show_startup(self, ip_only=False, appear=False):
+        sc = screens.IpScreen(self.app) if ip_only else screens.StartupScreen(self.app, appear)
         with self.lock:
             if ip_only and isinstance(self.startup, screens.ConnectedScreen):
                 return                        # it shows the new address already
