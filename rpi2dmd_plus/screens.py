@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from .playing import fmt as playing_fmt
 from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note, undissolve
 from .fonts import draw_text as _draw_text, text_width
+from .logo import fitted, splash_image
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
 
@@ -251,30 +252,6 @@ def local_ip():
         return ""
 
 
-SPLASH = os.path.join(os.path.dirname(__file__), "branding", "splash.png")   # not under the GPL, see BRANDING.md
-
-
-def splash_image(size, media_dir=None):
-    """The logo for the panel: splash.png in the media folder if you put one there, else the built-in one."""
-    for p in ([os.path.join(media_dir, "splash.png")] if media_dir else []) + [SPLASH]:
-        try:
-            im = Image.open(p).convert("RGB")
-        except OSError:
-            continue
-        return fitted(im, size)
-    return None
-
-
-def fitted(im, size):
-    """A logo on a panel of another size: made smaller if it must be, and in the middle."""
-    if im.size == tuple(size):
-        return im
-    im.thumbnail(size, Image.LANCZOS)
-    bg = Image.new("RGB", size)
-    bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
-    return bg
-
-
 def draw_named_version(img, name, version, y, colour):
     """The name and the version on one centred line. The version's full stops take less room, and the gaps
     between the words get narrower where that is needed; if it still doesn't fit, the name stands alone."""
@@ -320,24 +297,28 @@ class IpScreen(Screen):
 
 
 class StartupScreen(IpScreen):
-    """The logo for 5 seconds, then the information for 10 seconds. When the board was switched on, the logo first
-    appears light by light (undissolve.py)."""
+    """The logo for 5 seconds, then the information for 6.5 seconds. When the board was switched on, the logo first
+    appears light by light (undissolve.py). logo_ms: how much longer the logo stays, when it has been there for a while
+    already (early.py)."""
     name = "start-up screen"
     SPLASH_MS = 5000
-    length_ms = SPLASH_MS + 10000
+    INFO_MS = 6500
+    length_ms = SPLASH_MS + INFO_MS
 
-    def __init__(self, app, appear=False):
+    def __init__(self, app, appear=False, logo_ms=None):
         super().__init__(app)
-        self.logo = splash_image(self.size, getattr(app, "media_dir", None))
+        kept = os.path.join(app.state_dir, "splash-kept.png") if getattr(app, "state_dir", None) else None
+        self.logo = splash_image(self.size, getattr(app, "media_dir", None), kept)
         self.appear = undissolve.Undissolve(self.logo) if appear and self.logo is not None else None
         self.before = undissolve.LENGTH_MS if self.appear else 0
-        self.length_ms = self.before + StartupScreen.length_ms
+        self.logo_ms = self.SPLASH_MS if logo_ms is None else logo_ms
+        self.length_ms = self.before + self.logo_ms + self.INFO_MS
 
     def frame(self, ms):
         if ms < self.before:
             return self.appear.frame(ms)
         ms -= self.before
-        if self.logo is not None and ms < self.SPLASH_MS:
+        if self.logo is not None and ms < self.logo_ms:
             return self.logo.copy()
         return self.info()
 

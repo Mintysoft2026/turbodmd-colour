@@ -192,7 +192,7 @@ class Wifi:
                 self.open_hotspot(True)
 
     def _run(self):
-        time.sleep(20)                     # give NetworkManager time to join a saved network
+        time.sleep(28)                     # give NetworkManager time to join a saved network
         if not connected() and not self.ap:
             self.open_hotspot(False)
         while True:

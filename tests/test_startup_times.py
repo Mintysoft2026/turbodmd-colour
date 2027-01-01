@@ -64,7 +64,7 @@ def test_a_power_on(app, monkeypatch):
     steps()
     app.startup_times._measure()
     r = diagnostics.report(app)
-    assert "Start-up: first picture about 29.8 s after power on (6.8 s before Linux, then 23.0 s)" in r
+    assert "Start-up: first picture about 28.8 s after power on (6.8 s before Linux, then 22.0 s)" in r
     assert "  17.1  the system reached our program" in r and "  40.0  the whole system ready" in r
     assert "└─NetworkManager.service @11.000s +6.040s" in r and "The time the unit took" not in r
     assert r.index("Start-up in detail") < r.index("Recent events") < r.index("All settings:")

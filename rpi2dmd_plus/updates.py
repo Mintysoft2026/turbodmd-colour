@@ -29,9 +29,10 @@ import time
 import urllib.request
 
 from . import PRODUCT, VERSION, system
-from .system import run
+from .system import read, run
 
 ROOT = "/opt/rpi2dmd-plus"
+UNIT_FILE = "/etc/systemd/system/rpi2dmd-plus.service"
 CHECK_EVERY_S = 3600           # 2.7.0: hourly (was every 6 hours), so an urgent release arrives within the hour
 KEY_FILE = os.path.join(os.path.dirname(__file__), "release_key.pem")
 KEEP_VERSIONS = 3          # the running one and the 2 before it
@@ -395,6 +396,12 @@ class Updater:
         if os.path.exists(guard):
             shutil.copy(guard, os.path.join(self.root, "guard.sh"))
             os.chmod(os.path.join(self.root, "guard.sh"), 0o755)
+        # each version starts the way it was made to: going back also puts the earlier service file back
+        unit = os.path.join(self.root, "versions", version, "deploy", "rpi2dmd-plus.service")
+        if os.path.exists(unit) and os.path.exists(UNIT_FILE) and read(unit) != read(UNIT_FILE):
+            shutil.copy(unit, UNIT_FILE + ".new")
+            os.replace(UNIT_FILE + ".new", UNIT_FILE)
+            run(["systemctl", "daemon-reload"], 60)
         if old and old != version:
             self._save_state(previous=old)
         if trial and old != version:

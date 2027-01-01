@@ -10,7 +10,7 @@ import time
 
 from PIL import Image
 
-LENGTH_MS = 3000
+LENGTH_MS = 6000
 SOON_S = 300                      # our program starts well within this time of the Raspberry Pi
 BOOT_ID = "/proc/sys/kernel/random/boot_id"       # a new one each time Linux starts
 
