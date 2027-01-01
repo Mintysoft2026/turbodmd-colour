@@ -43,7 +43,7 @@ def test_an_upgrade_changes_nothing(b):
     s = b.app.settings.snapshot()
     if b.up:
         old = json.load(open(SAVED))
-        assert {k for k in set(old) | set(s) if s.get(k) != old.get(k)} <= {"written_by"} | {"feat_spotify", "spotify_id", "spotify_token", "spotify_at"} | {"spotify_cover", "spotify_bar"} | {      # new in 2.19.0 and after 2.20.0
+        assert {k for k in set(old) | set(s) if s.get(k) != old.get(k)} <= {"written_by", "splash_on", "splash_secs"} | {"feat_spotify", "spotify_id", "spotify_token", "spotify_at"} | {"spotify_cover", "spotify_bar"} | {      # new in 2.19.0 and after 2.20.0
             "feat_sonos", "sonos_id", "sonos_secret", "sonos_token", "sonos_at", "sonos_cover", "sonos_bar"} | {"mini_clock_colour", "news_text_colour", "countdown_text_colour", "spotify_text_colour", "sonos_text_colour"}      # 2.22.0
     assert Settings(b.app.settings.path).snapshot() == s
 

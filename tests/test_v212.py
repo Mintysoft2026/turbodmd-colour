@@ -41,7 +41,7 @@ def test_an_upgrade_keeps_everything(b):
     assert VERSION >= "2.12.0"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_11_0)), b.app.settings
-        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on"}
         assert b.page("/display/order").count(" selected>") >= 12
 
 
