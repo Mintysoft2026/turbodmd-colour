@@ -39,12 +39,12 @@ def b(request, tmp_path, monkeypatch):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_14_0)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"} and s["brightness"] == 65
+        assert {k for k in old if s.get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on"} and s["brightness"] == 65
 
 
 # ---------------- Save ----------------
 SAVES = {"/display": {"brightness": "40", "dark_from": "21:00", "dark_to": "05:30"}, "/display/clock": {"colour": "ice"}, "/display/order": {"k1": "clock", "t1": "60"},
-         "/settings/miniclock": {"size": "large"}, "/settings/splash": {"splash_secs": "5"}, "/settings/panel": {"panel_cols": "64"}, "/settings/panel/more": {"fps": "30"},
+         "/settings/miniclock": {"size": "large"}, "/settings/panel": {"panel_cols": "64"}, "/settings/panel/more": {"fps": "30"},
          "/feeds/set?f=news": {"news_url": "https://example.com/rss"}, "/feeds/set?f=countdown": {"countdown_name": "Sam"}, "/mintyserver": {"feed_prefix": "x"},
          "/wifi/name": {"hostname": "games-room"}}
 
@@ -55,7 +55,7 @@ def test_every_page_with_choices_has_save_and_stays_after_it(b):
         code, _page, url = b.post(p, **choice)
         assert code == 200 and url.endswith(p), (p, url)
     s = b.app.settings
-    assert (s["brightness"], s["dark_from"], s["dark_to"], s["corner_clock_size"], int(s["splash_secs"])) == (40, "21:00", "05:30", "large", 5)
+    assert (s["brightness"], s["dark_from"], s["dark_to"], s["corner_clock_size"]) == (40, "21:00", "05:30", "large")
 
 
 def test_board_setup_belongs_to_one_save(b):
@@ -78,8 +78,6 @@ def test_by_mintysoft_on_the_splash_screen(b):
     src = re.search(r"<img class=by src=(/static/by-mintysoft\.webp)\?v=\S+ width=480 height=(\d+)", page)
     im = Image.open(os.path.join(BRANDING, "by-mintysoft.webp"))
     assert im.size == (480, int(src.group(2))) and urllib.request.urlopen(b.base + src.group(1)).status == 200
-    b.app.settings.update({"splash_on": False})
-    assert "by-mintysoft" not in b.page("/")
 
 
 def test_the_i_on_mini_clock_setup(b):

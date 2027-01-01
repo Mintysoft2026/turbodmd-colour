@@ -1,7 +1,7 @@
 """The display engine: decides what owns the panel and draws it, about 30 times a second.
 
 Who owns the screen, highest first (Runboard rules, plus the RPI2DMD extras):
-  update progress > panel test > timer alarm > Wi-Fi setup > start-up screen > paused >
+  shutting down or restarting > update progress > panel test > timer alarm > Wi-Fi setup > start-up screen > paused >
   requested animation > message pop-up over a game/timer > scoreboard > running timer >
   message (Note) > feeds > the normal loop (weather, GIF, clock, date as in the old app).
 """
@@ -11,7 +11,7 @@ import time
 
 from PIL import Image
 
-from . import gfx, note, screens
+from . import gfx, note, screens, startup
 
 POPUP_S = 15
 GOAL_S = 30                       # how long a goal or a red card holds the panel
@@ -33,6 +33,7 @@ class Engine:
         self.hold_until = 0.0               # 0 = held forever (when note_mode)
         self.popup_until = 0.0
         # other owners
+        self.goodbye = None                 # the last picture before Shut down or Restart (goodbye.py)
         self.progress = None
         self.test = None
         self.setup = None
@@ -87,6 +88,7 @@ class Engine:
                 if self.paused and not keep:
                     b = 0
                 self.app.backend.show(img, b)
+                startup.mark("first picture")
             except Exception as e:     # never let one bad frame stop the panel
                 self.app.log.add("Display error: %s" % e)
                 with self.lock:
@@ -106,6 +108,8 @@ class Engine:
     def _owner(self, now):
         """The screen that owns the panel now, and whether it stays visible on a dark schedule."""
         app = self.app
+        if self.goodbye:
+            return self.goodbye, True
         if self.progress:
             return self.progress, True
         if self.test and not self.test.done((now - self.test.t0) * 1000):
@@ -552,8 +556,8 @@ class Engine:
             left = int(self.test.length_ms - (time.time() - self.test.t0) * 1000) if self.test else 0
             return (self.test.key, left) if left > 0 else ("", 0)
 
-    def show_startup(self, ip_only=False):
-        sc = (screens.IpScreen if ip_only else screens.StartupScreen)(self.app)
+    def show_startup(self, ip_only=False, appear=False):
+        sc = screens.IpScreen(self.app) if ip_only else screens.StartupScreen(self.app, appear)
         with self.lock:
             if ip_only and isinstance(self.startup, screens.ConnectedScreen):
                 return                        # it shows the new address already

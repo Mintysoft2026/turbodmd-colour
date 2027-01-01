@@ -9,7 +9,7 @@ import signal
 import sys
 import time
 
-from . import APP_NAME, VERSION
+from . import APP_NAME, VERSION, startup
 from .app import App
 
 
@@ -23,6 +23,7 @@ def main(argv=None):
     p.add_argument("--api-port", type=int, default=7000)      # no longer used (2.6.0); accepted so old start commands still work
     p.add_argument("--version", action="version", version="%s %s" % (APP_NAME, VERSION))
     a = p.parse_args(argv)
+    startup.mark("program loaded")
     web_port = a.web_port or (8080 if a.simulate else 80)
     app = App(a.state_dir, a.media_dir, simulate=a.simulate, web_port=web_port, api_port=a.api_port, root=a.root)
 

@@ -54,7 +54,7 @@ def test_an_upgrade_keeps_everything_else(b):
     if b.up:
         old = json.load(open(SAVED))
         off = set(FEEDS) | {"football_on", "football_key"} if b.kind == "feeds were off" else set()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"} | off
+        assert {k for k in old if s.get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on"} | off
     if b.kind == "feeds were off":
         assert not any(s[k] for k in FEEDS) and not s["football_on"] and s["football_key"] == "K"
         assert not any(b.app.live.feature(f) for f in ("weather", "news", "football", "countdown"))

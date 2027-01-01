@@ -73,7 +73,6 @@ _ICONS = {
     "home": '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>',
     "mini": '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="15.5" cy="11" r="3.2"/><path d="M15.5 9.6V11l1 .6"/>',
     "slide": '<path d="M3 8h8M17 8h4M3 16h4M13 16h8"/><circle cx="14" cy="8" r="3"/><circle cx="10" cy="16" r="3"/>',
-    "star": '<path d="M12 3l2.7 5.7 6.3.8-4.6 4.3 1.2 6.2L12 17l-5.6 3 1.2-6.2L3 9.5l6.3-.8z"/>',
     "hahome": '<path d="M12 3l9 8v9H3v-9z"/><path d="M12 20v-9M12 17l-4-3M12 14.5l4-3"/>',
     "globe": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
     "moon": '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>',

@@ -45,7 +45,7 @@ def test_an_upgrade_keeps_everything(b):
     assert VERSION >= "2.11"
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_1)), b.app.settings
-        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on"}
         assert s["feat_weather"] and s["order"] == [["clock", 45], ["anim", 60]]      # an order somebody set is not changed for them ...
         assert LOST in b.page("/feeds/builtin")                                       # ... but the page says why there is no weather
 

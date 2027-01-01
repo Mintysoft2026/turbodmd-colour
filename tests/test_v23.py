@@ -17,6 +17,7 @@ from PIL import Image
 from rpi2dmd_plus import clockfonts, feed, messages, screens, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.settings import DEFAULTS, Settings
+from rpi2dmd_plus.web import pages
 from rpi2dmd_plus.web.server import WebServer
 
 # What 2.2.1 really wrote to settings.json on a board like Paul's (only the keys that matter here).
@@ -57,7 +58,7 @@ def post(base, path, **form):
     return get(base + path, data=urllib.parse.urlencode(form).encode())
 
 
-ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/tests", "/settings/system",
              "/display", "/feeds", "/feeds/builtin", "/feeds/setup", "/display/order", "/feeds/connection", "/feeds/source?src=m",
              "/files", "/wifi", "/updates", "/diag", "/info", "/mintyserver"]
 
@@ -124,12 +125,16 @@ def test_splash_screen(board):
     app, base, _up = board
     body = get(base + "/")[1].decode()
     assert "<div id=splash><img src=/static/logo.webp" in body and "Version 2." in body and "},3000)" in body
-    post(base, "/settings/splash", splash_secs="5")
-    assert app.settings["splash_secs"] == 5 and "},5000)" in get(base + "/feeds")[1].decode()
-    post(base, "/settings/splash", k="splash")
-    assert app.settings["splash_on"] is False and "id=splash" not in get(base + "/")[1].decode()
-    post(base, "/settings/splash", k="splash")
-    assert app.settings["splash_on"] is True
+    assert "},3000)" in get(base + "/feeds")[1].decode() and "Splash screen" not in get(base + "/settings")[1].decode()
+    assert "<b>Board password</b>" in get(base + "/settings/splash")[1].decode()                    # its page before: Settings opens
+
+
+@pytest.mark.parametrize("old", [{"splash_on": False, "splash_secs": 8}, {"splash_on": True, "splash_secs": 1}, {}])
+def test_the_splash_screen_shows_whatever_an_older_version_saved(tmp_path, old):
+    (tmp_path / "settings.json").write_text(json.dumps(dict(SAVED_BY_2_2_1, schema=11, written_by="2.21.0", **old)))
+    app = App(str(tmp_path), str(tmp_path / "media"), simulate=True)
+    assert "id=splash" in pages.splash_html() and "},3000)" in pages.splash_html()
+    assert app.settings["brightness"] == 20 and not [k for k in json.load(open(tmp_path / "settings.json")) if k.startswith("splash")]
 
 
 def test_home_and_settings(board):
@@ -141,7 +146,7 @@ def test_home_and_settings(board):
     for gone in ("Showing:", "Feeds and animations", "<legend>Tests", "<legend>System", "Shut down", "Remove message now"):
         assert gone not in body, gone
     st = get(base + "/settings")[1].decode()
-    assert "Splash screen" in st and "Board setup" in st and "Clock setup" in st and "/diag" in st and 'href="/settings" class=on' in st
+    assert "Board setup" in st and "Clock setup" in st and "/diag" in st and 'href="/settings" class=on' in st
     assert "Slanted lines" in get(base + "/settings/tests")[1].decode() and "Shut down" in get(base + "/settings/system")[1].decode()
 
 
@@ -284,4 +289,4 @@ def test_settings_file_from_2_2_1_is_copied_aside(tmp_path):
     p.write_text(json.dumps(SAVED_BY_2_2_1))
     s = Settings(str(p))
     assert (tmp_path / "settings.before-schema-11.json").exists() and s["clock_style"] == "run18" and s["info_secs"] == 20.5
-    assert s["splash_on"] is True and s["splash_secs"] == 3 and s["msg_font"] == "arcade"
+    assert s["msg_font"] == "arcade"

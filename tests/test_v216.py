@@ -38,7 +38,7 @@ def b(request, tmp_path, monkeypatch):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_15_2)), b.app.settings.snapshot()
-        assert {k for k in old if s.get(k) != old[k]} <= {"written_by", "schema", "builtin_on"}
+        assert {k for k in old if s.get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on"}
 
 
 def test_logos_keep_their_addresses(b):
@@ -61,7 +61,7 @@ def test_it_runs_with_the_logos_taken_out(b, tmp_path, monkeypatch):
 
 
 def test_every_logo_is_in_the_folder_with_the_notice():
-    assert set(os.listdir(server.BRANDING)) == LOGOS | {"splash.png", "NOTICE.txt"}
+    assert set(os.listdir(server.BRANDING)) == LOGOS | {"splash.png", "mintysoft-panel.png", "NOTICE.txt"}
     pictures = {f for d, _, fs in os.walk(os.path.join(ROOT, "rpi2dmd_plus")) for f in fs
                 if f.endswith((".png", ".webp", ".svg", ".jpg")) and "branding" not in d}
     assert not pictures

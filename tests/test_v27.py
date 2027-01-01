@@ -21,7 +21,7 @@ HERE = os.path.dirname(__file__)
 ROOT = os.path.dirname(HERE)
 SAVED_BY_2_6_0 = os.path.join(HERE, "data", "settings-saved-by-2.6.0.json")
 
-ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/tests", "/settings/system",
              "/settings/panel", "/settings/panel/more", "/display", "/display/clock", "/display/dark", "/display/order",
              "/feeds", "/feeds/builtin", "/feeds/setup", "/feeds/connection", "/feeds/source?src=m", "/files", "/files/add",
              "/files/folders", "/files/fonts", "/wifi", "/updates", "/diag", "/info", "/mintyserver"]

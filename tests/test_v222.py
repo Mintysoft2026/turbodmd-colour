@@ -100,7 +100,7 @@ def test_spotify_from_mintyserver(b, monkeypatch):
 
 
 def test_the_settings_list_has_them(b):
-    p = b.page("/diag/export")
+    p = b.page("/diag/report")
     assert all(k in p for k in KEYS)
 
 

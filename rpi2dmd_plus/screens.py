@@ -10,7 +10,7 @@ import time
 from PIL import Image, ImageDraw
 
 from .playing import fmt as playing_fmt
-from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note
+from . import APP_NAME, VERSION, clockfonts, fonts, football, gfx, note, undissolve
 from .fonts import draw_text as _draw_text, text_width
 from .scoreboard import fmt_score
 from .timers import countdown_days, fmt_clock
@@ -261,29 +261,58 @@ def splash_image(size, media_dir=None):
             im = Image.open(p).convert("RGB")
         except OSError:
             continue
-        if im.size != tuple(size):
-            im.thumbnail(size, Image.LANCZOS)
-            bg = Image.new("RGB", size)
-            bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
-            im = bg
-        return im
+        return fitted(im, size)
     return None
 
 
+def fitted(im, size):
+    """A logo on a panel of another size: made smaller if it must be, and in the middle."""
+    if im.size == tuple(size):
+        return im
+    im.thumbnail(size, Image.LANCZOS)
+    bg = Image.new("RGB", size)
+    bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
+    return bg
+
+
+def draw_named_version(img, name, version, y, colour):
+    """The name and the version on one centred line. The version's full stops take less room, and the gaps
+    between the words get narrower where that is needed; if it still doesn't fit, the name stands alone."""
+    words = name.split(" ")
+    parts = version.split(".")
+    dot = 4                                       # a full stop is 2 lights wide, with one dark light on each side
+    wide = sum(text_width(w) for w in words + parts) + dot * (len(parts) - 1)
+    gap = min(6, (img.width - wide) // len(words))
+    if gap < 3:
+        draw_text(img, name, 0, y, colour, align=1)
+        return
+    x = (img.width - wide - gap * len(words)) // 2
+    for w in words:
+        _draw_text(img, w, x, y, colour)
+        x += text_width(w) + gap
+    for i, p in enumerate(parts):
+        if i:
+            _draw_text(img, ".", x, y, colour)
+            x += dot
+        _draw_text(img, p, x, y, colour)
+        x += text_width(p)
+
+
 class IpScreen(Screen):
-    """Name, IP address, version and network name."""
+    """Name and version, IP address and network name."""
     name = "IP address"
     length_ms = 6000
 
     def info(self):
         img = self.blank()
         c = gfx.InfoColours(self.app.settings)
-        draw_text(img, APP_NAME.upper(), 0, 1, c.head, align=1)
+        draw_named_version(img, APP_NAME.upper(), VERSION, 1, c.head)
         ip = self.app.ip or local_ip()
         draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
-        host = (self.app.settings["hostname"] or "turbodmd-colour").upper() + ".LOCAL"
-        line = "V%s %s" % (VERSION, host)
-        draw_text(img, line if text_width(line) <= self.W else "V" + VERSION, 0, 23, c.dim_, align=1)
+        # the address people type: as bright as the IP address; a long name goes without its ".local"
+        host = self.app.settings["hostname"] or "turbodmd-colour"
+        full = host + ".local"
+        draw_text(img, full if text_width(full) <= self.W else host, 0, 23, c.text, align=1)
         return img
 
     def frame(self, ms):
@@ -291,16 +320,23 @@ class IpScreen(Screen):
 
 
 class StartupScreen(IpScreen):
-    """At power-on: the logo for 5 seconds, then the information for 10 seconds."""
+    """The logo for 5 seconds, then the information for 10 seconds. When the board was switched on, the logo first
+    appears light by light (undissolve.py)."""
     name = "start-up screen"
     SPLASH_MS = 5000
     length_ms = SPLASH_MS + 10000
 
-    def __init__(self, app):
+    def __init__(self, app, appear=False):
         super().__init__(app)
         self.logo = splash_image(self.size, getattr(app, "media_dir", None))
+        self.appear = undissolve.Undissolve(self.logo) if appear and self.logo is not None else None
+        self.before = undissolve.LENGTH_MS if self.appear else 0
+        self.length_ms = self.before + StartupScreen.length_ms
 
     def frame(self, ms):
+        if ms < self.before:
+            return self.appear.frame(ms)
+        ms -= self.before
         if self.logo is not None and ms < self.SPLASH_MS:
             return self.logo.copy()
         return self.info()
