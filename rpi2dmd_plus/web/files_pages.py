@@ -6,6 +6,7 @@
   /files/folders    the animation folders: ON/OFF to play each one, a bin to delete it
   /files/fonts      every font by name with a picture of it, Delete for the ones on the card
   /files/font.png   that picture: the first letters of the font's name drawn in the font
+  /files/copy       for the TurboDMD card maker, a Windows program: the folders, the animations in one (f), one of those (g)
 """
 import io
 import json
@@ -137,6 +138,22 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
         return frame("Add fonts", BACK, upload("", ".ttf,.otf,.zip", "return ['fonts','']", "font",
                      "TrueType (.ttf) or OpenType (.otf) font files. You can also submit a ZIP file containing fonts in these formats."))
 
+    # ---------------- for the TurboDMD card maker ----------------
+    def copy(req):
+        cats = app.library.categories
+        if not req.has("f"):
+            return {"folders": [{"name": c, "count": len(cats[c])} for c in sorted(cats, key=str.lower) if cats[c]]}
+        name = req.arg("f")
+        root = os.path.join(app.media_dir, "gif", *([] if name == LOOSE else [name]))
+        files = {os.path.relpath(p, root).replace(os.sep, "/"): p for p in cats.get(name, [])}      # only what the library found
+        if not req.has("g"):
+            return {"files": sorted(files)}
+        try:
+            with open(files[req.arg("g")], "rb") as fh:
+                return ("raw", 200, fh.read(), "image/gif", {})
+        except (KeyError, OSError):
+            return ("raw", 404, "No such animation", "text/plain", {})
+
     # ---------------- Installed animations ----------------
     def delete_folder(name):
         root = os.path.realpath(os.path.join(app.media_dir, "gif"))
@@ -243,7 +260,7 @@ var d=q('#dir');if(d){d.onchange=function(){q('#newl').hidden=!!d.value};d.oncha
 
     return {
         "/files": (menu, False), "/files/add": (add, False), "/files/addfonts": (add_fonts, False), "/files/folders": (folders, False),
-        "/files/fonts": (fonts_page, False), "/files/font.png": (font_png, False),
+        "/files/fonts": (fonts_page, False), "/files/font.png": (font_png, False), "/files/copy": (copy, False),
     }
 
 

@@ -6,13 +6,10 @@ Copyright (C) 2026 Paul Rubens (Mfresh). Released under the GNU General Public L
 
 # Every release gets a new, higher version (major.minor.patch) and a
 # release-notes/vX.Y.Z.md file. Shown on the start-up screen and every web page.
-VERSION = "2.23.0"
+VERSION = "2.23.1"
 # What the Firmware update page lists under the version that is running: the "## Summary" of its
 # release notes, word for word (a test compares them), so the page needs no internet for it.
-WHATS_NEW = ("The logo appears light by light at power on",
-             "MintySoft logo at shut down and restart",
-             "Board address easier to read at start-up",
-             "One Status report with every setting")
+WHATS_NEW = ("Animations can be copied to a TurboDMD card",)
 APP_NAME = "TurboDMD Colour"
 # The name the update feed must carry, so a package for the other TurboDMD is refused.
 PRODUCT = "turbodmd-colour"
