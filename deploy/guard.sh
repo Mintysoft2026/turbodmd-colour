@@ -13,6 +13,9 @@ get() { sed -n "s/^$1=//p" "$TRIAL" | head -1; }
 version=$(get version); previous=$(get previous); starts=$(get starts)
 starts=$(( ${starts:-0} + 1 ))
 if [ "$starts" -ge 2 ] && [ -n "$previous" ] && [ -d "$ROOT/versions/$previous" ]; then
+  # an earlier version knows nothing of PLEASE WAIT on the panel: stop it first
+  touch /run/rpi2dmd-panel-taken 2>/dev/null
+  systemctl stop rpi2dmd-plus-wait.service 2>/dev/null
   ln -sfn "versions/$previous" "$ROOT/current.new" && mv -Tf "$ROOT/current.new" "$ROOT/current"
   [ -f "$ROOT/versions/$previous/deploy/guard.sh" ] && cp "$ROOT/versions/$previous/deploy/guard.sh" "$ROOT/guard.sh"
   # the earlier version's own service file too. It counts from the next start; an earlier version expects the

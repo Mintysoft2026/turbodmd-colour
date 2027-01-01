@@ -9,7 +9,7 @@ import shutil
 import threading
 import time
 
-from . import logo, startup, undissolve
+from . import logo, startup, undissolve, wait
 from .backend import make_backend
 from .eventlog import EventLog
 from .settings import Settings
@@ -40,6 +40,11 @@ class Early:
 
     def light(self, media_dir, simulate=False):
         """The logo on the panel. Light by light it goes on by itself, while the rest of the program is loaded."""
+        if not simulate:
+            wait.take_over()                # PLEASE WAIT goes
+            lit = wait.lit_at()
+            if lit:
+                startup.mark("first light", lit)
         backend = make_backend(self.settings, self.log, simulate)
         if not backend.ok:
             return                          # the app tries again when the system is ready

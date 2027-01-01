@@ -15,7 +15,7 @@ from . import VERSION
 from .system import read, run
 
 UNIT = "rpi2dmd-plus.service"
-STEPS = ("program loaded", "settings read", "panel ready", "first picture", "all loaded", "system ready", "animations listed", "time zone set",
+STEPS = ("first light", "program loaded", "settings read", "panel ready", "first picture", "all loaded", "system ready", "animations listed", "time zone set",
          "web pages ready", "network address")
 FIRST_LOOK_S, LOOK_AGAIN_S, GIVE_UP_S = 90, 20, 600
 SLOWEST = 15
@@ -23,10 +23,10 @@ SLOWEST = 15
 _marks = {}
 
 
-def mark(step):
-    """Called where a step ends. Only the first time counts."""
+def mark(step, at=None):
+    """Called where a step ends. Only the first time counts. at: when it was, if not now."""
     if step not in _marks:
-        _marks[step] = time.monotonic()
+        _marks[step] = time.monotonic() if at is None else at
 
 
 def boot_id():
@@ -134,7 +134,7 @@ class Times:
         else:
             L = ["Start-up: first picture %s s after Linux started (the seconds before that are not known)" % _n(first)]
         parts = [(name, d.get(k)) for name, k in (("Linux", "userspace"), ("our turn", "reached"), ("program", "began"))]
-        parts += [(s, d["steps"].get(s)) for s in STEPS[:8]]
+        parts += [(s, d["steps"].get(s)) for s in STEPS[:9] if s not in ("program loaded", "settings read")]
         L.append("Start-up steps: " + ", ".join("%s %s" % (name, _n(v)) for name, v in parts if v is not None))
         if d.get("slowest"):
             L.append("Start-up slowest: " + ", ".join(x.replace(".service", "") for x in d["slowest"][:5]))

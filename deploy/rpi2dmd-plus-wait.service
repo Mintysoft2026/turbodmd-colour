@@ -1,0 +1,21 @@
+# PLEASE WAIT on the panel until the logo is there (rpi2dmd_plus/wait.py). Nothing depends on it. It starts before the
+# card can be written to, and not at all with an earlier version that has no such program, or once the panel is in use.
+[Unit]
+Description=TurboDMD Colour PLEASE WAIT
+DefaultDependencies=no
+ConditionPathExists=/opt/rpi2dmd-plus/current/rpi2dmd_plus/wait.py
+ConditionPathExists=!/run/rpi2dmd-panel-taken
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/rpi2dmd-plus/current
+Environment=PYTHONPATH=/opt/rpi2dmd-plus/current PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/rpi2dmd-plus/venv/bin/python -m rpi2dmd_plus.wait
+Restart=no
+TimeoutStopSec=2
+Nice=-10
+
+[Install]
+WantedBy=sysinit.target
