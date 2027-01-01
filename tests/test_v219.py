@@ -143,7 +143,7 @@ def test_an_upgrade_only_adds_a_spotify_that_is_off(b):
     assert (s["feat_spotify"], s["spotify_id"], s["spotify_token"], s["spotify_at"]) == (False, "", "", 0)
     if b.up:
         old = json.load(open(SAVED))
-        assert {k for k, v in old.items() if s[k] != v} <= {"written_by", "feat_feed", "use_ha", "feat_mqtt"}
+        assert {k for k, v in old.items() if s[k] != v} <= {"splash_on", "splash_secs", "written_by", "feat_feed", "use_ha", "feat_mqtt"}
     p = b.page("/feeds/builtin")
     assert "<b>Spotify Now Playing</b><span class=\"\">Needs signing in</span>" in p and p.count('class="oo na" disabled>OFF') >= 1
     assert "Now Playing" not in b.page("/")

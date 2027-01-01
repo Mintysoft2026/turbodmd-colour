@@ -27,7 +27,7 @@ HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/bu
         "/feeds/source?src=h"]
 SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/settings/password",
             "/wifi/name", "/diag", "/diag/report", "/settings/tests", "/diag/system", "/settings/system",
-            "/settings/panel", "/settings/panel/more", "/settings/splash", "/settings/miniclock"]
+            "/settings/panel", "/settings/panel/more", "/settings/miniclock"]
 
 
 class Board:
@@ -107,7 +107,7 @@ def test_the_rows_of_each_menu(b):
     assert [r for r in home if r not in ("Change the board password", "Can't reach the board")] == ["Display order", "Feeds", "Display a message"]
     assert rows(b.page("/display")) == ["Display brightness", "Dark period"]
     assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
-                                           "Diagnostics", "Splash screen", "Board password"]
+                                           "Diagnostics", "Board password"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
     assert rows(b.page("/diag")) == ["Display tests", "Status report", "Display panel hardware", "System information", "Pause, restart or shut down"]
     assert rows(b.page("/wifi")) == ["Network", "Name on the network"]

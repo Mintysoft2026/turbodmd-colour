@@ -37,22 +37,15 @@ def page(title, body, active="", refresh=None, bare=False, one=False, heading=Tr
 
 
 FONT_NAMES = {"builtin:PressStart2P-Regular.ttf": "Arcade", "builtin:Silkscreen-Regular.ttf": "Silkscreen", "builtin:VT323-Regular.ttf": "Terminal"}
-SPLASH = {"settings": None}       # set by routes(): the splash screen reads its two settings from here
+SPLASH_MS = 3000       # how long the splash screen stays; the owner has no say in it
 
 
 def splash_html():
     """Black, the logo across nine tenths of the screen, "by MintySoft" and the version at the bottom.
-    Shown once each time the web app is opened, not again from page to page."""
-    st = SPLASH["settings"]
-    if st is None or not st["splash_on"]:
-        return ""
-    try:
-        ms = int(max(1.0, min(10.0, float(st["splash_secs"]))) * 1000)
-    except (TypeError, ValueError):
-        ms = 3000
+    Always shown, once each time the web app is opened, not again from page to page."""
     return ('<div id=splash><img src=/static/logo.webp?v=%s width=720 height=240 style="height:auto;aspect-ratio:3/1" alt=""><img class=by src=/static/by-mintysoft.webp?v=%s width=480 height=91 alt="by MintySoft"><div>Version %s</div></div>'
             '<script>(function(){var s=document.getElementById("splash");try{if(sessionStorage.getItem("splash")){s.remove();return}'
-            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, VERSION, VERSION, ms)
+            'sessionStorage.setItem("splash","1")}catch(e){}setTimeout(function(){s.remove()},%d)})()</script>') % (VERSION, VERSION, VERSION, SPLASH_MS)
 
 
 MANIFEST = {
@@ -153,7 +146,6 @@ def status_tag(e):
 
 def routes(app):
     s = app.settings
-    SPLASH["settings"] = s
 
     def form_bool(req, k):
         return req.form.get(k) == "1"

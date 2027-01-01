@@ -44,7 +44,7 @@ def buttons(b, path):
 def test_an_upgrade_keeps_everything(b):
     if b.up:
         old, s = json.load(open(SAVED_BY_2_10_0)), b.app.settings
-        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"written_by", "schema", "builtin_on", "feat_stocks", "stocks_indices", "stocks_shares",
+        assert {k for k in old if s.snapshot().get(k) != old[k]} <= {"splash_on", "splash_secs", "written_by", "schema", "builtin_on", "feat_stocks", "stocks_indices", "stocks_shares",
                                                                          "football_teams", "football_comps", "football_only", "football_goals"}
         assert s["ha_token"] == "old.token-123" and s["ha_on"] == ["sensor.hall"] and s["football_key"] == "old-football-key" and s["feat_football"] is True and s["football_on"] is False
 
@@ -56,7 +56,7 @@ def test_every_button_ends_up_as_the_page_asked(b):
         b.app.feed.update("lexus.r%d" % i, json.dumps({"label": "R%d" % i, "text": "1"}).encode())
     seen = set()
     for path in ("/feeds/builtin", "/feeds/connection?src=h", "/feeds/source?src=m", "/feeds/readings?src=m&g=lexus", "/mintyserver",
-                 "/settings/miniclock", "/settings/splash"):
+                 "/settings/miniclock"):
         for key, (action, back, st) in buttons(b, path).items():
             seen.add(key)
             first, other = ("0", "1") if st == "on" else ("1", "0")
@@ -67,7 +67,7 @@ def test_every_button_ends_up_as_the_page_asked(b):
             b.post(action, k=key, back=back)                                    # a page from before 2.10.1 only says "change"
             assert buttons(b, path)[key][2] == ("off" if st == "on" else "on"), key
             b.post(action, k=key, back=back)
-    assert {"b:weather", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock", "splash"} <= seen, seen
+    assert {"b:weather", "ha", "g:m:lexus", "i:m:lexus.r0", "mintyserver", "clock"} <= seen, seen
 
 
 def test_home_assistant_buttons(b):

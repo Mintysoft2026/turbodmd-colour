@@ -48,7 +48,7 @@ def test_an_upgrade_keeps_everything_but_the_clock_switch(b):
     old = json.load(open(SAVED_BY_2_8_0))
     assert old["clock_on"] is False
     for k in old:
-        if k not in ("clock_on", "builtin_on", "schema", "written_by", "feat_trains", "info_colours", "football_team") and not k.startswith("trains_"):
+        if k not in ("splash_on", "splash_secs", "clock_on", "builtin_on", "schema", "written_by", "feat_trains", "info_colours", "football_team") and not k.startswith("trains_"):
             assert s[k] == old[k], k
     assert "clock_on" not in Settings(s.path).snapshot()                             # and after a restart
 

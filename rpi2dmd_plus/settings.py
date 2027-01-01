@@ -107,11 +107,10 @@ DEFAULTS = {
     # 2.5.0: a reading the board has not met before arrives switched off. These are the ones it has met.
     "feed_items_seen": [],
     "feed_learn_until": 0,            # -1 = an upgraded board: the readings it already shows are learnt, not switched off
-    # --- messages from the web page (2.3.0): the choices last used, and the splash screen ---
+    # --- messages from the web page (2.3.0): the choices last used ---
     "msg_font": "arcade", "msg_size": "medium", "msg_colour": "white",
     "msg_hold_n": 30, "msg_hold_unit": "minutes",      # minutes, hours or forever
     "msg_as": "dmd", "msg_strategy": "column",         # 2.6.0: Send as DMD or Vestaboard, and the Vestaboard transition
-    "splash_on": True, "splash_secs": 3,
     "guest_scoreboard": False,
     "info_every_min": 2, "info_secs": 10,
     # feed settings
@@ -184,8 +183,10 @@ def _num(v):
         return 0
 
 
-# What 2.10.0 stored for the stock market feed and for choosing teams and competitions (both went in 2.10.1)
-GONE = ("feat_stocks", "stocks_indices", "stocks_shares", "football_comps", "football_teams", "football_only", "football_goals")
+# What 2.10.0 stored for the stock market feed and for choosing teams and competitions (both went in 2.10.1), and
+# the splash screen choices of 2.3.0 to 2.22.0 (it always shows now, for three seconds)
+GONE = ("feat_stocks", "stocks_indices", "stocks_shares", "football_comps", "football_teams", "football_only", "football_goals",
+        "splash_on", "splash_secs")
 
 
 class Settings:

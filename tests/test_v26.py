@@ -25,7 +25,7 @@ SAVED_BY_2_5_0 = os.path.join(HERE, "data", "settings-saved-by-2.5.0.json")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import feed_notes  # noqa: E402
 
-ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/splash", "/settings/tests", "/settings/system",
+ALL_PAGES = ["/", "/message", "/message/scheduled", "/settings", "/settings/tests", "/settings/system",
              "/display", "/display/clock", "/display/dark", "/feeds", "/feeds/builtin", "/feeds/setup", "/display/order",
              "/feeds/connection", "/feeds/source?src=m", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi",
              "/updates", "/diag", "/info", "/mintyserver"]

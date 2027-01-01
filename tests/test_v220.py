@@ -95,7 +95,7 @@ def test_an_upgrade_changes_nothing(b):
     s = b.app.settings.snapshot()
     if b.up:
         old = json.load(open(SAVED if b.app.settings["admin_password"] == "pauls-own-pass" else SAVED.replace("2.18.0", "2.21.0")))
-        assert all(s[k] == v for k, v in old.items() if k != "written_by")
+        assert all(s[k] == v for k, v in old.items() if k not in ("written_by", "splash_on", "splash_secs"))
     assert not gfx.custom(None) and not gfx.custom("red") and clockfonts.colour_name("fire") == "Fire"
 
 

@@ -11,7 +11,6 @@ from .pages import live_picture
 HOLD_NUMBERS = (1, 2, 3, 4, 5, 10, 15, 20, 30, 45)
 HOLD_UNITS = (("minutes", "minutes"), ("hours", "hours"), ("forever", "Until I change it"))
 CLOCK_SIZES = {"regular": "Regular", "large": "Large", "adaptive": "Adaptive"}
-SPLASH_SECONDS = (1, 2, 3, 4, 5, 8, 10)
 UNIT_S = {"minutes": 60, "hours": 3600}
 
 
@@ -397,8 +396,6 @@ mode()})()</script>""") % {
         rows += nav_row("link", "Wi-Fi settings", "Connected" if app.network_ok() else "Not connected", "/wifi")
         rows += nav_row("pulse", "Diagnostics", "Paused" if app.engine.paused else "No problems found" if not probs
                         else "%d thing%s to look at" % (probs, "" if probs == 1 else "s"), "/diag")
-        rows += nav_row("star", "Splash screen", "%d second%s" % (int(s["splash_secs"]), "" if int(s["splash_secs"]) == 1 else "s")
-                        if s["splash_on"] else "Off", "/settings/splash")
         starting = s["admin_password"] in STARTING_PASSWORDS
         rows += nav_row("lock", "Board password", "Still the starting one" if starting else "Set", "/settings/password", "st-bad" if starting else "")
         return frame("Settings", None, '<div class="stack eight">%s</div>' % rows, "/settings")
@@ -431,24 +428,11 @@ mode()})()</script>""") % {
             colour_drop("mini_clock_colour", "Mini clock colour", s["mini_clock_colour"], ["size"]))
         return frame("Mini clock setup", ("/settings", "Settings"), body, "/settings", heading=False)
 
-    def splash(req):
-        if req.method == "POST":
-            if req.form.get("k") == "splash":
-                if not already(req, bool(s["splash_on"])):
-                    s.update({"splash_on": not s["splash_on"]})
-            else:
-                s.update({"splash_secs": _int(req.form.get("splash_secs"), 3, 1, 10)})
-            return ("redirect", "/settings/splash")
-        body = ('<div class=stack>%s</div><form method=post action=/settings/splash class=f><label><span>Seconds</span>%s</label>'
-                '<div class=actbar><button class="send sv">Save</button></div></form>') % (
-            switch_row("Splash screen", "/settings/splash", "splash", bool(s["splash_on"]), "/settings/splash"),
-            sel("splash_secs", [(v, str(v)) for v in SPLASH_SECONDS], int(s["splash_secs"])))
-        return frame("Splash screen", ("/settings", "Settings"), body, "/settings")
-
     return {
         "/": (home, False), "/api/playing": (api_playing, False), "/what": (lambda req: ("redirect", "/display/order"), False),      # What to display, gone in 2.8.0
         "/message": (message, False), "/message/send": (message_send, False), "/message/preview.png": (message_preview, False),
         "/message/scheduled": (scheduled, False), "/message/cancel": (message_cancel, False),
         "/playing": (playing_action, False), "/football": (football_action, False),
-        "/settings": (settings_menu, False), "/settings/splash": (splash, False), "/settings/miniclock": (miniclock, False),
+        "/settings": (settings_menu, False), "/settings/miniclock": (miniclock, False),
+        "/settings/splash": (lambda req: ("redirect", "/settings"), False),      # its page in 2.3.0 to 2.22.0
     }
