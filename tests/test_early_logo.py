@@ -107,7 +107,7 @@ def test_the_undissolve_is_first_and_plays_once(dirs, tmp_path, monkeypatch):
         e.whole_at = time.monotonic() - ago
         app.engine.show_startup(appear=app.switched_on, logo_ms=app.logo_left())
         sc = app.engine.startup
-        assert sc.before == 0 and left - 200 <= sc.logo_ms <= left and sc.length_ms == sc.logo_ms + 10000
+        assert sc.before == 0 and left - 200 <= sc.logo_ms <= left and sc.length_ms == sc.logo_ms + 6500
         assert (sc.frame(0).tobytes() == whole.tobytes()) is (left > 0)
         assert sc.frame(sc.logo_ms).tobytes() != whole.tobytes()
     again = early.Early(dirs[0])                                                 # only the app restarts: no undissolve

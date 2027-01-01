@@ -297,12 +297,12 @@ class IpScreen(Screen):
 
 
 class StartupScreen(IpScreen):
-    """The logo for 5 seconds, then the information for 10 seconds. When the board was switched on, the logo first
+    """The logo for 5 seconds, then the information for 6.5 seconds. When the board was switched on, the logo first
     appears light by light (undissolve.py). logo_ms: how much longer the logo stays, when it has been there for a while
     already (early.py)."""
     name = "start-up screen"
     SPLASH_MS = 5000
-    INFO_MS = 10000
+    INFO_MS = 6500
     length_ms = SPLASH_MS + INFO_MS
 
     def __init__(self, app, appear=False, logo_ms=None):

@@ -61,7 +61,7 @@ def test_the_picture(pi):
     pi("one")
     e, sc = pi.app.engine, pi.app.engine.startup
     whole, was = lit(sc.logo), set()
-    assert sc.length_ms == 21000 and not lit(sc.frame(0))
+    assert sc.length_ms == 17500 and not lit(sc.frame(0))
     for ms, share in ((1500, .25), (3000, .5), (4500, .75), (5999, 1)):
         now = lit(sc.frame(ms))
         assert was < now <= whole and abs(len(now) / len(whole) - share) < .01
@@ -69,13 +69,13 @@ def test_the_picture(pi):
     for ms in (6000, 10999):
         assert sc.frame(ms).tobytes() == sc.logo.tobytes()
     assert sc.frame(11001).tobytes() == screens.IpScreen(pi.app).frame(0).tobytes()
-    assert not sc.done(20999) and sc.done(21000)
+    assert not sc.done(17499) and sc.done(17500)
     assert e.render()[1]                         # seen in the dark period too
 
 
 def test_without_it_nothing_changed(pi):
     sc = screens.StartupScreen(pi.app if hasattr(pi, "app") else (pi("one"), pi.app)[1])
-    assert sc.length_ms == 15000 and sc.frame(0).tobytes() == sc.logo.tobytes()
+    assert sc.length_ms == 11500 and sc.frame(0).tobytes() == sc.logo.tobytes()
 
 
 def test_no_logo_file(pi, monkeypatch):
