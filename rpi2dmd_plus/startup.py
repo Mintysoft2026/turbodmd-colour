@@ -15,7 +15,7 @@ from . import VERSION
 from .system import read, run
 
 UNIT = "rpi2dmd-plus.service"
-STEPS = ("program loaded", "settings read", "animations listed", "time zone set", "panel ready", "first picture",
+STEPS = ("program loaded", "settings read", "panel ready", "first picture", "all loaded", "system ready", "animations listed", "time zone set",
          "web pages ready", "network address")
 FIRST_LOOK_S, LOOK_AGAIN_S, GIVE_UP_S = 90, 20, 600
 SLOWEST = 15
@@ -134,7 +134,7 @@ class Times:
         else:
             L = ["Start-up: first picture %s s after Linux started (the seconds before that are not known)" % _n(first)]
         parts = [(name, d.get(k)) for name, k in (("Linux", "userspace"), ("our turn", "reached"), ("program", "began"))]
-        parts += [(s, d["steps"].get(s)) for s in STEPS[:6]]
+        parts += [(s, d["steps"].get(s)) for s in STEPS[:8]]
         L.append("Start-up steps: " + ", ".join("%s %s" % (name, _n(v)) for name, v in parts if v is not None))
         if d.get("slowest"):
             L.append("Start-up slowest: " + ", ".join(x.replace(".service", "") for x in d["slowest"][:5]))

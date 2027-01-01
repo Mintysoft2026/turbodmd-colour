@@ -3,11 +3,11 @@ import os
 import threading
 import time
 
-from . import APP_NAME, VERSION, messages, note, startup, system, undissolve
+from . import APP_NAME, VERSION, messages, note, startup, system
 from .backend import make_backend
 from .brightness import Brightness
+from .early import Early, keep_logo
 from .engine import Engine
-from .eventlog import EventLog
 from .live import Live
 from .media import Library
 from .migrate import import_once
@@ -16,23 +16,19 @@ from .broker import Broker
 from .ha import HomeAssistant
 from .scoreboard import Scoreboard
 from .sessions import Sessions
-from .settings import Settings
 from .timers import Timers
 from .updates import Updater
 from .webuse import WebUse
 from .wifi import Wifi
 
 class App:
-    def __init__(self, state_dir, media_dir, simulate=False, web_port=80, api_port=7000, root="/opt/rpi2dmd-plus"):
+    def __init__(self, state_dir, media_dir, simulate=False, web_port=80, api_port=7000, root="/opt/rpi2dmd-plus", early=None):
         self.started = time.time()
         self.state_dir = state_dir
         self.media_dir = media_dir
         os.makedirs(state_dir, exist_ok=True)
-        # settings.json is only there once something was changed, the log from the first run on
-        first_run = not any(os.path.exists(os.path.join(state_dir, f)) for f in ("settings.json", "events.log"))
-        self.log = EventLog(os.path.join(state_dir, "events.log"))
-        self.switched_on = undissolve.wanted(state_dir, first_run)
-        self.settings = Settings(os.path.join(state_dir, "settings.json"))
+        early = early or Early(state_dir)                     # its logo is on the panel already (early.py), or there was none
+        self.log, self.settings, self.switched_on = early.log, early.settings, early.appear
         self.sessions = Sessions(os.path.join(state_dir, "sessions.json"))
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
         for note_ in self.settings.migrated:
@@ -45,7 +41,8 @@ class App:
             system.set_timezone(self.settings["timezone"])
         self.bright = Brightness(self.settings)
         startup.mark("time zone set")
-        self.backend = make_backend(self.settings, self.log, simulate)
+        self.backend = early.backend or make_backend(self.settings, self.log, simulate)
+        keep_logo(state_dir, media_dir)
         startup.mark("panel ready")
         self.size = self.backend.size
         self.scores = Scoreboard(os.path.join(state_dir, "scores.json"), self.changed)

@@ -9,7 +9,7 @@ import urllib.request
 
 import pytest
 
-from rpi2dmd_plus import VERSION, screens, system
+from rpi2dmd_plus import logo, VERSION, screens, system
 from rpi2dmd_plus.app import App
 from rpi2dmd_plus.web import server
 from test_v26 import free_port
@@ -56,7 +56,7 @@ def test_logos_keep_their_addresses(b):
 def test_it_runs_with_the_logos_taken_out(b, tmp_path, monkeypatch):
     """What NOTICE.txt promises to anyone who shares a changed version."""
     monkeypatch.setattr(server, "BRANDING", str(tmp_path / "none"))
-    monkeypatch.setattr(screens, "SPLASH", str(tmp_path / "none" / "splash.png"))
+    monkeypatch.setattr(logo, "SPLASH", str(tmp_path / "none" / "splash.png"))
     assert "Display order" in b.page("/") and screens.splash_image((128, 32)) is None
 
 

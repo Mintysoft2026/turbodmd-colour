@@ -10,7 +10,7 @@ import sys
 import time
 
 from . import APP_NAME, VERSION, startup
-from .app import App
+from .early import Early, wait_for_system
 
 
 def main(argv=None):
@@ -25,17 +25,29 @@ def main(argv=None):
     a = p.parse_args(argv)
     startup.mark("program loaded")
     web_port = a.web_port or (8080 if a.simulate else 80)
-    app = App(a.state_dir, a.media_dir, simulate=a.simulate, web_port=web_port, api_port=a.api_port, root=a.root)
+    early = Early(a.state_dir)
+    app = None
 
     def stop(*_):
-        app.log.add("Stopping")
-        app.engine.stop()
-        time.sleep(0.2)
-        app.backend.close()
+        early.log.add("Stopping")
+        if app:
+            app.engine.stop()
+            time.sleep(0.2)
+            app.backend.close()
+        else:
+            early.close()
         sys.exit(0)
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    early.light(a.media_dir, a.simulate)
+    from .app import App                # slow on a Raspberry Pi: the logo is on the panel meanwhile
+    startup.mark("all loaded")
+    if not a.simulate and not wait_for_system():
+        early.log.add("The system took too long to start: carrying on without waiting for it")
+    startup.mark("system ready")
+    early.finish()
+    app = App(a.state_dir, a.media_dir, simulate=a.simulate, web_port=web_port, api_port=a.api_port, root=a.root, early=early)
     app.start()
     while True:
         time.sleep(3600)

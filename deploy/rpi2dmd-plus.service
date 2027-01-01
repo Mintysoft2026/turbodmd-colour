@@ -1,6 +1,12 @@
 [Unit]
 Description=TurboDMD Colour LED display
-After=network.target time-sync.target
+# As early as the card can be written to, so the logo is up quickly. The program itself waits for the
+# network and the clock before it does anything else (rpi2dmd_plus/early.py).
+DefaultDependencies=no
+After=systemd-remount-fs.service
+RequiresMountsFor=/opt/rpi2dmd-plus /var/lib/rpi2dmd-plus
+Conflicts=shutdown.target
+Before=shutdown.target
 StartLimitIntervalSec=0
 
 [Service]
