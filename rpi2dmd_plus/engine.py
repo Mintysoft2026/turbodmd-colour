@@ -1,7 +1,7 @@
 """The display engine: decides what owns the panel and draws it, about 30 times a second.
 
 Who owns the screen, highest first (Runboard rules, plus the RPI2DMD extras):
-  update progress > panel test > timer alarm > Wi-Fi setup > start-up screen > paused >
+  shutting down or restarting > update progress > panel test > timer alarm > Wi-Fi setup > start-up screen > paused >
   requested animation > message pop-up over a game/timer > scoreboard > running timer >
   message (Note) > feeds > the normal loop (weather, GIF, clock, date as in the old app).
 """
@@ -33,6 +33,7 @@ class Engine:
         self.hold_until = 0.0               # 0 = held forever (when note_mode)
         self.popup_until = 0.0
         # other owners
+        self.goodbye = None                 # the last picture before Shut down or Restart (goodbye.py)
         self.progress = None
         self.test = None
         self.setup = None
@@ -106,6 +107,8 @@ class Engine:
     def _owner(self, now):
         """The screen that owns the panel now, and whether it stays visible on a dark schedule."""
         app = self.app
+        if self.goodbye:
+            return self.goodbye, True
         if self.progress:
             return self.progress, True
         if self.test and not self.test.done((now - self.test.t0) * 1000):

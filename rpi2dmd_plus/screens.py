@@ -261,13 +261,18 @@ def splash_image(size, media_dir=None):
             im = Image.open(p).convert("RGB")
         except OSError:
             continue
-        if im.size != tuple(size):
-            im.thumbnail(size, Image.LANCZOS)
-            bg = Image.new("RGB", size)
-            bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
-            im = bg
-        return im
+        return fitted(im, size)
     return None
+
+
+def fitted(im, size):
+    """A logo on a panel of another size: made smaller if it must be, and in the middle."""
+    if im.size == tuple(size):
+        return im
+    im.thumbnail(size, Image.LANCZOS)
+    bg = Image.new("RGB", size)
+    bg.paste(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
+    return bg
 
 
 class IpScreen(Screen):

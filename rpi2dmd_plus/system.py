@@ -181,11 +181,11 @@ def timezones():
 
 
 def reboot():
-    run(["systemctl", "reboot"])
+    return run(["systemctl", "reboot"])[0]
 
 
 def shutdown():
-    run(["systemctl", "poweroff"])
+    return run(["systemctl", "poweroff"])[0]
 
 
 SWITCH = "/usr/local/sbin/rpi2dmd-switch"

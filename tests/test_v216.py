@@ -61,7 +61,7 @@ def test_it_runs_with_the_logos_taken_out(b, tmp_path, monkeypatch):
 
 
 def test_every_logo_is_in_the_folder_with_the_notice():
-    assert set(os.listdir(server.BRANDING)) == LOGOS | {"splash.png", "NOTICE.txt"}
+    assert set(os.listdir(server.BRANDING)) == LOGOS | {"splash.png", "mintysoft-panel.png", "NOTICE.txt"}
     pictures = {f for d, _, fs in os.walk(os.path.join(ROOT, "rpi2dmd_plus")) for f in fs
                 if f.endswith((".png", ".webp", ".svg", ".jpg")) and "branding" not in d}
     assert not pictures

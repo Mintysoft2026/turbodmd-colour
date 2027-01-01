@@ -12,6 +12,7 @@ Making a changed version to share:
       by-mintysoft.webp    the splash screen (480 x 91)
       icon*.png            home-screen icons for phones
       splash.png           start-up picture on the LED panel (128 x 32)
+      mintysoft-panel.png  the LED panel's last picture before Shut down or Restart (128 x 32)
  2. Change APP_NAME, PRODUCT and DEFAULT_HOSTNAME in rpi2dmd_plus/__init__.py, then search the
     source for "TurboDMD" and "MintySoft" and change what people can see.
  3. Use your own update address and signing key, and your own check-in address or none.

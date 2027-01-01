@@ -5,7 +5,7 @@ import json
 import os
 import threading
 
-from .. import APP_NAME, VERSION, WHATS_NEW, system
+from .. import APP_NAME, VERSION, WHATS_NEW, goodbye, system
 from ..diagnostics import SUPPORT_EMAIL
 from ..brightness import LEVELS, TIMES, fmt_hhmm, parse_hhmm
 
@@ -206,9 +206,9 @@ def routes(app):
                 app.engine.set_paused(False)
             elif do in ("reboot", "shutdown"):
                 app.log.add("%s from the web page" % do.capitalize())
-                threading.Timer(1.5, system.reboot if do == "reboot" else system.shutdown).start()
+                goodbye.then(app, do)
                 return page("Bye for now", "<p>%s. This page can be closed.</p>" % (
-                    "Restarting: back in about a minute" if do == "reboot" else "Shutting down: wait 20 seconds before switching off"))
+                    "Restarting: back in about a minute" if do == "reboot" else "Shutting down: wait 30 seconds before switching off"))
         return ("redirect", back)
 
     # ---------------- Board setup (Settings): brightness and the dark period ----------------
