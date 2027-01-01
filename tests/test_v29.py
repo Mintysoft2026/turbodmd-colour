@@ -60,7 +60,7 @@ def test_the_clock_always_shows_when_it_is_in_the_list(b):
     b.app.settings.update({"order": [["minty", 45]], "feat_feed": True})              # listed, but nothing to show
     e.order_changed()
     assert isinstance(e._next_step(0), screens.ClockScreen)
-    assert "Show clock" not in b.page("/display/clock") and "clock_on" not in b.page("/diag/readout")
+    assert "Show clock" not in b.page("/display/clock") and "clock_on" not in b.page("/diag/report")
     b.post("/action", a="switch", k="clock_on", v="0")                               # an old page's switch does nothing
     assert "clock_on" not in b.app.settings.snapshot()
 

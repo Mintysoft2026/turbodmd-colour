@@ -3,8 +3,7 @@
   /diag               the menu
   /settings/tests     the display tests: pick one, see what it should look like, start it
   /diag/system        what the board is made of, and the versions of what it runs
-  /diag/report        problems found, and the report to send, download or copy
-  /diag/export        Export all settings: every setting, no passwords or keys, to copy or send to support
+  /diag/report        problems found, and the report (with every setting, no passwords or keys) to send, download or copy
   /settings/system    pause, restart, shut down
   /revert             linked from nowhere (the website's help gives the address): go back to the
                       previous version, or to the original software on a card that still has it
@@ -43,7 +42,6 @@ def routes(app, page, esc):
                         "/diag/report", "st-bad" if n else "")
         rows += nav_row("chip", "Display panel hardware", panel_summary(s), "/settings/panel")
         rows += nav_row("server", "System information", "", "/diag/system")
-        rows += nav_row("cog", "Export all settings", "", "/diag/export")
         rows += nav_row("power", "Pause, restart or shut down", "Paused" if app.engine.paused else "", "/settings/system")
         return frame("Diagnostics", ("/settings", "Settings"), "<style>@media(max-height:620px){.stack .srow{min-height:50px;padding:3px 0}}</style><div class=stack>%s</div>" % rows)
 
@@ -123,38 +121,26 @@ tt.onchange=show;show();if(run)setInterval(show,250)})()</script>""" % (run, lef
         return frame("System information", DIAG, "<style>.sysi .kv{padding:clamp(1px,calc((100dvh - 540px)/24),9px) 0;line-height:1.35;font-size:14px}"
                      "@media(min-width:700px){.sysi .kv{padding:3px 0}}@media(max-height:620px){.sysi .kv{font-size:12.5px;line-height:1.25}}</style><div class=sysi>%s</div>" % rows)
 
-    # ---------------- status report and export all settings ----------------
-    # a wide screen has a taller logo: the box stops above the button at the foot
-    WIDE = "<style>@media(min-width:600px){.rpage{height:calc(100dvh - 445px)}}</style>"
-    COPY = '<button class=alt type=button onclick="rep.select();document.execCommand(\'copy\')">Copy</button>'
-
+    # ---------------- status report (with every setting at the end of it) ----------------
     def report(req):
+        """The box has everything. The email, which can't be long, has the problems, the main readings and the changed settings."""
         probs = diagnostics.problems(app)
         top = "<p class=ok><b>No problems found</b></p>" if not probs else \
             "<ul class='problems plist'>%s</ul>" % "".join("<li>%s</li>" % esc(p) for p in probs)
-        mail = "mailto:%s?subject=" % diagnostics.SUPPORT_EMAIL
-        body = """<div class=rpage>%s<textarea id=rep class=mono readonly>%s</textarea>
-<div class=row><a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download</a>%s</div></div>
-<div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>
-<script>var rep=document.getElementById("rep");function sendRep(){var t=rep.value;if(t.length>1700){var i=t.indexOf('Recent events');var ev=i>0?t.substring(i):'';
-t=(i>0?t.substring(0,i):t).substring(0,1100)+'\\n'+ev.substring(Math.max(0,ev.length-550))+'\\n(shortened: Download has the full text)'}
-location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+t)}</script>""" % (
-            top, esc(diagnostics.report(app)), COPY, mail, json.dumps(diagnostics.email_subject()).replace("<", "\\u003c"))
-        return frame("Status report", DIAG, WIDE + body)
+        # a wide screen has a taller logo: the box stops above the button at the foot
+        body = """<style>.rnote{font-size:13px;line-height:1.35;flex:none}@media(max-height:640px){.rnote{font-size:12px;line-height:1.25}.rpage .plist{max-height:25%%}}
+@media(min-width:600px){.rpage{height:calc(100dvh - 445px)}}</style><div class=rpage>%s<textarea id=rep class=mono readonly aria-label="Status report">%s</textarea>
+<div class="dim rnote">Your Wi-Fi, board and broker passwords and your private keys are hidden. Your Wi-Fi name and location are included.</div>
+<div class=row><a class="btn alt" href=/diag.txt download=turbodmd-colour-report.txt>Download</a><button class=alt type=button onclick="rep.select();document.execCommand('copy')">Copy</button></div></div>
+<textarea id=short hidden readonly>%s</textarea><div class=actbar><button class=send type=button onclick=sendRep()>Send report by email</button></div>
+<script>var rep=document.getElementById("rep");function sendRep(){location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- report ----\\n'+document.getElementById("short").value)}</script>""" % (
+            top, esc(diagnostics.report(app)), esc(diagnostics.email_report(app, probs)), diagnostics.SUPPORT_EMAIL,
+            json.dumps(diagnostics.email_subject()).replace("<", "\\u003c"))
+        return frame("Status report", DIAG, body)
 
     def diag_txt(req):
         return ("raw", 200, diagnostics.report(app), "text/plain; charset=utf-8",
                 {"Content-Disposition": "attachment; filename=turbodmd-colour-report.txt"})
-
-    def export(req):
-        """The box has every setting. The email, which can't be long, has the ones that were changed."""
-        body = """<div class=rpage><p>Your Wi-Fi, board and broker passwords and your private keys are hidden. The email includes your Wi-Fi name and location.</p>
-<textarea id=rep class=mono readonly aria-label="All settings">%s</textarea><div class=row>%s</div></div><textarea id=chg hidden readonly>%s</textarea>
-<div class=actbar><button class=send type=button onclick=sendSet() style="font-size:min(17px,4.4vw)">Send to %s</button></div>
-<script>var rep=document.getElementById("rep");function sendSet(){location.href='mailto:%s?subject='+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe the problem:\\n\\n\\n\\n---- settings ----\\n'+document.getElementById("chg").value)}</script>""" % (
-            esc(diagnostics.export_settings(app)), COPY, esc(diagnostics.export_settings(app, email=True)), diagnostics.SUPPORT_EMAIL, diagnostics.SUPPORT_EMAIL,
-            json.dumps(diagnostics.email_subject() + " settings").replace("<", "\\u003c"))
-        return frame("Export all settings", DIAG, WIDE + body)
 
     # ---------------- pause, restart, shut down ----------------
     def system_page(req):
@@ -200,6 +186,6 @@ location.href='%s'+encodeURIComponent(%s)+'&body='+encodeURIComponent('Describe 
                 "<li>Type the Raspberry Pi password (user pi)</li>"
                 "<li>Type<br><code>sudo bash /boot/*-switch.sh plus</code></li></ol>") % (ip, ip)
 
-    return {"/diag": (menu, False), "/diag/report": (report, False), "/diag/export": (export, False), "/diag/readout": (lambda req: ("redirect", "/diag/export"), False), "/diag.txt": (diag_txt, False),
+    return {"/diag": (menu, False), "/diag/report": (report, False), "/diag/export": (lambda req: ("redirect", "/diag/report"), False), "/diag/readout": (lambda req: ("redirect", "/diag/report"), False), "/diag.txt": (diag_txt, False),
             "/settings/tests": (tests, False), "/settings/tests/picture": (tests_picture, False), "/diag/system": (sysinfo, False), "/settings/system": (system_page, False), "/revert": (revert, False),
             "/old-system": (lambda req: ("redirect", "/revert"), False)}      # its address in 2.8.0

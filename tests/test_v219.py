@@ -426,7 +426,7 @@ def test_the_sign_in_is_never_shown(b, sp):
     sign_in(b, sp)
     b.app.settings.update({"spotify_token": "SECRET-TOKEN"})
     b.app.log.add("SECRET-TOKEN")
-    for t in (b.page(S), b.page("/diag/export"), diagnostics.export_settings(b.app), diagnostics.export_settings(b.app, email=True), diagnostics.report(b.app) if hasattr(diagnostics, "report") else b.page("/diag/report")):
+    for t in (b.page(S), b.page("/diag/report"), diagnostics.report(b.app), diagnostics.email_report(b.app, [])):
         assert "SECRET-TOKEN" not in t
     assert DEFAULTS["feat_spotify"] is False
 

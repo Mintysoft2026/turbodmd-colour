@@ -94,11 +94,14 @@ def system_information(app):
 
 # Kept by the board for itself: in the whole list, but of no use in an email
 BOOKKEEPING = {"schema", "written_by", "feed_items_seen", "feed_learn_until", "urgent_done", "hostname_apply"}
-EMAIL_VALUE, EMAIL_LIST = 150, 1500      # characters: some email apps cut a long message short
+EMAIL_VALUE, EMAIL_PROBLEMS, EMAIL_ALL = 150, 500, 1700      # characters: some email apps cut a long message short
+# The lines of the report that go in the email
+EMAIL_LINES = ("Board ID", "Version", "Pi", "Pi up for", "App restarts since boot", "CPU temperature", "Power/heat flags", "SD card space",
+               "Memory", "Wi-Fi", "Panel", "Animations", "Home Assistant", "Mintyserver connection", "Last update check")
 
 
 def _shown(key, value):
-    """A setting as Export all settings shows it: no password, no key, and no part of an address that could hold one."""
+    """A setting as the Status report shows it: no password, no key, and no part of an address that could hold one."""
     if key in SECRET_KEYS or (key not in DEFAULTS and re.search(r"pass|key|token|secret", key, re.I)):
         return "(set, hidden)" if value else "(not set)"
     if not isinstance(value, str):
@@ -110,13 +113,11 @@ def _shown(key, value):
     return value or "(empty)"
 
 
-def export_settings(app, email=False):
-    """Export all settings: one line for each. The email has only those that are not as they came, and stays short."""
+def export_settings(app, room=None):
+    """Every setting, one line for each. With room (for the email): only those that are not as they came, in that many characters."""
     d = app.settings.snapshot()
-    ssid = app.webuse.readings.recent()["wifi"][0]
-    L = ["%s settings" % APP_NAME, "Board ID: %s" % system.board_id(), "Version: v%s" % VERSION, "Wi-Fi name: %s" % (ssid or "(not on Wi-Fi)"), ""]
-    if email:
-        L.append("Settings that have been changed:")
+    email = room is not None
+    L = ["Settings that have been changed:" if email else "All settings:"]
     size, left_out = 0, 0
     for k in sorted(d):
         if email and (k in BOOKKEEPING or d[k] == DEFAULTS.get(k)):
@@ -125,19 +126,41 @@ def export_settings(app, email=False):
         if email and len(v) > EMAIL_VALUE:
             v = v[:EMAIL_VALUE] + "... (shortened)"
         line = "%s: %s" % (k, v)
-        if email and size + len(line) > EMAIL_LIST:
+        if email and size + len(line) > room:
             left_out += 1
             continue
         size += len(line) + 1
         L.append(line)
-    if email and not size:
+    if email and not size and not left_out:
         L.append("(none)")
     if left_out:
-        L.append("(%d more left out: Copy on the page has the full list)" % left_out)
+        L.append("(%d more left out)" % left_out)
     return "\n".join(L) + "\n"
 
 
 def report(app):
+    """The whole Status report: how the board is doing, what happened lately, then every setting."""
+    return status(app) + "\n\n" + export_settings(app)
+
+
+def email_report(app, probs):
+    """The report cut down for an email: the problems, the main readings, and as many of the changed settings as fit."""
+    L, size = [], 0
+    for p in probs:
+        if size + len(p) > EMAIL_PROBLEMS:
+            L.append("- (more on the page)")
+            break
+        size += len(p)
+        L.append("- " + p)
+    text = _no_secrets(app, "\n".join(["Problems found:"] + L if L else ["No problems found"])) + "\n\n"
+    for line in status(app).split("\n\nRecent events")[0].splitlines():
+        if line.split(":")[0].split(",")[0] in EMAIL_LINES:
+            text += line[:EMAIL_VALUE] + "\n"
+    end = "\n(This is a short version. Download on the Status report page has everything.)\n"
+    return text + "\n" + export_settings(app, max(0, EMAIL_ALL - len(text) - len(end) - 60)) + end
+
+
+def status(app):
     s = app.settings
     L = []
     add = L.append
@@ -192,8 +215,13 @@ def report(app):
     add("")
     add("Recent events (newest last):")
     L += app.log.lines(60)
-    text = "\n".join(L)
-    # belt and braces: no secret may ever appear in a report
+    return _no_secrets(app, "\n".join(L))
+
+
+def _no_secrets(app, text):
+    """Belt and braces: no secret may ever appear in a report. (Not for the list of settings, which hides them itself:
+    a password that is also an ordinary word would show as a gap there.)"""
+    s = app.settings
     for k in sorted(SECRET_KEYS):
         v = s[k]
         if v and len(str(v)) >= 4 and v not in STARTING_PASSWORDS:      # a starting password is no secret (and is part of the product's name)

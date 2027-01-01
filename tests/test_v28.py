@@ -26,7 +26,7 @@ SAVED_BY_2_7_0 = os.path.join(HERE, "data", "settings-saved-by-2.7.0.json")
 HOME = ["/message", "/message/scheduled", "/display/order", "/feeds", "/feeds/builtin",
         "/feeds/source?src=h"]
 SETTINGS = ["/display", "/display/clock", "/files", "/files/add", "/files/addfonts", "/files/folders", "/files/fonts", "/wifi", "/wifi/network", "/settings/password",
-            "/wifi/name", "/diag", "/diag/report", "/diag/export", "/settings/tests", "/diag/system", "/settings/system",
+            "/wifi/name", "/diag", "/diag/report", "/settings/tests", "/diag/system", "/settings/system",
             "/settings/panel", "/settings/panel/more", "/settings/splash", "/settings/miniclock"]
 
 
@@ -109,7 +109,7 @@ def test_the_rows_of_each_menu(b):
     assert rows(b.page("/settings")) == ["Clock setup", "Mini clock setup", "Board setup", "Animation and font manager", "Wi-Fi settings",
                                            "Diagnostics", "Splash screen", "Board password"]
     assert rows(b.page("/files")) == ["Add animations", "Add fonts", "Installed animations", "Installed fonts"]
-    assert rows(b.page("/diag")) == ["Display tests", "Status report", "Display panel hardware", "System information", "Export all settings", "Pause, restart or shut down"]
+    assert rows(b.page("/diag")) == ["Display tests", "Status report", "Display panel hardware", "System information", "Pause, restart or shut down"]
     assert rows(b.page("/wifi")) == ["Network", "Name on the network"]
 
 

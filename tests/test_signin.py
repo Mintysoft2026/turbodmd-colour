@@ -91,7 +91,7 @@ def test_keep_me_signed_in(board):
     code, _, body = call(port, "GET", "/wifi", cookie=tok)
     assert code == 200 and "Sign out" not in body and "<nav>" in body
     code, _, body = call(port, "GET", "/diag", cookie=tok)        # 2.13.0: Sign out is with the board password
-    assert code == 200 and "Sign out" not in body and ">Export all settings<" in body
+    assert code == 200 and "Sign out" not in body and ">Status report<" in body
     code, _, body = call(port, "GET", "/settings/password", cookie=tok)
     assert code == 200 and ">Sign out</button>" in body and "action=/logout" in body
     assert call(port, "GET", "/", cookie="0" * 32)[0] == 303

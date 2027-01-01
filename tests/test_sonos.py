@@ -334,7 +334,7 @@ def test_the_sign_in_is_never_shown(b, so):
     turn_on(b, so)
     b.app.settings.update({"sonos_token": "SECRET-TOKEN"})
     b.app.log.add("SECRET-TOKEN " + SECRET)
-    for t in (b.page(S), b.page("/diag/export"), b.page("/diag/report"), diagnostics.export_settings(b.app), diagnostics.export_settings(b.app, email=True)):
+    for t in (b.page(S), b.page("/diag/report"), diagnostics.report(b.app), diagnostics.email_report(b.app, [])):
         assert "SECRET-TOKEN" not in t and SECRET not in t
 
 

@@ -151,7 +151,7 @@ def test_fonts_page_pictures_and_delete(board):
 def test_readout_is_on_diagnostics_and_sign_out_with_the_board_password(board):
     app, base, _up = board
     diag = page(base, "/diag")
-    assert "<b>Export all settings</b>" in diag and "/diag/export" in diag and "action=/logout" in page(base, "/settings/password")      # 2.13.0: Sign out moved
+    assert "<b>Status report</b>" in diag and "/diag/report" in diag and "action=/logout" in page(base, "/settings/password")      # 2.13.0: Sign out moved
     for p in ("/", "/display", "/feeds", "/files", "/files/add", "/files/folders", "/files/fonts", "/wifi", "/updates", "/info", "/settings"):
         body = page(base, p)
         assert "Sign out" not in body and "config.txt" not in body, p
