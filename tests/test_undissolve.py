@@ -61,15 +61,15 @@ def test_the_picture(pi):
     pi("one")
     e, sc = pi.app.engine, pi.app.engine.startup
     whole, was = lit(sc.logo), set()
-    assert sc.length_ms == 18000 and not lit(sc.frame(0))
-    for ms, share in ((750, .25), (1500, .5), (2250, .75), (2999, 1)):
+    assert sc.length_ms == 21000 and not lit(sc.frame(0))
+    for ms, share in ((1500, .25), (3000, .5), (4500, .75), (5999, 1)):
         now = lit(sc.frame(ms))
         assert was < now <= whole and abs(len(now) / len(whole) - share) < .01
         was = now
-    for ms in (3000, 7999):
+    for ms in (6000, 10999):
         assert sc.frame(ms).tobytes() == sc.logo.tobytes()
-    assert sc.frame(8001).tobytes() == screens.IpScreen(pi.app).frame(0).tobytes()
-    assert not sc.done(17999) and sc.done(18000)
+    assert sc.frame(11001).tobytes() == screens.IpScreen(pi.app).frame(0).tobytes()
+    assert not sc.done(20999) and sc.done(21000)
     assert e.render()[1]                         # seen in the dark period too
 
 

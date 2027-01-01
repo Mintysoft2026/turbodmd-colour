@@ -19,6 +19,7 @@ from .system import run
 WAIT_FOR = ("basic.target", "network.target", "time-sync.target")
 GIVE_UP_S, ASK_AGAIN_S = 90, 0.5
 FRAME_S = 1 / 30
+LOGO_MS = 12000                    # Paul, 1 Jan 2027: undissolve 6 seconds, then the logo 12
 KEPT = "splash-kept.png"           # a copy of the owner's own logo: its partition is not there yet at power on
 
 
@@ -32,6 +33,7 @@ class Early:
         first_run = not any(os.path.exists(os.path.join(state_dir, f)) for f in ("settings.json", "events.log"))
         self.log = EventLog(os.path.join(state_dir, "events.log"))
         self.appear = undissolve.wanted(state_dir, first_run)       # is the logo still to appear light by light?
+        self.whole_at = None                                        # when it had done so, here
         self.settings = Settings(os.path.join(state_dir, "settings.json"))
         startup.mark("settings read")
         self.backend = None
@@ -74,8 +76,16 @@ class Early:
                 ms = (time.monotonic() - t0) * 1000
                 self._show(u.frame(ms))
                 time.sleep(FRAME_S)
+            self.whole_at = time.monotonic()
         except Exception as e:
             self.log.add("Early logo: %s" % e)
+
+    def logo_left(self):
+        """How many ms more the app is to show the logo: LOGO_MS in all after the undissolve, and no longer at all when
+        loading took that long. None without an undissolve: the usual time."""
+        if self.whole_at is None:
+            return None
+        return max(0, int(LOGO_MS - (time.monotonic() - self.whole_at) * 1000))
 
     def finish(self):
         """Until the whole logo is there. After this the panel is the app's."""

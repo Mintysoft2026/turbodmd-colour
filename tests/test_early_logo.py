@@ -102,9 +102,16 @@ def test_the_undissolve_is_first_and_plays_once(dirs, tmp_path, monkeypatch):
     e.finish()
     assert e.backend._last.tobytes() == whole.tobytes()
     app = App(*dirs, simulate=True, early=e)
-    assert app.switched_on is False
+    assert app.switched_on is False and 10000 < app.logo_left() <= 12000
+    for ago, left in ((4, 8000), (12, 0), (40, 0)):                              # loading took that long
+        e.whole_at = time.monotonic() - ago
+        app.engine.show_startup(appear=app.switched_on, logo_ms=app.logo_left())
+        sc = app.engine.startup
+        assert sc.before == 0 and left - 200 <= sc.logo_ms <= left and sc.length_ms == sc.logo_ms + 10000
+        assert (sc.frame(0).tobytes() == whole.tobytes()) is (left > 0)
+        assert sc.frame(sc.logo_ms).tobytes() != whole.tobytes()
     again = early.Early(dirs[0])                                                 # only the app restarts: no undissolve
-    assert not again.appear
+    assert not again.appear and again.logo_left() is None
     boot.write_text("three")
     monkeypatch.setattr(early, "make_backend", lambda *a: types.SimpleNamespace(ok=False))
     failed = lit(*dirs)

@@ -29,6 +29,7 @@ class App:
         os.makedirs(state_dir, exist_ok=True)
         early = early or Early(state_dir)                     # its logo is on the panel already (early.py), or there was none
         self.log, self.settings, self.switched_on = early.log, early.settings, early.appear
+        self.logo_left = early.logo_left
         self.sessions = Sessions(os.path.join(state_dir, "sessions.json"))
         self.log.add("%s v%s starting" % (APP_NAME, VERSION))
         for note_ in self.settings.migrated:
@@ -94,7 +95,7 @@ class App:
                 name = system.set_hostname(name) or name
             self.settings.update({"hostname": name, "hostname_apply": False})
             self.log.add("This board is now %s.local (its IP address has not changed)" % name)
-        self.engine.show_startup(appear=self.switched_on)
+        self.engine.show_startup(appear=self.switched_on, logo_ms=self.logo_left())
         self.engine.start()
         self.web = WebServer(self, self.web_port)
         self.web.start()

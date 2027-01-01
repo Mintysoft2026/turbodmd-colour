@@ -298,24 +298,27 @@ class IpScreen(Screen):
 
 class StartupScreen(IpScreen):
     """The logo for 5 seconds, then the information for 10 seconds. When the board was switched on, the logo first
-    appears light by light (undissolve.py)."""
+    appears light by light (undissolve.py). logo_ms: how much longer the logo stays, when it has been there for a while
+    already (early.py)."""
     name = "start-up screen"
     SPLASH_MS = 5000
-    length_ms = SPLASH_MS + 10000
+    INFO_MS = 10000
+    length_ms = SPLASH_MS + INFO_MS
 
-    def __init__(self, app, appear=False):
+    def __init__(self, app, appear=False, logo_ms=None):
         super().__init__(app)
         kept = os.path.join(app.state_dir, "splash-kept.png") if getattr(app, "state_dir", None) else None
         self.logo = splash_image(self.size, getattr(app, "media_dir", None), kept)
         self.appear = undissolve.Undissolve(self.logo) if appear and self.logo is not None else None
         self.before = undissolve.LENGTH_MS if self.appear else 0
-        self.length_ms = self.before + StartupScreen.length_ms
+        self.logo_ms = self.SPLASH_MS if logo_ms is None else logo_ms
+        self.length_ms = self.before + self.logo_ms + self.INFO_MS
 
     def frame(self, ms):
         if ms < self.before:
             return self.appear.frame(ms)
         ms -= self.before
-        if self.logo is not None and ms < self.SPLASH_MS:
+        if self.logo is not None and ms < self.logo_ms:
             return self.logo.copy()
         return self.info()
 
