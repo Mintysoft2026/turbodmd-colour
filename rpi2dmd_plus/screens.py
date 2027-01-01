@@ -275,20 +275,44 @@ def fitted(im, size):
     return bg
 
 
+def draw_named_version(img, name, version, y, colour):
+    """The name and the version on one centred line. The version's full stops take less room, and the gaps
+    between the words get narrower where that is needed; if it still doesn't fit, the name stands alone."""
+    words = name.split(" ")
+    parts = version.split(".")
+    dot = 4                                       # a full stop is 2 lights wide, with one dark light on each side
+    wide = sum(text_width(w) for w in words + parts) + dot * (len(parts) - 1)
+    gap = min(6, (img.width - wide) // len(words))
+    if gap < 3:
+        draw_text(img, name, 0, y, colour, align=1)
+        return
+    x = (img.width - wide - gap * len(words)) // 2
+    for w in words:
+        _draw_text(img, w, x, y, colour)
+        x += text_width(w) + gap
+    for i, p in enumerate(parts):
+        if i:
+            _draw_text(img, ".", x, y, colour)
+            x += dot
+        _draw_text(img, p, x, y, colour)
+        x += text_width(p)
+
+
 class IpScreen(Screen):
-    """Name, IP address, version and network name."""
+    """Name and version, IP address and network name."""
     name = "IP address"
     length_ms = 6000
 
     def info(self):
         img = self.blank()
         c = gfx.InfoColours(self.app.settings)
-        draw_text(img, APP_NAME.upper(), 0, 1, c.head, align=1)
+        draw_named_version(img, APP_NAME.upper(), VERSION, 1, c.head)
         ip = self.app.ip or local_ip()
         draw_text(img, ip or "NO NETWORK", 0, 12, c.text if ip else gfx.RED, align=1)
-        host = (self.app.settings["hostname"] or "turbodmd-colour").upper() + ".LOCAL"
-        line = "V%s %s" % (VERSION, host)
-        draw_text(img, line if text_width(line) <= self.W else "V" + VERSION, 0, 23, c.dim_, align=1)
+        # the address people type: as bright as the IP address; a long name goes without its ".local"
+        host = self.app.settings["hostname"] or "turbodmd-colour"
+        full = host + ".local"
+        draw_text(img, full if text_width(full) <= self.W else host, 0, 23, c.text, align=1)
         return img
 
     def frame(self, ms):
